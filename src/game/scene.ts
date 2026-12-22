@@ -3,11 +3,20 @@ import type { SettingsRegistry } from '../sim/core/settings.ts';
 
 const SKY = 0x9fc4e4;
 
+/**
+ * Ground, tarmac and paint are all flat and almost touching, which makes them flicker at a
+ * distance. Drawing them first, in order, without depth avoids that: higher layers win.
+ */
+export function asFloor(mesh: THREE.Mesh, layer: number): void {
+  mesh.renderOrder = -100 + layer;
+  (mesh.material as THREE.Material).depthWrite = false;
+}
+
 /** Renderer, camera, light and the ground plane. */
 export class SceneView {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(60, 1, 0.1, 4000);
+  readonly camera = new THREE.PerspectiveCamera(60, 1, 0.15, 4000);
   readonly sun = new THREE.DirectionalLight(0xfff1dc, 3);
   readonly ground: THREE.Mesh;
   private canvas: HTMLCanvasElement;
@@ -40,7 +49,11 @@ export class SceneView {
       new THREE.MeshStandardMaterial({ color: 0x6d7a62, roughness: 1 }),
     );
     this.ground.receiveShadow = true;
+    asFloor(this.ground, 0);
     this.scene.add(this.ground);
+
+    this.scene.environment = skyReflections(this.renderer);
+    this.scene.environmentIntensity = 0.55;
 
     this.camera.position.set(0, 4, 10);
     this.camera.lookAt(0, 1, -20);
@@ -74,5 +87,35 @@ export class SceneView {
     this.camera.updateProjectionMatrix();
   }
 
+  /** Keeps the shadow area around the car. Moves in whole shadow pixels so edges do not crawl. */
+  follow(p: THREE.Vector3): void {
+    const snap = 90 / 2048;
+    const x = Math.round(p.x / snap) * snap;
+    const z = Math.round(p.z / snap) * snap;
+    this.sun.target.position.set(x, 0, z);
+    this.sun.position.set(x + 60, 90, z + 40);
+    this.ground.position.set(x, 0, z);
+  }
+
   render(): void { this.renderer.render(this.scene, this.camera); }
+}
+
+/** A tiny painted sky used only for reflections on paint and glass. */
+function skyReflections(renderer: THREE.WebGLRenderer): THREE.Texture {
+  const scene = new THREE.Scene();
+  const dome = new THREE.SphereGeometry(50, 32, 16);
+  const colours: number[] = [];
+  const y = dome.getAttribute('position');
+  const top = new THREE.Color(0x4f86c6), horizon = new THREE.Color(0xeaf2f8), floor = new THREE.Color(0x3a3c3e), c = new THREE.Color();
+  for (let i = 0; i < y.count; i++) {
+    const h = y.getY(i) / 50;
+    c.copy(horizon).lerp(h > 0 ? top : floor, Math.min(1, Math.abs(h) * (h > 0 ? 1.6 : 8)));
+    colours.push(c.r, c.g, c.b);
+  }
+  dome.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
+  scene.add(new THREE.Mesh(dome, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const map = pmrem.fromScene(scene, 0.02).texture;
+  pmrem.dispose();
+  return map;
 }

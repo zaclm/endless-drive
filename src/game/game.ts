@@ -1,28 +1,83 @@
+import RAPIER from '@dimforge/rapier3d-compat';
+import * as THREE from 'three';
+import { SEDAN, type CarSpec } from '../sim/car/spec.ts';
+import type { DriveInput } from '../sim/car/drive.ts';
 import { FixedClock, FrameStats } from '../sim/core/clock.ts';
 import { SettingsRegistry } from '../sim/core/settings.ts';
-import { PauseMenu } from '../ui/menu.ts';
+import { controlsPage } from '../ui/controlsPage.ts';
+import { el } from '../ui/dom.ts';
 import { FpsCounter } from '../ui/fps.ts';
+import { Hud } from '../ui/hud.ts';
+import { PauseMenu } from '../ui/menu.ts';
+import { TuningPanel } from '../ui/tuningPanel.ts';
+import { CameraRig } from './cameras.ts';
+import { AudioMix, CarAudio } from './carAudio.ts';
+import { CarModel } from './carModel.ts';
+import { Input } from './input.ts';
 import { SceneView } from './scene.ts';
+import { TestPad } from './testPad.ts';
+import { createPhysics, STEP, Vehicle } from './vehicle.ts';
 
 export class Game {
-  readonly settings: SettingsRegistry;
+  static async create(canvas: HTMLCanvasElement, ui: HTMLElement): Promise<Game> {
+    return new Game(canvas, ui, (await createPhysics()).world);
+  }
+
+  readonly settings = new SettingsRegistry(safeStorage());
   readonly view: SceneView;
   readonly menu: PauseMenu;
+  readonly input: Input;
+  readonly car: Vehicle;
+  readonly model: CarModel;
+  readonly cameras: CameraRig;
+  readonly audio: AudioMix;
+  readonly carAudio: CarAudio;
+  readonly tuning: TuningPanel;
   readonly stats = new FrameStats();
+  readonly hud: Hud;
+  /** Tests can take the wheel by setting this. */
+  autopilot: ((game: Game) => Partial<DriveInput>) | null = null;
   frames = 0;
-  private clock = new FixedClock();
+  private pad: TestPad;
+  private clock = new FixedClock(STEP);
   private fps: FpsCounter;
   private last = 0;
+  private bump = 0;
+  private prev = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
+  private next = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
+  private drawn = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
 
-  constructor(canvas: HTMLCanvasElement, ui: HTMLElement) {
-    this.settings = new SettingsRegistry(safeStorage());
+  private constructor(canvas: HTMLCanvasElement, ui: HTMLElement, world: RAPIER.World) {
+    this.world = world;
     this.view = new SceneView(canvas, this.settings);
     this.fps = new FpsCounter(ui, this.settings);
+    this.hud = new Hud(ui, this.settings);
+    this.input = new Input(this.settings);
+    this.cameras = new CameraRig(canvas, this.settings);
+    this.audio = new AudioMix(this.settings);
+    this.carAudio = new CarAudio(this.audio);
+
+    const spec: CarSpec = structuredClone(SEDAN);
+    this.tuning = new TuningPanel(ui, this.settings, spec, () => this.car.applyTuning());
+    this.car = new Vehicle(this.world, spec);
+    this.model = new CarModel(this.view.scene);
+    this.pad = new TestPad(this.view.scene, this.world, RAPIER);
+    this.settings.register({ id: 'car.headlights', group: 'Car', label: 'Headlights', type: 'toggle', default: true });
+    this.settings.bind('car.headlights', (v) => { this.model.headlightsOn = v as boolean; });
+    this.settings.bind('camera.mode', (v) => this.model.setCockpit(v === 'cockpit'));
+
     this.menu = new PauseMenu(ui, this.settings);
-    addEventListener('keydown', (e) => {
-      if (e.code === 'Escape' && !e.repeat) this.menu.toggle();
-    });
+    this.menu.addPage(controlsPage(this.input, this.settings));
+    this.menu.onToggle.push((open) => { this.input.blocked = open; });
+    this.input.on('pause', () => this.menu.toggle());
+    this.input.on('camera', () => this.cameras.next());
+    this.input.on('headlights', () => this.settings.set('car.headlights', !this.settings.bool('car.headlights')));
+    this.input.on('reset', () => this.resetCar());
+    this.read(this.next);
+    this.read(this.prev);
+    this.showHint(ui);
   }
+  readonly world: RAPIER.World;
 
   get paused(): boolean { return this.menu.open; }
 
@@ -31,20 +86,77 @@ export class Game {
     this.view.renderer.setAnimationLoop((now) => this.frame(now));
   }
 
+  resetCar(): void {
+    const p = this.car.body.translation();
+    if (this.car.upright > 0.7 && Math.abs(this.car.speed) < 1) this.pad.reset();
+    this.car.place(p.x, p.z);
+    this.read(this.next);
+    this.read(this.prev);
+    this.cameras.snap();
+  }
+
   /** One fixed simulation step. */
-  step(_dt: number): void {}
+  step(): void {
+    const own = this.input.drive;
+    const input = this.autopilot ? { ...own, directSteer: false, ...this.autopilot(this) } : own;
+    this.car.update(input);
+    this.bump = Math.max(this.bump, this.car.bump);
+    this.world.step();
+    this.prev.p.copy(this.next.p);
+    this.prev.q.copy(this.next.q);
+    this.read(this.next);
+  }
+
+  /** Runs the simulation without drawing, for tests: many minutes of driving in seconds. */
+  advance(seconds: number): void {
+    for (let i = Math.round(seconds / STEP); i > 0; i--) this.step();
+  }
+
+  private read(to: { p: THREE.Vector3; q: THREE.Quaternion }): void {
+    to.p.copy(this.car.body.translation() as THREE.Vector3);
+    to.q.copy(this.car.body.rotation() as THREE.Quaternion);
+  }
 
   private frame(now: number): void {
     const ms = now - this.last;
     this.last = now;
     this.stats.push(ms);
+    const dt = Math.min(ms / 1000, 0.1);
+    this.input.update(dt);
     if (!this.paused) {
       const steps = this.clock.tick(ms / 1000);
-      for (let i = 0; i < steps; i++) this.step(this.clock.step);
+      for (let i = 0; i < steps; i++) this.step();
     }
-    this.view.render();
+    this.draw(this.paused ? 0 : dt, now);
     this.fps.update(now, this.stats);
     this.frames++;
+  }
+
+  private draw(dt: number, now: number): void {
+    const a = this.clock.alpha;
+    const { p, q } = this.drawn;
+    p.lerpVectors(this.prev.p, this.next.p, a);
+    q.slerpQuaternions(this.prev.q, this.next.q, a);
+    const { car } = this;
+    const drive = this.input.drive;
+    this.model.update(car, p, q, dt, car.drive.gear > 0 ? drive.brake : drive.throttle);
+    this.pad.update();
+    this.cameras.update(this.view.camera, p, q, car.speed, this.input.look, dt);
+    this.view.follow(p);
+    const rpm01 = car.drive.rpm / car.spec.redlineRpm;
+    this.hud.update(car.speed, car.drive.gear, rpm01);
+    this.model.dash.draw(this.hud.speedText(car.speed), this.hud.unit, Hud.gearName(car.drive.gear, car.speed), '');
+    this.carAudio.update(car.drive.rpm, car.load, car.speed, car.skid, this.bump, this.paused);
+    if (!this.paused) this.input.rumble(car.skid, Math.min(1, Math.max(0, this.bump - 1) / 5), now);
+    this.bump = 0;
+    this.view.render();
+  }
+
+  private showHint(ui: HTMLElement): void {
+    const hint = el('div.hint', {}, 'W A S D or arrows to drive · Space handbrake · C camera · T tuning · Esc menu');
+    ui.append(hint);
+    setTimeout(() => { hint.style.opacity = '0'; }, 9000);
+    setTimeout(() => hint.remove(), 10500);
   }
 }
 

@@ -8,3 +8,14 @@ Start the game with `npm install` once, then `npm run dev`. Use Chrome or Edge.
   1. Open the game full screen at 1080p (F11).
   2. Look at the counter in the top right for 30 seconds. It should sit at your screen's refresh rate (60 or more).
   3. If it does not, check `chrome://gpu` says "Hardware accelerated" and that Windows uses the NVIDIA card for Chrome.
+
+## Phase 1
+
+- [ ] **Car feel (this is the phase's real test).** Open the game with `?map=pad` at the end of the address and drive figure eights for ten minutes.
+  1. Try 50 km/h and 180 km/h, hard braking, and a handbrake turn.
+  2. Press T and move the sliders while driving. Start with Front grip, Rear grip, Fast steering and Steering speed.
+  3. If you find numbers you like, press "Copy my changes" and paste them to Claude to make them the standard.
+- [ ] **Xbox controller.** Plug it in, press a button. Left stick steers, RT gas, LT brake/reverse, A handbrake, Y camera, X headlights, View puts the car upright, Menu pauses. Check the steering is not too twitchy (Esc, Controls, Steering sensitivity) and that it vibrates in slides.
+- [ ] **Steering wheel and pedals.** Esc, Controls. Choose "Steering wheel". For Steer left, Steer right, Accelerate and Brake: click the box in the right column, then turn or press all the way. Watch the three bars at the top move. Tell Claude the wheel model.
+- [ ] **Engine and tyre sound.** Only checked that sound comes out, not whether it is pleasant. Listen at idle, at full throttle, while cruising and in a slide. Volume is in Esc, Sound.
+- [ ] **Cameras.** Press C for hood and cockpit. Check that chase camera movement is comfortable.

@@ -9,7 +9,7 @@ const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 const ui = document.querySelector<HTMLElement>('#ui')!;
 
 try {
-  const game = new Game(canvas, ui);
+  const game = await Game.create(canvas, ui);
   // Handle for the automated tests and for poking at the game from the browser console.
   window.__game = game;
   game.start();

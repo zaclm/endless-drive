@@ -58,8 +58,9 @@ export class PauseMenu {
 
   private allPages(): MenuPage[] {
     const pages = [...this.pages];
-    for (const [group, defs] of this.settings.groups()) {
-      if (pages.some((p) => p.title === group)) continue;
+    for (const [group, all] of this.settings.groups()) {
+      const defs = all.filter((d) => d.type !== 'data');
+      if (!defs.length || pages.some((p) => p.title === group)) continue;
       pages.push({
         title: group,
         render: (body) => { body.append(...settingRows(this.settings, defs), resetButton(this.settings, group, () => this.show(group))); },
@@ -90,7 +91,7 @@ export function settingRows(settings: SettingsRegistry, defs: SettingDef[]): HTM
       input.oninput = () => { settings.set(def.id, input.valueAsNumber); show(); };
       show();
       control.append(input, out);
-    } else {
+    } else if (def.type === 'choice') {
       const select = el('select', { id }, ...def.options.map((o) => el('option', { value: o.value }, o.label)));
       select.value = settings.str(def.id);
       select.onchange = () => settings.set(def.id, select.value);

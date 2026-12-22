@@ -17,7 +17,9 @@ export interface SliderDef extends Base {
 export interface ChoiceDef extends Base {
   type: 'choice'; default: string; options: { value: string; label: string }[];
 }
-export type SettingDef = ToggleDef | SliderDef | ChoiceDef;
+/** JSON text owned by a feature with its own menu page, such as key bindings. Not shown as a row. */
+export interface DataDef extends Base { type: 'data'; default: string }
+export type SettingDef = ToggleDef | SliderDef | ChoiceDef | DataDef;
 
 export interface KeyValueStore {
   getItem(key: string): string | null;
@@ -120,5 +122,7 @@ function sanitize(def: SettingDef, value: unknown): SettingValue {
     }
     case 'choice':
       return def.options.some((o) => o.value === value) ? (value as string) : def.default;
+    case 'data':
+      return typeof value === 'string' ? value : def.default;
   }
 }

@@ -1,0 +1,162 @@
+/** Turns a chunk's roads into flat triangles: tarmac first, paint after, so later triangles cover earlier ones. */
+import { laneOffset, RoadMap, ROADS, type ChunkRoads, type Junction, type RoadClass, type Segment, type Vec } from './roads.ts';
+
+export const MAX_VERTS = 6000;
+export const MAX_INDEX = 9000;
+
+/** Reusable buffers. One of these is filled again and again instead of creating garbage. */
+export class MeshBuffer {
+  readonly pos = new Float32Array(MAX_VERTS * 3);
+  readonly uv = new Float32Array(MAX_VERTS * 2);
+  readonly colour = new Uint8Array(MAX_VERTS * 4);
+  readonly index = new Uint16Array(MAX_INDEX);
+  verts = 0;
+  indices = 0;
+}
+
+type Rgb = readonly [number, number, number];
+/** Colours are picked by eye (sRGB) but lighting needs them linear. */
+const rgb = (...c: Rgb): Rgb => c.map((v) => Math.round(255 * (v / 255) ** 2.2)) as unknown as Rgb;
+const TARMAC: Record<RoadClass, Rgb> = { street: rgb(92, 94, 98), avenue: rgb(80, 82, 86), highway: rgb(104, 105, 108) };
+const WHITE = rgb(235, 235, 228);
+const YELLOW = rgb(236, 178, 48);
+const MEDIAN = rgb(110, 122, 88);
+const STEP = 10;
+const DASH = 4, GAP = 8;
+
+export function buildRoadMesh(map: RoadMap, chunk: ChunkRoads, out: MeshBuffer): void {
+  out.verts = 0;
+  out.indices = 0;
+  const o = chunk.origin;
+  const vert = (x: number, z: number, c: Rgb): number => {
+    const n = out.verts++;
+    out.pos[n * 3] = x - o.x;
+    out.pos[n * 3 + 1] = 0;
+    out.pos[n * 3 + 2] = z - o.z;
+    // Texture position in world metres, wrapped so it stays precise far from the start.
+    out.uv[n * 2] = (x - Math.floor(o.x / 1024) * 1024) / 8;
+    out.uv[n * 2 + 1] = (z - Math.floor(o.z / 1024) * 1024) / 8;
+    out.colour.set(c, n * 4);
+    out.colour[n * 4 + 3] = 255;
+    return n;
+  };
+  const tri = (a: number, b: number, c: number): void => {
+    out.index[out.indices++] = a;
+    out.index[out.indices++] = b;
+    out.index[out.indices++] = c;
+  };
+
+  /** A ribbon following the road from s0 to s1, between two sideways offsets (positive is right of travel). */
+  const ribbon = (seg: Segment, s0: number, s1: number, a: number, b: number, c: Rgb): void => {
+    if (s1 <= s0) return;
+    const n = Math.max(1, Math.ceil((s1 - s0) / STEP));
+    let last = -1;
+    for (let k = 0; k <= n; k++) {
+      const p = map.point(seg.axis, seg.line, k === n ? s1 : s0 + ((s1 - s0) * k) / n);
+      const left = vert(p.x - p.dz * a, p.z + p.dx * a, c);
+      vert(p.x - p.dz * b, p.z + p.dx * b, c);
+      if (last >= 0) { tri(last, last + 1, left); tri(last + 1, left + 1, left); }
+      last = left;
+    }
+  };
+  const dashes = (seg: Segment, s0: number, s1: number, at: number, c: Rgb): void => {
+    // Counted from the start of the whole road, so a dash cut by a chunk border continues on the other side.
+    for (let k = Math.floor(s0 / (DASH + GAP)); k * (DASH + GAP) < s1; k++) {
+      const d = k * (DASH + GAP);
+      ribbon(seg, Math.max(s0, d), Math.min(s1, d + DASH), at - 0.07, at + 0.07, c);
+    }
+  };
+
+  for (const seg of chunk.segments) ribbon(seg, seg.from, seg.to, -ROADS[seg.roadClass].half, ROADS[seg.roadClass].half, TARMAC[seg.roadClass]);
+  for (const j of chunk.junctions) junctionMesh(map, j, vert, tri);
+
+  for (const seg of chunk.segments) {
+    const r = ROADS[seg.roadClass];
+    const crossing = (arms: number) => (arms > 2 ? (seg.roadClass === 'highway' ? 3 : 6.5) : 0);
+    const s0 = seg.from + crossing(seg.fromJunction), s1 = seg.to - crossing(seg.toJunction);
+    for (const side of [-1, 1]) {
+      if (seg.roadClass === 'highway') {
+        ribbon(seg, s0, s1, side * r.median - 0.09, side * r.median + 0.09, YELLOW);
+        const edge = side * (r.median + r.lanesPerSide * r.laneWidth);
+        ribbon(seg, s0, s1, edge - 0.09, edge + 0.09, WHITE);
+      } else ribbon(seg, s0, s1, side * 0.17 - 0.06, side * 0.17 + 0.06, YELLOW);
+      for (let lane = 1; lane < r.lanesPerSide; lane++) dashes(seg, s0, s1, side * (r.median + lane * r.laneWidth), WHITE);
+    }
+    if (seg.roadClass === 'highway') ribbon(seg, s0, s1, -r.median + 0.3, r.median - 0.3, MEDIAN);
+
+    // Stop lines for traffic arriving at a junction, and zebra crossings except on highways.
+    const ends: [number, number, number][] = [[seg.from, 1, seg.fromJunction], [seg.to, -1, seg.toJunction]];
+    for (const [end, inward, arms] of ends) {
+      if (arms <= 2) continue;
+      const far = r.median + r.lanesPerSide * r.laneWidth;
+      const stop = seg.roadClass === 'highway' ? 1.5 : 5.2;
+      const a = end + inward * stop, b = end + inward * (stop + 0.45);
+      // Traffic keeps right, so arriving cars are on the right of their own direction.
+      const [l, h] = inward < 0 ? [r.median + 0.3, far] : [-far, -r.median - 0.3];
+      ribbon(seg, Math.min(a, b), Math.max(a, b), l, h, WHITE);
+      if (seg.roadClass === 'highway') continue;
+      const z0 = end + inward * 0.9, z1 = end + inward * 3.9;
+      for (let x = -r.half + 0.7; x < r.half - 0.6; x += 1.2) ribbon(seg, Math.min(z0, z1), Math.max(z0, z1), x, x + 0.6, WHITE);
+    }
+  }
+}
+
+/** Fills a junction: each arm's end, joined by rounded corners. */
+function junctionMesh(map: RoadMap, node: Junction, vert: (x: number, z: number, c: Rgb) => number, tri: (a: number, b: number, c: number) => void): void {
+  const ends = node.arms.map((arm) => {
+    const p = map.point(arm.dir & 1 ? 0 : 1, arm.dir & 1 ? node.i : node.j, arm.s);
+    const sign = arm.dir < 2 ? 1 : -1;
+    const half = ROADS[arm.roadClass].half;
+    const dx = p.dx * sign, dz = p.dz * sign;
+    // `before` faces the previous arm in turning order, `after` the next one.
+    return { arm, dx, dz, mid: p as Vec, before: { x: p.x + dz * half, z: p.z - dx * half }, after: { x: p.x - dz * half, z: p.z + dx * half } };
+  });
+  const biggest = node.arms.some((a) => a.roadClass === 'highway') ? 'highway' : node.arms.some((a) => a.roadClass === 'avenue') ? 'avenue' : 'street';
+  const colour = TARMAC[biggest];
+  const middle = map.warp(map.lineAt(0, node.i), map.lineAt(1, node.j));
+  const rim: Vec[] = [];
+  ends.forEach((e, k) => {
+    rim.push(e.before, e.after);
+    const next = ends[(k + 1) % ends.length]!;
+    const turn = (next.arm.dir - e.arm.dir + 4) % 4;
+    if (turn === 2) return; // straight across: the road edge simply carries on
+    const c = meet(e.after, e, next.before, next);
+    for (let t = 1; t < 6; t++) rim.push(bezier(e.after, c, next.before, t / 6));
+  });
+  const centre = ends.length === 2 ? bezier(ends[0]!.mid, middle, ends[1]!.mid, 0.5) : middle;
+  const hub = vert(centre.x, centre.z, colour);
+  const first = hub + 1;
+  for (const p of rim) vert(p.x, p.z, colour);
+  for (let k = 0; k < rim.length; k++) tri(hub, first + ((k + 1) % rim.length), first + k);
+
+  if (ends.length !== 2) return;
+  // A bend: carry the double yellow line round it.
+  for (const side of [-0.17, 0.17]) {
+    let last = -1;
+    for (let t = 0; t <= 8; t++) {
+      const [a, b] = [ends[0]!.mid, ends[1]!.mid];
+      const p = bezier(a, middle, b, t / 8), q = bezier(a, middle, b, t / 8 + 0.01);
+      const len = Math.hypot(q.x - p.x, q.z - p.z) || 1;
+      const nx = -(q.z - p.z) / len, nz = (q.x - p.x) / len;
+      const l = vert(p.x + nx * (side - 0.06), p.z + nz * (side - 0.06), YELLOW);
+      vert(p.x + nx * (side + 0.06), p.z + nz * (side + 0.06), YELLOW);
+      if (last >= 0) { tri(last, last + 1, l); tri(last + 1, l + 1, l); }
+      last = l;
+    }
+  }
+}
+
+function bezier(a: Vec, c: Vec, b: Vec, t: number): Vec {
+  const m = 1 - t;
+  return { x: m * m * a.x + 2 * m * t * c.x + t * t * b.x, z: m * m * a.z + 2 * m * t * c.z + t * t * b.z };
+}
+
+/** Where two road edges would cross if they carried straight on. */
+function meet(p: Vec, d: { dx: number; dz: number }, q: Vec, e: { dx: number; dz: number }): Vec {
+  const det = d.dx * e.dz - d.dz * e.dx;
+  if (Math.abs(det) < 0.05) return { x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 };
+  const t = ((q.x - p.x) * e.dz - (q.z - p.z) * e.dx) / det;
+  return { x: p.x + d.dx * t, z: p.z + d.dz * t };
+}
+
+export { laneOffset };

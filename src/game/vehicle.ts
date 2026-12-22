@@ -159,6 +159,12 @@ export class Vehicle {
     this.lastVel = { x: 0, y: 0, z: 0 };
   }
 
+  /** Moves the car without touching its motion, for shifting the world origin. */
+  shift(dx: number, dz: number): void {
+    const p = this.body.translation();
+    this.body.setTranslation({ x: p.x + dx, y: p.y, z: p.z + dz }, true);
+  }
+
   dispose(): void {
     this.world.removeVehicleController(this.ctrl);
     this.world.removeRigidBody(this.body);

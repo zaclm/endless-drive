@@ -55,7 +55,12 @@ export class Input {
         done(e.code);
         return;
       }
-      if (isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      // Letters belong to a text box while it has focus, but Esc still leaves the menu.
+      if (isTyping(e.target)) {
+        if (e.code !== 'Escape') return;
+        (e.target as HTMLElement).blur();
+      }
       if (!this.blocked && /^(Arrow|Space|Tab)/.test(e.code)) e.preventDefault();
       if (e.repeat) return;
       this.keys.add(e.code);

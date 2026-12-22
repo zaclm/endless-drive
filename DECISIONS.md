@@ -20,3 +20,13 @@ Simplest option that fits PLAN.md, newest phase last. Change any of them.
 - **Sound is generated in code**, no sound files needed.
 - **Tuning is saved** and has "Copy my changes", so you can paste numbers you like into a chat.
 - **Wheel defaults are a guess** (common Logitech layout). Every axis can be rebound, and pedals on a separate USB plug work.
+
+## Phase 2
+
+- **One endless street grid, gently bent.** Roads are unbroken lines across the whole world and chunks only cut pieces out, so they always meet at borders. Curves have a radius of 250 m or more, fine at 180 km/h.
+- **Missing streets make T-junctions and bigger blocks.** The rule removes at most one street from any junction, so dead ends and cut-off areas cannot happen.
+- **Highways only meet avenues**, on flat crossings with stop lines. Ramps, bridges and exits need height, which is phase 8. A highway comes about every 2.2 to 2.4 km.
+- **City codes** are six letters and numbers, but any word works. The code is in the pause menu under City, and `?seed=WORD` in the address also works.
+- **The test pad is kept** at `?map=pad` for tuning the car.
+- **Off-road is flat grass** with the same grip. Pavements, kerbs and buildings are phase 4.
+- **Settings:** draw distance (Graphics) now also controls how far roads load. Roads themselves have no off switch.

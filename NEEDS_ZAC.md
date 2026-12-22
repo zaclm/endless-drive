@@ -19,3 +19,8 @@ Start the game with `npm install` once, then `npm run dev`. Use Chrome or Edge.
 - [ ] **Steering wheel and pedals.** Esc, Controls. Choose "Steering wheel". For Steer left, Steer right, Accelerate and Brake: click the box in the right column, then turn or press all the way. Watch the three bars at the top move. Tell Claude the wheel model.
 - [ ] **Engine and tyre sound.** Only checked that sound comes out, not whether it is pleasant. Listen at idle, at full throttle, while cruising and in a slide. Volume is in Esc, Sound.
 - [ ] **Cameras.** Press C for hood and cockpit. Check that chase camera movement is comfortable.
+
+## Phase 2
+
+- [ ] **Smoothness on your laptop.** Drive a highway for ten minutes at 150 km/h or more. Watch the "worst" number in the top right: it should stay under about 20 ms. If you feel hitches, note the city code and lower Esc, Graphics, Draw distance to see if they stop.
+- [ ] **Do the roads feel right?** Check road width, curve sharpness and how often junctions come. Say if you want longer blocks, more curves or more highways.

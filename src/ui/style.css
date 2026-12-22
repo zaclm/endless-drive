@@ -23,7 +23,7 @@ button.quiet { background: none; color: var(--dim); margin-top: 1rem; }
 .fps { position: absolute; top: 12px; right: 14px; font-size: 13px; font-variant-numeric: tabular-nums; padding: 2px 8px; border-radius: 4px; background: rgb(10 13 18 / 0.55); }
 .fatal { position: absolute; inset: 0; display: grid; place-content: center; padding: 2rem; text-align: center; }
 
-.menu { position: absolute; inset: 0; pointer-events: auto; display: grid; place-items: center; background: rgb(8 10 14 / 0.45); padding: 1.5rem; }
+.menu { z-index: 10; position: absolute; inset: 0; pointer-events: auto; display: grid; place-items: center; background: rgb(8 10 14 / 0.45); padding: 1.5rem; }
 .panel { width: min(860px, 100%); height: min(640px, 100%); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; display: grid; grid-template: auto 1fr / 180px 1fr; overflow: hidden; }
 .panel header { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; padding: 1rem 1.25rem; border-bottom: 1px solid var(--line); }
 .panel h1 { font-size: 1.35rem; margin: 0; font-weight: 600; }
@@ -73,3 +73,6 @@ select, input[type='text'], input[type='search'] { background: #1d232d; border: 
 .binds > div { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 0.6rem; align-items: center; padding: 0.3rem 0; }
 .binds .head { color: var(--dim); font-size: 13px; }
 .hint { position: absolute; left: 0; right: 0; bottom: 34px; text-align: center; text-shadow: 0 1px 4px rgb(0 0 0 / 0.8); transition: opacity 1s; }
+.inline { display: flex; align-items: center; gap: 0.75rem; margin: 0.5rem 0; }
+.inline input[type='text'], .inline input[type='search'] { flex: 1; }
+.seed { font-size: 1.6rem; font-weight: 600; letter-spacing: 0.08em; color: var(--accent); user-select: text; }

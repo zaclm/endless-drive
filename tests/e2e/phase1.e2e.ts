@@ -9,7 +9,7 @@ const state = (page: Page) => page.evaluate(() => {
 });
 
 test('phase 1: keyboard drives the car, cameras, headlights, sound and speedometer work', async () => {
-  const g = await openGame();
+  const g = await openGame({ path: '?map=pad' });
   try {
     await g.shot('phase1-parked');
     await g.page.keyboard.down('KeyW');
@@ -57,7 +57,7 @@ test('phase 1: keyboard drives the car, cameras, headlights, sound and speedomet
 });
 
 test('phase 1: a controller drives, vibrates and can be remapped; a wheel is recognised', async () => {
-  const g = await openGame();
+  const g = await openGame({ path: '?map=pad' });
   try {
     await g.page.evaluate(() => {
       const w = window as any;

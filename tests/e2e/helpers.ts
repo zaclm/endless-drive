@@ -21,7 +21,7 @@ function loadPlaywright(): any {
 
 export const shots = 'artifacts/screenshots';
 
-export async function openGame(options: { path?: string; args?: string[]; viewport?: { width: number; height: number } } = {}) {
+export async function openGame(options: { path?: string; args?: string[]; viewport?: { width: number; height: number }; before?: (context: any) => Promise<void> } = {}) {
   mkdirSync(shots, { recursive: true });
   const server = await preview({ preview: { port: 0, host: '127.0.0.1' }, logLevel: 'error' });
   const url = server.resolvedUrls!.local[0]! + (options.path ?? '');
@@ -29,6 +29,9 @@ export async function openGame(options: { path?: string; args?: string[]; viewpo
     args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required', ...(options.args ?? [])],
   });
   const context = await browser.newContext({ viewport: options.viewport ?? { width: 1280, height: 720 } });
+  // No test touches the internet: every outside address answers with a one-minute tone unless a test says otherwise.
+  await context.route((u: URL) => u.hostname !== '127.0.0.1', (route: any) => route.fulfill({ status: 200, contentType: 'audio/wav', body: tone(60) }));
+  await options.before?.(context);
   const page: Page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e: Error) => errors.push(String(e)));
@@ -43,4 +46,25 @@ export async function openGame(options: { path?: string; args?: string[]; viewpo
     shot: (name: string) => page.screenshot({ path: `${shots}/${name}.png` }),
     close: async () => { await browser.close(); await server.close(); },
   };
+}
+
+/** A quiet test tone as a WAV file. */
+export function tone(seconds: number, hz = 330): Buffer {
+  const rate = 8000, n = Math.round(seconds * rate), b = Buffer.alloc(44 + n);
+  wavHeader(rate, n).copy(b);
+  for (let i = 0; i < n; i++) b[44 + i] = 128 + Math.round(20 * Math.sin((2 * Math.PI * hz * i) / rate));
+  return b;
+}
+function wavHeader(rate: number, bytes: number): Buffer {
+  const b = Buffer.alloc(44);
+  b.write('RIFF', 0); b.writeUInt32LE(36 + bytes, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate, 28); b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34); b.write('data', 36); b.writeUInt32LE(bytes, 40);
+  return b;
+}
+
+/** Valid MP3 (128 kbps, 44.1 kHz, silent): the format real stations send. */
+export function mp3(seconds: number): Buffer {
+  const frame = Buffer.alloc(417); // header, then zeros: a legal frame of silence
+  frame.writeUInt32BE(0xfffb9064, 0);
+  return Buffer.concat(Array.from({ length: Math.round((seconds * 44100) / 1152) }, () => frame));
 }

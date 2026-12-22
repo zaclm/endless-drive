@@ -10,6 +10,12 @@ export const ACTIONS = [
   { id: 'camera', label: 'Change camera' },
   { id: 'headlights', label: 'Headlights' },
   { id: 'reset', label: 'Put car upright' },
+  { id: 'radioNext', label: 'Next station' },
+  { id: 'radioPrev', label: 'Previous station' },
+  { id: 'radioUp', label: 'Radio louder' },
+  { id: 'radioDown', label: 'Radio quieter' },
+  { id: 'radioFavourite', label: 'Favourite this station' },
+  { id: 'radioPower', label: 'Radio on or off' },
   { id: 'pause', label: 'Pause menu' },
 ] as const;
 export type ActionId = (typeof ACTIONS)[number]['id'];
@@ -35,16 +41,21 @@ export const DEFAULT_BINDINGS: Bindings = {
     steerLeft: ['KeyA', 'ArrowLeft'], steerRight: ['KeyD', 'ArrowRight'],
     throttle: ['KeyW', 'ArrowUp'], brake: ['KeyS', 'ArrowDown'], handbrake: ['Space'],
     camera: ['KeyC'], headlights: ['KeyL'], reset: ['KeyR'], pause: ['Escape'],
+    radioNext: ['KeyE'], radioPrev: ['KeyQ'], radioUp: ['Equal', 'NumpadAdd'], radioDown: ['Minus', 'NumpadSubtract'],
+    radioFavourite: ['KeyF'], radioPower: ['KeyM'],
   },
-  // Standard gamepad layout: 7 = RT, 6 = LT, 0 = A, 3 = Y, 2 = X, 8 = View, 9 = Menu
+  // Standard gamepad layout: 7 = RT, 6 = LT, 0 = A, 3 = Y, 2 = X, 8 = View, 9 = Menu, 4 = LB, 5 = RB, 12 to 15 = D-pad
   controller: {
     steerLeft: axis(0, -1), steerRight: axis(0, 1), throttle: button(7), brake: button(6),
     handbrake: button(0), camera: button(3), headlights: button(2), reset: button(8), pause: button(9),
+    radioNext: button(15), radioPrev: button(14), radioUp: button(12), radioDown: button(13), radioFavourite: button(5), radioPower: button(4),
   },
   // Common Logitech layout. Wheels differ, so the input page can rebind every axis.
   wheel: {
     steerLeft: axis(0, -1), steerRight: axis(0, 1), throttle: axis(2, -1, 1), brake: axis(5, -1, 1),
     handbrake: button(0), camera: button(3), headlights: button(2), reset: button(8), pause: button(9),
+    // Paddles change station.
+    radioNext: button(4), radioPrev: button(5),
   },
 };
 

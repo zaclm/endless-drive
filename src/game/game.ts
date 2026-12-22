@@ -11,11 +11,13 @@ import { el } from '../ui/dom.ts';
 import { FpsCounter } from '../ui/fps.ts';
 import { Hud } from '../ui/hud.ts';
 import { PauseMenu } from '../ui/menu.ts';
+import { radioPage } from '../ui/radioPage.ts';
 import { TuningPanel } from '../ui/tuningPanel.ts';
 import { CameraRig } from './cameras.ts';
 import { AudioMix, CarAudio } from './carAudio.ts';
 import { CarModel } from './carModel.ts';
 import { Input } from './input.ts';
+import { Radio } from './radio.ts';
 import { RoadWorld } from './roadWorld.ts';
 import { SceneView } from './scene.ts';
 import { TestPad } from './testPad.ts';
@@ -38,6 +40,7 @@ export class Game {
   readonly cameras: CameraRig;
   readonly audio: AudioMix;
   readonly carAudio: CarAudio;
+  readonly radio: Radio;
   readonly tuning: TuningPanel;
   readonly stats = new FrameStats();
   readonly hud: Hud;
@@ -53,6 +56,7 @@ export class Game {
   private fps: FpsCounter;
   private last = 0;
   private bump = 0;
+  private dashLine = '';
   private prev = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
   private next = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
   private drawn = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
@@ -66,6 +70,7 @@ export class Game {
     this.cameras = new CameraRig(canvas, this.settings);
     this.audio = new AudioMix(this.settings);
     this.carAudio = new CarAudio(this.audio);
+    this.radio = new Radio(this.settings, this.audio);
 
     const spec: CarSpec = structuredClone(SEDAN);
     this.tuning = new TuningPanel(ui, this.settings, spec, () => this.car.applyTuning());
@@ -84,12 +89,26 @@ export class Game {
 
     this.menu = new PauseMenu(ui, this.settings);
     if (this.roads) this.menu.addPage(cityPage(() => this.seed, (s) => this.goToCity(s), randomSeed));
+    this.menu.addPage(radioPage(this.radio, this.settings));
     this.menu.addPage(controlsPage(this.input, this.settings));
     this.menu.onToggle.push((open) => { this.input.blocked = open; });
     this.input.on('pause', () => this.menu.toggle());
     this.input.on('camera', () => this.cameras.next());
     this.input.on('headlights', () => this.settings.set('car.headlights', !this.settings.bool('car.headlights')));
     this.input.on('reset', () => this.resetCar());
+    this.input.on('radioNext', () => this.radio.turn(1));
+    this.input.on('radioPrev', () => this.radio.turn(-1));
+    this.input.on('radioUp', () => this.radio.changeVolume(0.05));
+    this.input.on('radioDown', () => this.radio.changeVolume(-0.05));
+    this.input.on('radioFavourite', () => this.radio.toggleFavourite());
+    this.input.on('radioPower', () => this.radio.togglePower());
+    const showRadio = () => {
+      const d = this.radio.display();
+      this.hud.showRadio(d);
+      this.dashLine = d.line && d.status !== 'off' ? `${d.name} · ${d.line}` : d.name;
+    };
+    this.radio.onChange.push(showRadio);
+    showRadio();
     this.settle();
     this.showHint(ui);
   }
@@ -201,7 +220,7 @@ export class Game {
     this.view.follow(p, this.roads?.origin ?? ZERO);
     const rpm01 = car.drive.rpm / car.spec.redlineRpm;
     this.hud.update(car.speed, car.drive.gear, rpm01);
-    this.model.dash.draw(this.hud.speedText(car.speed), this.hud.unit, Hud.gearName(car.drive.gear, car.speed), '');
+    this.model.dash.draw(this.hud.speedText(car.speed), this.hud.unit, Hud.gearName(car.drive.gear, car.speed), this.dashLine);
     this.carAudio.update(car.drive.rpm, car.load, car.speed, car.skid, this.bump, this.paused);
     if (!this.paused) this.input.rumble(car.skid, Math.min(1, Math.max(0, this.bump - 1) / 5), now);
     this.bump = 0;
@@ -209,7 +228,7 @@ export class Game {
   }
 
   private showHint(ui: HTMLElement): void {
-    const hint = el('div.hint', {}, 'W A S D or arrows to drive · Space handbrake · C camera · T tuning · Esc menu');
+    const hint = el('div.hint', {}, 'W A S D or arrows to drive · Space handbrake · C camera · Q and E change station · Esc menu');
     ui.append(hint);
     setTimeout(() => { hint.style.opacity = '0'; }, 9000);
     setTimeout(() => hint.remove(), 10500);

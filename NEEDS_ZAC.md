@@ -24,3 +24,14 @@ Start the game with `npm install` once, then `npm run dev`. Use Chrome or Edge.
 
 - [ ] **Smoothness on your laptop.** Drive a highway for ten minutes at 150 km/h or more. Watch the "worst" number in the top right: it should stay under about 20 ms. If you feel hitches, note the city code and lower Esc, Graphics, Draw distance to see if they stop.
 - [ ] **Do the roads feel right?** Check road width, curve sharpness and how often junctions come. Say if you want longer blocks, more curves or more highways.
+
+## Phase 3
+
+No radio host could be reached from the build machine. Everything below was tested against stand-in stations only.
+
+- [ ] **Which stations are really on air.** In a terminal in the project folder run `npm run radio:check`. It prints ON AIR or DEAD for all 15. Paste the result to Claude so dead ones can be replaced.
+- [ ] **The phase's real test.** Start the game, then without opening the menu press E until you have heard five different internet stations. Check the static, and that a dead one says "is off air" and moves on.
+- [ ] **Your own folder.** Esc, Radio, "Add a music folder", pick a folder with music. It should start in the middle of a song. Switch away with E, come back with Q: the song should have moved on. Then close the browser, reopen, and see if the folder is still there.
+- [ ] **Station search.** Esc, Radio, type `hit radio` or `deep house`, press Search, click a result. It should play and stay in your list after a reload.
+- [ ] **The mix.** At 120 km/h, is the music clearly on top of the engine? If not, tell Claude the values you like from Esc, Radio (Radio volume) and Esc, Sound (Engine and tyre volume).
+- [ ] **Do you like the stations?** The list leans towards tasteful rather than chart music.

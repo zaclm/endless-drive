@@ -1,4 +1,5 @@
 import type { SettingsRegistry } from '../sim/core/settings.ts';
+import type { Display } from '../game/radio.ts';
 import { el } from './dom.ts';
 
 const ARC = 2 * Math.PI * 52 * 0.75;
@@ -11,6 +12,10 @@ export class Hud {
   private unitNode = el('span', {}, 'km/h');
   private gear = el('i', {}, '1');
   private arc: SVGCircleElement;
+  private radio = el('div.radio');
+  private radioBar = el('div.bar');
+  private radioName = el('b');
+  private radioLine = el('span');
 
   constructor(ui: HTMLElement, settings: SettingsRegistry) {
     settings.register(
@@ -23,9 +28,17 @@ export class Hud {
     this.arc = dial.querySelector('.rpm')!;
     dial.append(el('div.digits', {}, this.speed, this.unitNode, this.gear));
     this.root.append(dial);
-    ui.append(this.root);
-    settings.bind('hud.on', (v) => { this.root.hidden = !v; });
+    this.radio.append(this.radioBar, this.radioName, this.radioLine);
+    ui.append(this.root, this.radio);
+    settings.bind('hud.on', (v) => { this.root.hidden = this.radio.hidden = !v; });
     settings.bind('hud.unit', (v) => { this.unit = v as 'mph'; this.unitNode.textContent = v as string; });
+  }
+
+  showRadio(d: Display): void {
+    this.radioName.textContent = d.name;
+    this.radioName.dataset.star = d.favourite ? '★' : '';
+    this.radioLine.textContent = d.line;
+    this.radioBar.style.background = d.status === 'playing' ? d.colour : '#5c6570';
   }
 
   static gearName(gear: number, speed: number): string { return gear < 0 ? 'R' : Math.abs(speed) < 0.2 ? 'P' : `D${gear}`; }

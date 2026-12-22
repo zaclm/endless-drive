@@ -10,6 +10,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test --test-reporter=spec \"tests/unit/*.test.ts\"",
     "test:e2e": "vite build && node --test --test-reporter=spec --test-concurrency=1 \"tests/e2e/*.e2e.ts\"",
+    "radio:check": "node tests/radioCheck.ts",
     "measure": "vite build --logLevel error && node tests/e2e/measure.ts",
     "check": "npm run typecheck && npm test && npm run test:e2e"
   },

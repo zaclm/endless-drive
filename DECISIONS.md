@@ -30,3 +30,15 @@ Simplest option that fits PLAN.md, newest phase last. Change any of them.
 - **The test pad is kept** at `?map=pad` for tuning the car.
 - **Off-road is flat grass** with the same grip. Pavements, kerbs and buildings are phase 4.
 - **Settings:** draw distance (Graphics) now also controls how far roads load. Roads themselves have no off switch.
+
+## Phase 3
+
+- **Stations play through a plain audio element**, not through the game's sound mixer. Most stations forbid the mixer and would go silent. Volume still follows Overall volume and Radio volume.
+- **Starter list:** 15 stations from SomaFM, Radio Paradise and FIP. The addresses come from memory and web search and have not been tried live. Each station has one or two backup addresses. There is no mainstream chart pop in the list, so use the search for that.
+- **Dead station rule:** nothing heard for 9 seconds (22 if data is trickling in) means try the backup address, then skip on in the direction you were going. A station that cuts out gets one reconnect. A dead one is passed over for 5 minutes. If everything is dead, it shows "No signal" and tries again after 45 seconds.
+- **Song names show for My Music only** (from the file name). Browsers cannot read song names inside internet streams, so those show the genre.
+- **My Music** has one station per folder, shuffled, joining mid-song. The first time you tune in it guesses a point in the song. After that the station keeps running while you listen elsewhere.
+- **Chrome and Edge remember the folder** but may want one click ("Click to allow this folder again") after a restart. Other browsers must pick it again.
+- **Keys:** Q and E change station, minus and equals change volume, F favourite, M on or off. Controller: D-pad left/right station, up/down volume, RB favourite, LB on or off. Wheel: the paddles change station.
+- **Station search sends your search words** to the public Radio Browser directory, and tells it when you add a station, which is how that directory ranks stations. Nothing else is sent.
+- **Radio Browser's documentation site was blocked** where this was built. The addresses and field names come from the published `radio-browser-api` package and web search results, so the live search needs your check.

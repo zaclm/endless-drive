@@ -1,10 +1,10 @@
 # Progress
 
-Next: Phase 0 (project setup). No game code exists yet.
+Next: Phase 1 (the car). Work is on the branch `autopilot`.
 
 | Phase | Status |
 | --- | --- |
-| 0 Project setup | Not started |
+| 0 Project setup | Built and tested; real 60 fps check waits for Zac |
 | 1 The car | Not started |
 | 2 Endless roads | Not started |
 | 3 Radio | Not started |
@@ -19,15 +19,18 @@ Next: Phase 0 (project setup). No game code exists yet.
 
 ## What exists
 
-Nothing yet.
+- Phase 0: Vite + TypeScript + Three.js project, fixed-step game loop, lit ground plane, settings registry with save and load, pause menu generated from the registry (Esc), FPS counter.
 
 ## Key files
 
-None yet.
+- `src/sim/` pure rules with no rendering code (settings, clock, later world, traffic, radio)
+- `src/game/` rendering, physics, input: `game.ts` ties it together, `scene.ts` has the renderer and lights
+- `src/ui/` HTML overlays: `menu.ts`, `fps.ts`
+- `tests/unit/` rule tests, `tests/e2e/` headless Chrome tests, screenshots land in `artifacts/`
 
 ## Known issues
 
-None yet.
+- Frame rate has only been seen on a software renderer. See NEEDS_ZAC.md.
 
 ## Waiting on Zac
 

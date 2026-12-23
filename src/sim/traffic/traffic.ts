@@ -3,8 +3,8 @@ import { approach, clamp, lerp } from '../core/maths.ts';
 import { mulberry32 } from '../core/rng.ts';
 import { CAR_PAINT } from '../world/city.ts';
 import { placeAt, type District } from '../world/districts.ts';
-import { laneOffset, ROADS, type RoadClass, type RoadMap } from '../world/roads.ts';
-import { along, LaneMap, place, type Link, type Pose, type Turn } from './lanes.ts';
+import { laneOffset, ROADS, type Dir, type RoadClass, type RoadMap } from '../world/roads.ts';
+import { along, LaneMap, place, RoadsAround, type Link, type Pose, type Turn } from './lanes.ts';
 import { lightAt } from './signals.ts';
 
 export type CarKind = 'sedan' | 'suv' | 'van' | 'truck';
@@ -91,19 +91,20 @@ export class Traffic {
   private onLink = new Map<string, TrafficCar[]>();
   /** Cars that own a path through a junction, by junction. */
   private holders = new Map<string, TrafficCar[]>();
-  private near: { link: Link; weight: number }[] = [];
-  private total = 0;
-  private at = { x: Infinity, z: Infinity };
+  private around: RoadsAround;
+  /** Asks whether people are crossing an arm of a junction, or about to, on the half where cars drive in or out of it. */
+  walkers: ((i: number, j: number, arm: Dir, half: 'in' | 'out') => boolean) | null = null;
   private pose: Pose = { x: 0, z: 0, dx: 0, dz: 0 };
   private viewer: Viewer = { x: 0, z: 0, dx: 0, dz: 1, vx: 0, vz: 0 };
 
   constructor(map: RoadMap) {
     this.map = map;
     this.lanes = new LaneMap(map);
+    this.around = new RoadsAround(this.lanes, AHEAD);
     this.rand = mulberry32(map.seed ^ 0x7a11);
   }
 
-  get wanted(): number { return Math.min(MAX_CARS, Math.round(this.total * this.density * rush(this.hour) * 1.25)); }
+  get wanted(): number { return Math.min(MAX_CARS, Math.round(this.around.total * this.density * rush(this.hour) * 1.25)); }
   clear(): void { this.cars.length = 0; this.onLink.clear(); this.holders.clear(); }
 
   /** Fills the streets at once, for the start of a drive. Nobody appears closer than 45 m. */
@@ -129,40 +130,11 @@ export class Traffic {
 
   // Coming and going ------------------------------------------------------------------------
 
-  /**
-   * Lists the roads around the player whenever they have moved on a bit. Working out a new
-   * road takes a moment, so only a few are done per step and the old list stays in use until then.
-   */
   private survey(force: boolean): void {
-    const { x, z } = this.viewer, { map } = this;
-    if (!this.todo.length && (force || Math.hypot(x - this.at.x, z - this.at.z) > 60)) {
-      this.at = { x, z };
-      const plan = map.unwarp(x, z), i0 = map.lineNear(0, plan.u), j0 = map.lineNear(1, plan.v);
-      for (let i = i0 - 5; i <= i0 + 5; i++) for (let j = j0 - 3; j <= j0 + 3; j++) this.todo.push([i, j]);
-      this.found = [];
-    }
-    if (!this.todo.length) return;
-    for (let k = 0; this.todo.length && (force || k < 2); k++) {
-      const [i, j] = this.todo.pop()!;
-      if (!this.lanes.crossing(i, j)) continue;
-      const { district } = placeAt(map.seed, map.lineAt(0, i), map.lineAt(1, j));
-      for (const dir of [0, 1, 2, 3] as const) {
-        const link = this.lanes.link(i, j, dir);
-        if (!link) continue;
-        const mid = place(link, link.length / 2, 0);
-        if (Math.hypot(mid.x - x, mid.z - z) > AHEAD + link.length / 2) continue;
-        this.found.push({ link, weight: link.length * link.lanes * DENSITY[link.roadClass] * BUSY[district] });
-      }
-    }
-    if (this.todo.length) return;
-    this.near = this.found;
-    this.total = this.near.reduce((sum, n) => sum + n.weight, 0);
-    const used = new Set<Link>(this.near.map((n) => n.link));
-    for (const c of this.cars) { used.add(c.link); if (c.next) used.add(c.next.to); if (c.turn) used.add(c.turn.to); }
-    this.lanes.trim(used);
+    this.around.update(this.viewer, force, (l, d) => l.length * l.lanes * DENSITY[l.roadClass] * BUSY[d], (used) => {
+      for (const c of this.cars) { used.add(c.link); if (c.next) used.add(c.next.to); if (c.turn) used.add(c.turn.to); }
+    });
   }
-  private todo: [number, number][] = [];
-  private found: { link: Link; weight: number }[] = [];
 
   /** Could the player see something appear or vanish here? Far away ahead it is lost in the haze and tiny. */
   private seen(x: number, z: number): boolean {
@@ -177,7 +149,7 @@ export class Traffic {
     if (d > (dx * v.dx + dz * v.dz > 0 ? AHEAD + 60 : BEHIND)) return true;
     if (this.seen(c.x, c.z)) return false;
     // Too many after the density went down, or stuck behind something for minutes.
-    if (c.still > 100) { this.givenUp++; return true; }
+    if (c.still > 150) { this.givenUp++; return true; }
     return this.cars.length > this.wanted * 1.1 + 3;
   }
   private remove(k: number): void {
@@ -189,10 +161,9 @@ export class Traffic {
   }
 
   private spawn(first: boolean): void {
-    if (!this.near.length) return;
-    let pick = this.rand() * this.total, k = 0;
-    while (k < this.near.length - 1 && (pick -= this.near[k]!.weight) > 0) k++;
-    const { link } = this.near[k]!, lane = Math.floor(this.rand() * link.lanes), d = this.rand() * link.length;
+    const link = this.around.pick(this.rand());
+    if (!link) return;
+    const lane = Math.floor(this.rand() * link.lanes), d = this.rand() * link.length;
     const r = this.rand(), kindRoll = this.rand(), paint = this.rand(), eager = this.rand();
     if (d < 10 || d > link.length - 22) return;
     const p = place(link, d, laneOffset(link.roadClass, lane), this.pose), v = this.viewer, far = Math.hypot(p.x - v.x, p.z - v.z);
@@ -394,11 +365,23 @@ export class Traffic {
     if (!light && end.arms.length > 2 && this.earlier(c, turn)) return;
     if (!this.roomAfter(c, turn, holders)) return;
     if (this.playerNear(turn)) return;
+    if (this.walkers?.(end.i, end.j, c.link.arrive, 'in') || this.walkers?.(end.i, end.j, turn.to.dir, 'out')) return;
     c.granted = true;
     if (this.holders.has(end.key)) this.holders.get(end.key)!.push(c); else this.holders.set(end.key, [c]);
   }
   /** How far before a stop line a driver starts to think about it. */
   private notice(c: TrafficCar): number { return 9 + c.v * 1.4 + (c.v * c.v) / 4; }
+  /** Is a car on its way over this half of the zebra crossing? People wait for it. */
+  using(i: number, j: number, arm: Dir, half: 'in' | 'out'): boolean {
+    const key = `${i},${j}`;
+    // The road that starts here has the same name as its junction and arm.
+    if (half === 'out') for (const o of this.onLink.get(`${key},${arm}`) ?? []) if (o.d - o.length / 2 < 4.4) return true;
+    for (const o of this.holders.get(key) ?? []) {
+      const t = o.hold?.from.end.key === key ? o.hold : o.turn?.from.end.key === key ? o.turn : o.next;
+      if (t && (half === 'out' ? t.to.dir : t.from.arrive) === arm) return true;
+    }
+    return false;
+  }
   /** The next car in the same lane on this link. */
   private leader(c: TrafficCar): TrafficCar | null {
     let best: TrafficCar | null = null;
@@ -439,7 +422,8 @@ export class Traffic {
     let room = turn.to.length;
     for (const o of this.onLink.get(turn.to.key) ?? []) if (this.inLane(o, turn.toLane)) room = Math.min(room, o.d - o.length / 2 + o.v * 1.4);
     for (const o of holders) { const t = o.turn ?? (o.granted ? o.next : null); if (t && t.to.key === turn.to.key && t.toLane === turn.toLane) room -= o.length + 3; }
-    return room > c.length + 3.5;
+    // Leave the zebra crossing behind the junction free as well.
+    return room > c.length + (turn.to.roadClass === 'highway' ? 3.5 : 7);
   }
   /** Is the player on this path, or about to be? */
   private playerNear(turn: Turn): boolean {

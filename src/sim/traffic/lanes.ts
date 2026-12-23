@@ -1,6 +1,7 @@
 /** Where traffic can drive: directed stretches of road between junctions, and the curves that join them. */
 import { laneOffset, ROADS, type Axis, type Dir, type RoadClass, type RoadMap } from '../world/roads.ts';
 import { hasSignals } from '../world/city.ts';
+import { placeAt, type District } from '../world/districts.ts';
 
 export interface Pose { x: number; z: number; dx: number; dz: number }
 /** One direction of a road from one junction to the next. Distances run from 0 to `length` metres. */
@@ -175,4 +176,54 @@ export function along(pts: Float64Array, length: number, d: number, side: number
   out.dx = dx;
   out.dz = dz;
   return out;
+}
+
+/**
+ * The roads around the player, weighted by how much goes on there. Working out a new road
+ * takes a moment, so only a few are done per step and the old list stays in use until then.
+ */
+export class RoadsAround {
+  total = 0;
+  private list: { link: Link; weight: number }[] = [];
+  private found: { link: Link; weight: number }[] = [];
+  private todo: [number, number][] = [];
+  private at = { x: Infinity, z: Infinity };
+  private lanes: LaneMap;
+  private reach: number;
+  constructor(lanes: LaneMap, reach: number) { this.lanes = lanes; this.reach = reach; }
+
+  update(v: { x: number; z: number }, force: boolean, weigh: (l: Link, d: District) => number, keep: (used: Set<Link>) => void): void {
+    const { x, z } = v, { map } = this.lanes;
+    if (!this.todo.length && (force || Math.hypot(x - this.at.x, z - this.at.z) > 60)) {
+      this.at = { x, z };
+      const plan = map.unwarp(x, z), i0 = map.lineNear(0, plan.u), j0 = map.lineNear(1, plan.v), a = Math.ceil(this.reach / 110), b = Math.ceil(this.reach / 220);
+      for (let i = i0 - a; i <= i0 + a; i++) for (let j = j0 - b; j <= j0 + b; j++) this.todo.push([i, j]);
+      this.found = [];
+    }
+    if (!this.todo.length) return;
+    for (let k = 0; this.todo.length && (force || k < 2); k++) {
+      const [i, j] = this.todo.pop()!;
+      if (!this.lanes.crossing(i, j)) continue;
+      const { district } = placeAt(map.seed, map.lineAt(0, i), map.lineAt(1, j));
+      for (const dir of [0, 1, 2, 3] as const) {
+        const link = this.lanes.link(i, j, dir);
+        if (!link) continue;
+        const mid = place(link, link.length / 2, 0), weight = weigh(link, district);
+        if (weight > 0 && Math.hypot(mid.x - x, mid.z - z) < this.reach + link.length / 2) this.found.push({ link, weight });
+      }
+    }
+    if (this.todo.length) return;
+    this.list = this.found;
+    this.total = this.list.reduce((sum, n) => sum + n.weight, 0);
+    const used = new Set<Link>(this.list.map((n) => n.link));
+    keep(used);
+    this.lanes.trim(used);
+  }
+
+  /** A road for a random number from 0 to 1. Busy and long ones come up more often. */
+  pick(random: number): Link | null {
+    let left = random * this.total;
+    for (const n of this.list) if ((left -= n.weight) <= 0) return n.link;
+    return this.list[this.list.length - 1]?.link ?? null;
+  }
 }

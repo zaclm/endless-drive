@@ -76,3 +76,12 @@ Simplest option that fits PLAN.md, newest phase last. Change any of them.
 - **At most 240 cars.** The slider starts at 50 percent. At 3 am about a tenth of rush hour is on the road.
 - **Cars that have stood still for 100 seconds are taken away once out of sight.** In the test hour this was never needed.
 - **Earlier phases are tested with traffic off,** so a check of the road or radio does not depend on who is in the way. Phase 6 has its own drives with traffic on.
+
+## Phase 7
+
+- **People use the same road map as the cars.** The pavement is the right-hand side of every lane graph link, so corners and crossings always fit.
+- **Cars and people ask each other for the zebra crossing.** People start only with enough green left to reach the other side, and pause on the centre line for a car that already has the right of way. At junctions without lights both take turns.
+- **Everybody waits for the player.** Nobody steps out in front of a moving player's car.
+- **People are never solid.** They step aside early, and as a last resort are moved next to the car.
+- **They live within 190 m of the player.** Further away they would be a few pixels tall.
+- **No umbrellas, groups or people sitting down.** Not in the plan.

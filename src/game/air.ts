@@ -140,14 +140,14 @@ const WET_LIGHT = /* glsl */ `
     reflectedLight.directDiffuse *= 1.0 - amount * 0.7; reflectedLight.indirectDiffuse *= 1.0 - amount * 0.7;
   }`;
 
-export interface Patch { vertexPars?: string; vertex?: string; pars?: string; colour?: string; rough?: string; metal?: string; normal?: string; emissive?: string }
+export interface Patch { vertexPars?: string; /** Moves `transformed` before it is placed. */ shape?: string; vertex?: string; pars?: string; colour?: string; rough?: string; metal?: string; normal?: string; emissive?: string }
 
 /** Adds our own shading to a standard material without copying three's shaders. `floor` materials get wet. */
 export function patched<M extends THREE.MeshStandardMaterial>(material: M, key: string, p: Patch = {}, floor = false): M {
   material.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, airUniforms);
     const put = (code: string, after: string, extra?: string) => (extra ? code.replace(`#include <${after}>`, `#include <${after}>\n${extra}`) : code);
-    s.vertexShader = put(put(s.vertexShader, 'common', p.vertexPars), 'project_vertex', p.vertex);
+    s.vertexShader = put(put(put(s.vertexShader, 'common', p.vertexPars), 'begin_vertex', p.shape), 'project_vertex', p.vertex);
     let f = put(s.fragmentShader, 'common', `${PARS}\n${floor ? WET_PARS : ''}\n${p.pars ?? ''}`);
     f = put(f, 'color_fragment', (p.colour ?? '') + (floor ? WET_COLOUR : ''));
     f = put(f, 'roughnessmap_fragment', (p.rough ?? '') + (floor ? WET_ROUGH : ''));

@@ -1,6 +1,6 @@
 # Progress
 
-Next: Phase 7 (pedestrians). Work is on the branch `autopilot`. Zac tried phases 0 to 3 on Dec 23 and said everything seems to work; the looks are weak and expected to improve from phase 4 on.
+Next: Phase 8 (highways and countryside). Work is on the branch `autopilot`. Zac tried phases 0 to 3 on Dec 23 and said everything seems to work; the looks are weak and expected to improve from phase 4 on.
 
 | Phase | Status |
 | --- | --- |
@@ -11,7 +11,7 @@ Next: Phase 7 (pedestrians). Work is on the branch `autopilot`. Zac tried phases
 | 4 The city | Built and tested; 60 fps in downtown on the laptop waits for Zac |
 | 5 Time and weather | Built and tested; looks, sound and frame rate in heavy rain wait for Zac |
 | 6 Traffic | Built and tested; feel and frame rate at rush hour wait for Zac |
-| 7 Pedestrians | Not started |
+| 7 Pedestrians | Built and tested; looks and frame rate wait for Zac |
 | 8 Highways and countryside | Not started |
 | 9 Polish and performance | Not started |
 | 10 Godot rebuild | Not started |
@@ -30,6 +30,8 @@ Next: Phase 7 (pedestrians). Work is on the branch `autopilot`. Zac tried phases
 
 - Phase 6: up to 240 other cars (sedans, SUVs, vans, trucks) that follow lanes, stop at red and at stop signs, turn, indicate, brake, overtake on highways and drive round a parked player. Traffic lights change. Fewer cars at night. Switch and density slider in the menu under Traffic.
 
+- Phase 7: up to 420 people on the pavements who walk round corners, wait at crossings and cross on green. Cars let them cross. They step aside for the player and cannot be hit. Downtown is busy at midday, nearly empty at 3 am, and there are fewer in the rain. Switch and slider under People.
+
 ## Key files
 
 - `src/sim/` pure rules with no rendering code (settings, clock, later world, traffic, radio)
@@ -43,6 +45,7 @@ Next: Phase 7 (pedestrians). Work is on the branch `autopilot`. Zac tried phases
 - `src/sim/traffic/` lanes.ts (lane graph and curves through junctions), signals.ts (lights from the clock), traffic.ts (all driver rules)
 - `src/game/trafficWorld.ts` draws the cars and makes the near ones solid
 - `tests/e2e/driver.ts` a careful test driver for city traffic; `tests/unit/trafficRun.ts` hours of traffic without drawing
+- `src/sim/people/people.ts` all rules for people; `src/game/personModel.ts` the walking figure (legs move on the graphics card), `peopleWorld.ts` draws them
 - `src/sim/radio/` station list, tuner rules, on-air schedule, directory rules; `src/game/radio.ts` plays it, `musicFolders.ts` reads folders, `src/ui/radioPage.ts` the menu page
 - `src/game/vehicle.ts` physics car, `carModel.ts` its looks, `cameras.ts`, `carAudio.ts`, `input.ts`, `testPad.ts`
 - `src/ui/` HTML overlays: `menu.ts`, `fps.ts`
@@ -60,6 +63,7 @@ Next: Phase 7 (pedestrians). Work is on the branch `autopilot`. Zac tried phases
 | 4 | 0.1 ms, 13 of 108,000 steps over 8 ms (worst 17 ms) with other tests running alongside | 1.4 ms | 240 | 1.3 million, shadows included | 89 to 95 MB, flat over 30 min |
 | 5 | 0.1 ms, 7 of 108,000 steps over 8 ms (worst 16 ms) | 1.7 ms | 261 dry, up to 352 wet | 1.3 million dry, up to 2.4 million wet | 88 to 98 MB, flat over 30 min |
 | 6 (rush hour) | 0.5 ms, 12 min drive: 0 of 42,600 steps over 8 ms (worst 7.5 ms) | 2.1 ms | 278 dry, up to 323 wet | 1.5 million dry, up to 2.2 million wet | 99 MB, flat |
+| 7 (rush hour, crowded) | 0.6 ms, 0.2 ms of it for 400 people | 2.3 ms | 315 | 1.9 million | 131 MB while measuring |
 
 ## Known issues
 
@@ -80,3 +84,4 @@ Next: Phase 7 (pedestrians). Work is on the branch `autopilot`. Zac tried phases
 - Steering wheel model, if he has one
 - Other cars make no sound, and their headlights do not light up walls.
 - The timing checks in the browser tests only mean something when nothing else runs on the computer.
+- People walk through each other when one overtakes another.

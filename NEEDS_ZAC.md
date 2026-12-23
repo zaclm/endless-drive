@@ -59,3 +59,9 @@ No radio host could be reached from the build machine. Everything below was test
 3. **Being a nuisance.** Stop in the middle of a street, then of a junction, for a minute. The others should wait, go round, and sort themselves out after you leave.
 4. **A bump.** Drive into a standing car at 30 km/h. It should stop you softly. Tell me if it feels harsh.
 5. **Night.** Do the headlights of oncoming cars look good or do they dazzle?
+
+## Phase 7
+
+1. **Frame rate with everything on.** Esc, People: "How many people" to the far right, Traffic to the far right, time 12:00, downtown. Lowest number on the counter over three minutes?
+2. **Does midday feel busy and 3 am quiet?** Tell me if 50 percent is the right start for the slider.
+3. **Drive along a pavement** at walking speed and then fast. People must step aside. Tell me if it ever looks cruel instead of calm.

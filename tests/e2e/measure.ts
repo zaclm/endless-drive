@@ -7,6 +7,7 @@ const out = await g.page.evaluate(() => {
   game.view.renderer.setAnimationLoop(null);
   // Rush hour, the heaviest setting.
   game.settings.set('traffic.density', 1);
+  game.settings.set('people.density', 1);
   game.settings.set('time.hour', 17);
   game.autopilot ??= () => ({ throttle: 0.6, steer: 0.1 });
   const steps: number[] = [], draws: number[] = [];

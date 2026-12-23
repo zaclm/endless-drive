@@ -29,6 +29,7 @@ import { RoadWorld } from './roadWorld.ts';
 import { SceneView } from './scene.ts';
 import { TestPad } from './testPad.ts';
 import { TrafficWorld } from './trafficWorld.ts';
+import { PeopleWorld } from './peopleWorld.ts';
 import { WeatherAudio } from './weatherAudio.ts';
 import { createPhysics, STEP, Vehicle } from './vehicle.ts';
 
@@ -63,6 +64,7 @@ export class Game {
   readonly roads: RoadWorld | null = null;
   readonly city: CityWorld | null = null;
   readonly traffic: TrafficWorld | null = null;
+  readonly people: PeopleWorld | null = null;
   seed = '';
   shifts = 0;
   private pad: TestPad | null = null;
@@ -105,6 +107,7 @@ export class Game {
       this.city = new CityWorld(this.view.scene, this.settings, this.world, this.view.renderer.capabilities.getMaxAnisotropy());
       this.roads.city = this.city;
       this.traffic = new TrafficWorld(this.view.scene, this.settings, this.world);
+      this.people = new PeopleWorld(this.view.scene, this.settings);
       this.view.lamps = this.city.lamps;
       this.goToCity(normaliseSeed(query.get('seed') ?? '') || randomSeed());
     }
@@ -173,6 +176,7 @@ export class Game {
     this.air.enter(seedFromText(seed));
     this.roads.reset(seedFromText(seed), 0, 0);
     this.traffic?.reset(this.roads.map);
+    this.people?.reset(this.roads.map);
     const start = startPoint(this.roads.map);
     this.roads.shift(start.x, start.z);
     this.roads.update(start.x, start.z, Infinity);
@@ -238,6 +242,7 @@ export class Game {
     const at = this.where, f = this.car.forward(), v = this.car.body.linvel(), { viewer } = this;
     viewer.x = at.x; viewer.z = at.z; viewer.dx = f.x; viewer.dz = f.z; viewer.vx = v.x; viewer.vz = v.z;
     this.traffic.step(STEP, viewer, this.air.hour, this.air.weather.wet, this.roads.origin);
+    this.people?.step(STEP, viewer, this.air.hour, this.air.weather.rain, this.traffic.time, this.traffic.on ? this.traffic.sim : null);
     this.city?.signals(this.traffic.time);
   }
   private viewer = { x: 0, z: 0, dx: 0, dz: 1, vx: 0, vz: 0 };
@@ -283,6 +288,7 @@ export class Game {
     this.drawWeather(dt, now);
     const origin = this.roads?.origin ?? ZERO;
     this.traffic?.draw(a, p.x + origin.x, p.z + origin.z, origin, this.air.sky.night);
+    this.people?.draw(a, p.x + origin.x, p.z + origin.z, origin);
     const rpm01 = car.drive.rpm / car.spec.redlineRpm;
     this.hud.update(car.speed, car.drive.gear, rpm01);
     this.model.dash.draw(this.hud.speedText(car.speed), this.hud.unit, Hud.gearName(car.drive.gear, car.speed), this.dashLine);

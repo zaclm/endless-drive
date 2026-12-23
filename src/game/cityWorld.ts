@@ -8,7 +8,9 @@ import { hash } from '../sim/world/noise.ts';
 import { CHUNK, type RoadMap, type Vec } from '../sim/world/roads.ts';
 import { facadeMaterial, groundMaterial, leafMaterial, propMaterial, signMaterial } from './cityMaterials.ts';
 import { InstanceList, InstancePool, type Source } from './instancePool.ts';
-import { buildingShapes, carGeometry, furnitureModels, signalArm, signalHead, treeModels } from './propModels.ts';
+import { buildingShapes, carGeometry, furnitureModels, lampDot, shadeGeometry, shadeMaterial, signalArm, signalHead, treeModels } from './propModels.ts';
+import { GLOW_STRIDE, LampMap } from './lampMap.ts';
+import { NOT_MIRRORED } from './mirror.ts';
 import { asFloor } from './scene.ts';
 import { signArea, signAtlas } from './signs.ts';
 import { leafTexture } from './textures.ts';
@@ -17,7 +19,7 @@ import { leafTexture } from './textures.ts';
 interface Layer { pool: string; from: number; to: number; list: string; group: Group }
 type Group = 'buildings' | 'trees' | 'furniture' | 'parked' | 'signs';
 type Ground = THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
-interface Live extends Vec { cx: number; cz: number; lists: Map<string, Source>; ground: Ground; solids: Float32Array; content: CityChunk }
+interface Live extends Vec { cx: number; cz: number; lists: Map<string, Source>; ground: Ground; solids: Float32Array; glows: Float32Array; content: CityChunk }
 
 const TREES = ['tree', 'poplar', 'conifer', 'palm', 'bush'] as const;
 const CARS = ['sedan', 'suv', 'van', 'truck'] as const;
@@ -27,6 +29,7 @@ const SKYLINE = 3200;
 /** The car's surroundings are re-sorted by distance after this many metres. */
 const RESORT = 22;
 const SOLID = 6;
+const LAMPLIGHT = [1.5, 0.88, 0.42] as const, SHOPLIGHT = [0.5, 0.4, 0.29] as const;
 
 /** Buildings, street furniture, trees and parked cars around the car. Chunks come and go with the roads. */
 export class CityWorld {
@@ -50,6 +53,8 @@ export class CityWorld {
   private detail = 1;
   private tick = 0;
   private skyDue = false;
+  readonly lamps = new LampMap();
+  private lampsDue = true;
 
   constructor(scene: THREE.Scene, settings: SettingsRegistry, world: RAPIER.World, anisotropy: number) {
     this.world = world;
@@ -74,7 +79,7 @@ export class CityWorld {
   }
 
   private makePools(anisotropy: number): void {
-    const facade = facadeMaterial(), prop = propMaterial(), leaves = leafMaterial(leafTexture()), leavesFar = leafMaterial(null);
+    const facade = facadeMaterial(), prop = propMaterial(), leaves = leafMaterial(leafTexture()), leavesFar = leafMaterial(null), shade = shadeMaterial();
     const pool = (id: string, g: THREE.BufferGeometry, m: THREE.Material, capacity: number, shadow: boolean) => {
       const p = new InstancePool(g, m, capacity, shadow);
       this.pools.set(id, p);
@@ -96,6 +101,7 @@ export class CityWorld {
       const near = t === 'bush' ? 70 : 105, far = t === 'bush' ? 260 : FAR;
       pool(`${t}Wood`, trees[t].wood, t === 'conifer' || t === 'palm' ? leavesFar : prop, 1500, true);
       layer(t, 'trees', `${t}Wood`, 0, near);
+      for (const near of [`${t}Wood`, `${t}Leaves`]) this.pools.get(near)?.mesh.layers.set(NOT_MIRRORED);
       if (t !== 'conifer' && t !== 'palm') { pool(`${t}Leaves`, trees[t].leaves, leaves, 1500, true); layer(t, 'trees', `${t}Leaves`, 0, near); }
       pool(`${t}Far`, trees[t].far, leavesFar, t === 'bush' ? 2500 : 7000, false);
       // Three steps: leaves up close, lumps in the middle, a few triangles beyond.
@@ -108,6 +114,10 @@ export class CityWorld {
       pool(`${c}Far`, carGeometry(c, false), prop, 1500, false);
       layer(c, 'parked', c, 0, 75);
       layer(c, 'parked', `${c}Far`, 75, 360);
+      // Soft dark under the car, so it stands on the road on grey days too.
+      pool(`${c}Shade`, shadeGeometry(c), shade, 700, false);
+      layer(c, 'parked', `${c}Shade`, 0, 130);
+      this.pools.get(`${c}Shade`)!.mesh.layers.set(NOT_MIRRORED);
     }
     const reach: Partial<Record<PropKind, number>> = { lamp: 420, lampTall: 900, mast: FAR, crane: FAR, tank: 500, boat: 500, signal: 450 };
     for (const [kind, g] of Object.entries(furnitureModels()) as [PropKind, THREE.BufferGeometry][]) {
@@ -115,6 +125,8 @@ export class CityWorld {
       const building = kind === 'mast' || kind === 'crane' || kind === 'tank' || kind === 'boat';
       layer(kind, building ? 'buildings' : 'furniture', kind, 0, reach[kind] ?? 160);
     }
+    // Beyond their poles, lamps go on as points of light down the road.
+    for (const kind of ['lamp', 'lampTall'] as const) { pool(`${kind}Dot`, lampDot(kind), prop, 5000, false); layer(kind, 'furniture', `${kind}Dot`, reach[kind]!, FAR); }
     pool('signalArm', signalArm(), prop, 1200, true);
     layer('signalArm', 'furniture', 'signalArm', 0, 450);
     pool('signalHead', signalHead(), prop, 1200, true);
@@ -140,7 +152,7 @@ export class CityWorld {
     const list = (id: string) => { let l = lists.get(id); if (!l) lists.set(id, (l = new InstanceList())); return l; };
     for (const p of content.parts) addPart(list(p.detail === 2 ? `${p.shape}+` : p.shape), p, at);
     for (const p of content.props) {
-      const add = (id: string, w: number, h: number) => list(id).add(p.x - at.x, p.y, p.z - at.z, p.yaw, w, h, h, p.colour, [1, 0, 0, 0]);
+      const add = (id: string, w: number, h: number) => list(id).add(p.x - at.x, p.y, p.z - at.z, p.yaw, w, h, h, p.colour, (CARS as readonly string[]).includes(p.kind) ? [0, 0, 0, 0] : [1, 0, 0, 0]);
       // The scale of a signal is the length of its arm; the pole stays as it is.
       if (p.kind === 'signal') { add('signal', 1, 1); add('signalArm', p.scale, 1); } else add(p.kind, p.scale, p.scale);
     }
@@ -152,10 +164,17 @@ export class CityWorld {
 
     const solids = new Float32Array(content.solids.length * SOLID);
     content.solids.forEach((s, i) => solids.set([s.x - at.x, s.z - at.z, s.yaw, s.hw, s.hd, s.h], i * SOLID));
+    const glows: number[] = [];
+    for (const p of content.props) if (p.kind === 'lamp' || p.kind === 'lampTall') {
+      const tall = p.kind === 'lampTall', arm = (tall ? 3.6 : 2.2) * p.scale;
+      glows.push(p.x + Math.sin(p.yaw) * arm - at.x, p.z + Math.cos(p.yaw) * arm - at.z, (tall ? 34 : 23) * p.scale, (tall ? 11.4 : 7.4) * p.scale, ...LAMPLIGHT);
+    }
+    for (const s of content.signs) if (s.glow) glows.push(s.x + Math.sin(s.yaw) * 1.6 - at.x, s.z + Math.cos(s.yaw) * 1.6 - at.z, 6 + s.w, 3, ...SHOPLIGHT);
     const packed = new Map([...lists].map(([id, l]): [string, Source] => [id, { data: l.pack(), x: at.x, z: at.z }]));
-    const live: Live = { cx, cz, x: at.x, z: at.z, lists: packed, ground: this.ground(content, at), solids, content };
+    const live: Live = { cx, cz, x: at.x, z: at.z, lists: packed, ground: this.ground(content, at), solids, glows: new Float32Array(glows), content };
     this.live.set(key, live);
     this.place(live);
+    this.lampsDue = true;
     this.touch(packed.keys());
   }
 
@@ -173,6 +192,7 @@ export class CityWorld {
     this.origin.z = z;
     for (const c of this.live.values()) this.place(c);
     for (const p of this.pools.values()) p.place(this.origin);
+    this.lampsDue = true;
     this.clearColliders();
   }
 
@@ -185,7 +205,7 @@ export class CityWorld {
     for (const l of this.layers) if (ids.has(l.list)) this.pools.get(l.pool)!.dirty = true;
     this.pools.get('skyline')!.dirty = this.pools.get('skylineRound')!.dirty = true;
   }
-  private refresh(): void { for (const p of this.pools.values()) p.dirty = true; }
+  private refresh(): void { for (const p of this.pools.values()) p.dirty = true; this.lampsDue = true; }
 
   // Every step --------------------------------------------------------------------------
 
@@ -195,11 +215,16 @@ export class CityWorld {
       this.at.x = x;
       this.at.z = z;
       for (const l of this.layers) if (l.from > 0 || l.to < FAR) this.pools.get(l.pool)!.dirty = true;
-      this.skyDue = true;
+      this.skyDue = this.lampsDue = true;
     }
     if (budget > 0 && this.skyDue) {
       this.skyDue = false;
       if (this.updateSkyline(x, z)) budget--;
+    }
+    if (budget > 0 && this.lampsDue) {
+      this.lampsDue = false;
+      this.fillLamps();
+      budget--;
     }
     for (const [id, p] of this.pools) {
       if (budget <= 0) break;
@@ -229,6 +254,18 @@ export class CityWorld {
       }
     }
     p.end(this.origin);
+  }
+
+  /** The pools of light under the lamps near the car. */
+  private fillLamps(): void {
+    const { lamps } = this;
+    lamps.begin();
+    for (const c of this.live.values()) {
+      if (Math.hypot(c.x - this.at.x, c.z - this.at.z) > 700) continue;
+      const data = this.on.furniture && this.on.signs ? c.glows : c.glows.filter((_, i) => { const lamp = c.glows[i - (i % GLOW_STRIDE) + 3]! > 3.5; return lamp ? this.on.furniture : this.on.signs; });
+      lamps.add(data, c.x - this.origin.x, c.z - this.origin.z);
+    }
+    lamps.end();
   }
 
   private updateSkyline(x: number, z: number): boolean {

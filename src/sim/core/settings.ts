@@ -13,6 +13,8 @@ interface Base {
 export interface ToggleDef extends Base { type: 'toggle'; default: boolean }
 export interface SliderDef extends Base {
   type: 'slider'; default: number; min: number; max: number; step: number; unit?: string;
+  /** Turns the number into words, for example a clock time. */
+  format?: (value: number) => string;
 }
 export interface ChoiceDef extends Base {
   type: 'choice'; default: string; options: { value: string; label: string }[];

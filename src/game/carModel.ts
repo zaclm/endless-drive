@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 import type { Vehicle } from './vehicle.ts';
 import { clamp, ease, lerp } from '../sim/core/maths.ts';
+import { patched } from './air.ts';
 import { loft } from './loft.ts';
+import { NOT_MIRRORED } from './mirror.ts';
+import { shadeGeometry, shadeMaterial } from './propModels.ts';
+import { Windscreen } from './rain.ts';
 
 const box = (w: number, h: number, d: number, x: number, y: number, z: number) =>
   new THREE.BoxGeometry(w, h, d).translate(x, y, z);
@@ -9,7 +13,13 @@ const box = (w: number, h: number, d: number, x: number, y: number, z: number) =
 export class CarModel {
   readonly root = new THREE.Group();
   readonly dash: DashScreen;
+  readonly windscreen = new Windscreen();
   headlightsOn = true;
+  /** 0 by day, 1 at night: headlights show on the road only in the dark. */
+  dark = 0;
+  /** Where the headlights are and point, for rain in the beam. */
+  readonly beamAt = new THREE.Vector3();
+  readonly beamDir = new THREE.Vector3();
   private shell = new THREE.Group();
   private outside = new THREE.Group();
   private interior = new THREE.Group();
@@ -18,6 +28,8 @@ export class CarModel {
   private beams: THREE.SpotLight[] = [];
   private headMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff2d6, emissiveIntensity: 0 });
   private tailMat = new THREE.MeshStandardMaterial({ color: 0x7d0d0d, emissive: 0xff0a05, emissiveIntensity: 0.2, roughness: 0.3 });
+  private cabin: THREE.MeshStandardMaterial[] = [];
+  private lookDir = new THREE.Vector3();
   private lean = { pitch: 0, roll: 0, speed: 0, side: 0 };
   /** Physics body centre height when standing still. */
   private static readonly RIDE = 0.713;
@@ -98,13 +110,25 @@ export class CarModel {
       this.root.add(beam, beam.target);
       this.beams.push(beam);
     }
-    scene.add(this.root);
+    this.shell.add(this.windscreen.blades);
+    this.interior.add(this.windscreen.glass);
+    this.shade = new THREE.Mesh(shadeGeometry('sedan'), shadeMaterial());
+    this.shade.layers.set(NOT_MIRRORED);
+    scene.add(this.root, this.shade);
+    // The car takes the light of street lamps like everything else outside.
+    const seen = new Set<THREE.Material>();
+    this.root.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.Material | undefined;
+      if (m instanceof THREE.MeshStandardMaterial && !seen.has(m)) { seen.add(m); patched(m, m instanceof THREE.MeshPhysicalMaterial ? 'carPhysical' : 'car'); }
+    });
   }
+  private shade: THREE.Mesh;
   private pivot: THREE.Group;
 
   private buildInterior(black: THREE.Material): void {
-    const trim = new THREE.MeshStandardMaterial({ color: 0x23262b, roughness: 0.9 });
-    const soft = new THREE.MeshStandardMaterial({ color: 0x3a322c, roughness: 0.95 });
+    const trim = new THREE.MeshStandardMaterial({ color: 0x23262b, roughness: 0.9, emissive: 0x0d0a08 });
+    const soft = new THREE.MeshStandardMaterial({ color: 0x3a322c, roughness: 0.95, emissive: 0x0c0805 });
+    this.cabin.push(trim, soft);
     const put = (g: THREE.BufferGeometry, m: THREE.Material) => { const mesh = new THREE.Mesh(g, m); this.interior.add(mesh); return mesh; };
     put(box(1.5, 0.2, 0.5, 0, 0.87, 0.82), trim);
     put(box(1.5, 0.3, 0.1, 0, 0.72, 0.6), trim);
@@ -138,6 +162,7 @@ export class CarModel {
     this.interior.add(mount);
   }
 
+  showAll(): void { this.interior.visible = this.outside.visible = true; }
   setCockpit(inside: boolean): void {
     this.interior.visible = inside;
     this.outside.visible = !inside;
@@ -169,7 +194,15 @@ export class CarModel {
 
     const on = this.headlightsOn;
     this.headMat.emissiveIntensity = on ? 3 : 0;
-    for (const b of this.beams) b.intensity = on ? 110 : 0;
+    // A little instrument light, so the cabin is not a black hole at night.
+    for (const m of this.cabin) m.emissiveIntensity = this.dark;
+    for (const b of this.beams) b.intensity = on ? 40 + 210 * this.dark : 0;
+    this.beamAt.set(0, 0.7, 2.2).applyQuaternion(quat).add(this.root.position);
+    this.beamDir.set(0, -0.04, 1).normalize().applyQuaternion(quat);
+    const f = this.lookDir.set(0, 0, 1).applyQuaternion(quat);
+    this.shade.position.set(pos.x, 0, pos.z);
+    this.shade.rotation.y = Math.atan2(f.x, f.z);
+    this.shade.visible = car.upright > 0.8 && pos.y < 1.3;
     this.tailMat.emissiveIntensity = braking > 0.05 ? 3 : on ? 0.55 : 0.1;
   }
 }

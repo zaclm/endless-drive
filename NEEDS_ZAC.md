@@ -43,3 +43,11 @@ No radio host could be reached from the build machine. Everything below was test
 1. **Frame rate in the densest place** (this decides if phase 4 is done). Start the game: it begins downtown. Drive around there for two minutes and watch the counter in the top right corner. It should stay at 60. If it does not, note the number, then try Esc, Graphics: Shadow sharpness "Soft and fast", then Detail distance 0.6, then Render scale 0.8, and tell me which one fixed it.
 2. **Districts.** In the City menu go to `ZAC` and drive out of downtown. Do the areas feel different enough?
 3. **Hitting things.** Drive into a building and a parked car at about 40 km/h. It should bump, not launch the car.
+
+## Phase 5
+
+1. **Frame rate in the rain, downtown, at night.** This is the heaviest picture in the game. Esc, Time and weather: Time of day 22:00, Weather "Storm". Drive two minutes and watch the counter. If it drops under 60, switch off "Reflections on wet roads" and tell me both numbers.
+2. **The look.** Same settings, all three cameras (C). Is it good enough to screenshot? Too dark, too bright, too much neon?
+3. **Windscreen.** In the cockpit: do the drops and wipers feel right, or do they get in the way?
+4. **Sound.** Rain, tyre spray, wipers and thunder against the radio. Volume is under Sound, "Rain and thunder volume".
+5. **Wet road.** Brake hard from 100 km/h in the storm. It should slide on noticeably longer but stay calm.

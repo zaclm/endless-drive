@@ -1,6 +1,6 @@
 # Progress
 
-Next: Phase 5 (time and weather). Work is on the branch `autopilot`. Zac tried phases 0 to 3 on Dec 23 and said everything seems to work; the looks are weak and expected to improve from phase 4 on.
+Next: Phase 6 (traffic). Work is on the branch `autopilot`. Zac tried phases 0 to 3 on Dec 23 and said everything seems to work; the looks are weak and expected to improve from phase 4 on.
 
 | Phase | Status |
 | --- | --- |
@@ -9,7 +9,7 @@ Next: Phase 5 (time and weather). Work is on the branch `autopilot`. Zac tried p
 | 2 Endless roads | Built and tested (30 min, 91 km, no gaps); smoothness on the laptop waits for Zac |
 | 3 Radio | Built and tested with stand-in stations; live stations, own music folder and mix wait for Zac |
 | 4 The city | Built and tested; 60 fps in downtown on the laptop waits for Zac |
-| 5 Time and weather | Not started |
+| 5 Time and weather | Built and tested; looks, sound and frame rate in heavy rain wait for Zac |
 | 6 Traffic | Not started |
 | 7 Pedestrians | Not started |
 | 8 Highways and countryside | Not started |
@@ -26,6 +26,8 @@ Next: Phase 5 (time and weather). Work is on the branch `autopilot`. Zac tried p
 
 - Phase 4: five districts from slow noise (downtown, mid-rise, residential, industrial, waterfront) plus parks; procedural buildings with per-pixel window patterns, shops and signs; kerbs and pavements that meet the tarmac exactly; street lights, traffic lights (standing still until phase 6), stop, speed and street-name signs, trees in three detail levels, parked cars; far skyline made of the real towers; solid buildings, trees and parked cars. Each city now starts on a downtown avenue.
 
+- Phase 5: sun, moon, stars and clouds over a 48 minute day; lit windows, shops, signs and street lamps at dusk; clear, cloudy, rain, storm and fog that change by themselves; wet roads that mirror the street; rain, drops on the windscreen, wipers; lightning and thunder; longer braking on wet roads; glow around lights. All in the menu under Time and weather.
+
 ## Key files
 
 - `src/sim/` pure rules with no rendering code (settings, clock, later world, traffic, radio)
@@ -34,6 +36,8 @@ Next: Phase 5 (time and weather). Work is on the branch `autopilot`. Zac tried p
 - `src/sim/world/roads.ts` road rules, `roadMesh.ts` road triangles, `noise.ts` seeded noise; `src/game/roadWorld.ts` loads and reuses chunks
 - `src/sim/world/districts.ts` which area is what, `blocks.ts` outlines of blocks, `city.ts` everything standing on them, `blockMesh.ts` ground triangles and kerb shape for physics
 - `src/game/cityWorld.ts` loads, draws and collides the city; `instancePool.ts` one draw call per model; `cityMaterials.ts` window, ground, leaf and haze shading; `propModels.ts` shapes; `signs.ts` sign pictures; `textures.ts` painted textures
+- `src/sim/weather/` sky colours by hour, weather plan, wetness, lightning, wipers (pure rules)
+- `src/game/atmosphere.ts` clock and weather settings, sets lights and haze; `air.ts` shading shared by everything outside (haze, lamp light, wet ground); `skyDome.ts`, `lampMap.ts` (light pools of all lamps in one picture), `mirror.ts` (reflections), `post.ts` (glow, final colours), `rain.ts` (drops, windscreen, wipers), `weatherAudio.ts`
 - `src/sim/radio/` station list, tuner rules, on-air schedule, directory rules; `src/game/radio.ts` plays it, `musicFolders.ts` reads folders, `src/ui/radioPage.ts` the menu page
 - `src/game/vehicle.ts` physics car, `carModel.ts` its looks, `cameras.ts`, `carAudio.ts`, `input.ts`, `testPad.ts`
 - `src/ui/` HTML overlays: `menu.ts`, `fps.ts`
@@ -49,6 +53,7 @@ Next: Phase 5 (time and weather). Work is on the branch `autopilot`. Zac tried p
 | 2 | under 0.1 ms, worst 7.7 ms in 30 min | 0.7 ms | 111 | 28,290 | 37 to 42 MB, flat over 30 min |
 | 3 | under 0.1 ms | 0.6 ms | 112 | 30,464 | 40 MB, flat over 30 min |
 | 4 | 0.1 ms, 13 of 108,000 steps over 8 ms (worst 17 ms) with other tests running alongside | 1.4 ms | 240 | 1.3 million, shadows included | 89 to 95 MB, flat over 30 min |
+| 5 | 0.1 ms, 7 of 108,000 steps over 8 ms (worst 16 ms) | 1.7 ms | 261 dry, up to 352 wet | 1.3 million dry, up to 2.4 million wet | 88 to 98 MB, flat over 30 min |
 
 ## Known issues
 
@@ -58,6 +63,8 @@ Next: Phase 5 (time and weather). Work is on the branch `autopilot`. Zac tried p
 - Shadows reach about 95 m around the street ahead; beyond that the ground is evenly lit.
 - Lamp posts and sign posts are not solid, on purpose.
 - Trees and small things change detail at set distances, which can be seen if you look for it.
+- Lamp light goes through buildings and trees, because it is painted from above.
+- Puddles do not mirror tree leaves up close, bushes or rain, to save time.
 - Highway crossings are flat until phase 8.
 - Frame rate has only been seen on a software renderer. See NEEDS_ZAC.md.
 

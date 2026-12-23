@@ -54,3 +54,14 @@ Simplest option that fits PLAN.md, newest phase last. Change any of them.
 - **A new game starts on an avenue in the nearest downtown,** so the first view is the best one. The same code still gives the same city.
 - **Tests for phases 0 and 3 now run on the empty test area** (`?map=pad`), as phase 1 already did. The sky check needs open sky, and the radio tests count real seconds while this machine draws the city at one frame per second. What they check is unchanged.
 - **The 30-minute drive test draws less often and without shadows** to save time. Its checks are unchanged.
+
+## Phase 5
+
+- **The first start is at 16:30,** so sunset comes after about three minutes and the night city soon after. The clock then carries on where the last drive ended.
+- **Weather lasts three to six minutes per kind** and follows a plan made from the city code. Rain always needs clouds first.
+- **Street lamps are painted into one picture seen from above** instead of being hundreds of real lights. That costs almost nothing, at the price of light passing through walls.
+- **Wet roads use a real mirrored picture at low resolution.** It is only drawn while the road is wet and can be switched off.
+- **Wet grip is 80 percent, 72 percent in heavy rain.** 100 km/h to zero takes 51 m instead of 37 m. No ice, no surprise spins.
+- **The physics library ignores grip when braking in a straight line,** so the brakes are weakened directly on wet roads.
+- **Parked cars have their lights off.** Traffic brings the moving lights.
+- **All weather sounds are made by code,** no sound files.

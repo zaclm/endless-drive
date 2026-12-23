@@ -86,7 +86,7 @@ export function settingRows(settings: SettingsRegistry, defs: SettingDef[]): HTM
     } else if (def.type === 'slider') {
       const input = el('input', { type: 'range', id, min: def.min, max: def.max, step: def.step });
       const out = el('output', { for: id });
-      const show = () => { out.textContent = `${Number(settings.num(def.id).toFixed(3))}${def.unit ?? ''}`; };
+      const show = () => { out.textContent = def.format?.(settings.num(def.id)) ?? `${Number(settings.num(def.id).toFixed(3))}${def.unit ?? ''}`; };
       input.value = String(settings.num(def.id));
       input.oninput = () => { settings.set(def.id, input.valueAsNumber); show(); };
       show();

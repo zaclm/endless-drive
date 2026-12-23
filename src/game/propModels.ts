@@ -267,8 +267,8 @@ const STEEL = 0x6b7176, DARK = 0x2a2d30;
 export function furnitureModels(): Partial<Record<PropKind, THREE.BufferGeometry>> {
   const make = (fn: (m: ModelBuilder) => void) => { const m = new ModelBuilder(); fn(m); return m.build(); };
   return {
-    lamp: make((m) => m.post(0.12, 0.11, 0.7, 0, 0, 0, DARK).post(0.075, 0.05, 7, 0, 0.5, 0, STEEL).box(0.07, 0.07, 2.2, 0, 7.5, 1.05, STEEL).box(0.24, 0.1, 0.62, 0, 7.5, 2.2, DARK).box(0.19, 0.03, 0.5, 0, 7.44, 2.2, 0xffdba6, { glow: 1.6 })),
-    lampTall: make((m) => m.post(0.16, 0.08, 11.5, 0, 0, 0, STEEL).box(0.09, 0.09, 3.6, 0, 11.5, 1.75, STEEL).box(0.32, 0.12, 0.8, 0, 11.5, 3.6, DARK).box(0.26, 0.03, 0.66, 0, 11.43, 3.6, 0xffdba6, { glow: 1.6 })),
+    lamp: make((m) => m.post(0.12, 0.11, 0.7, 0, 0, 0, DARK).post(0.075, 0.05, 7, 0, 0.5, 0, STEEL).box(0.07, 0.07, 2.2, 0, 7.5, 1.05, STEEL).box(0.24, 0.1, 0.62, 0, 7.5, 2.2, DARK).box(0.19, 0.03, 0.5, 0, 7.44, 2.2, 0xffc98a, { glow: 1.4 })),
+    lampTall: make((m) => m.post(0.16, 0.08, 11.5, 0, 0, 0, STEEL).box(0.09, 0.09, 3.6, 0, 11.5, 1.75, STEEL).box(0.32, 0.12, 0.8, 0, 11.5, 3.6, DARK).box(0.26, 0.03, 0.66, 0, 11.43, 3.6, 0xffc98a, { glow: 1.4 })),
     signal: make((m) => m.post(0.14, 0.1, 6.5, 0, 0, 0, STEEL).box(0.4, 0.6, 0.3, 0, 1.3, 0.1, 0x3a3f44)),
     stop: make((m) => m.post(0.035, 0.035, 2.2, 0, 0, -0.03, STEEL).add(new THREE.CylinderGeometry(0.42, 0.42, 0.03, 8).rotateY(Math.PI / 8).rotateX(Math.PI / 2).translate(0, 2.35, 0), 0xeeeeea).add(new THREE.CylinderGeometry(0.385, 0.385, 0.04, 8).rotateY(Math.PI / 8).rotateX(Math.PI / 2).translate(0, 2.35, 0.004), 0xa8161c)),
     post: make((m) => m.post(0.04, 0.04, 3.15, 0, 0, 0, STEEL)),
@@ -301,3 +301,24 @@ export function signalHead(): THREE.BufferGeometry {
   });
   return m.build();
 }
+
+/** Only the glowing part of a street lamp, a little enlarged, for lamps too far away to see their poles. */
+export function lampDot(kind: 'lamp' | 'lampTall'): THREE.BufferGeometry {
+  const m = new ModelBuilder();
+  if (kind === 'lamp') m.box(0.34, 0.12, 0.6, 0, 7.42, 2.2, 0xffc98a, { glow: 1.4 }); else m.box(0.45, 0.14, 0.8, 0, 11.4, 3.6, 0xffc98a, { glow: 1.4 });
+  return m.build();
+}
+
+const FOOT = { sedan: [1.12, 2.55], suv: [1.18, 2.5], van: [1.2, 2.85], truck: [1.45, 4.2] } as const;
+export const shadeGeometry = (kind: keyof typeof FOOT): THREE.BufferGeometry =>
+  new THREE.PlaneGeometry(FOOT[kind][0] * 2, FOOT[kind][1] * 2).rotateX(-Math.PI / 2).translate(0, 0.03, 0);
+/** A dark patch with soft edges. */
+export const shadeMaterial = (): THREE.ShaderMaterial => new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, toneMapped: false,
+  vertexShader: `varying vec2 vQ; varying float vD; void main() { vQ = uv * 2.0 - 1.0; vec4 p = vec4(position, 1.0);
+    #ifdef USE_INSTANCING
+      p = instanceMatrix * p;
+    #endif
+    p = modelViewMatrix * p; vD = length(p.xyz); gl_Position = projectionMatrix * p; }`,
+  fragmentShader: 'varying vec2 vQ; varying float vD; void main() { vec2 e = smoothstep(1.0, 0.55, abs(vQ)); gl_FragColor = vec4(0.0, 0.0, 0.0, 0.62 * e.x * e.y * smoothstep(130.0, 90.0, vD)); }',
+});

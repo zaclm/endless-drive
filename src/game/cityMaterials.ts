@@ -1,66 +1,6 @@
 import * as THREE from 'three';
+import { patched } from './air.ts';
 import { grainTexture } from './textures.ts';
-
-/** Values every city material shares. Phase 5 drives them; by day they are all at rest. */
-export const cityUniforms = {
-  /** 0 by day, 1 at night: windows, lamps and signs light up. */
-  uNight: { value: 0 },
-  /** 0 dry, 1 soaked. */
-  uWet: { value: 0 },
-  uTime: { value: 0 },
-};
-
-/**
- * Air that thickens with distance. Close to the ground it hides the end of the loaded
- * world; higher up it is thinner, so far towers stand above the haze as a skyline.
- */
-export function installHaze(): void {
-  THREE.ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\nvarying vec3 vFogView;\nvarying float vFogHeight;\n#endif';
-  THREE.ShaderChunk.fog_vertex = `#ifdef USE_FOG
-    vFogView = mvPosition.xyz;
-    vFogHeight = dot(viewMatrix[1].xyz, mvPosition.xyz - viewMatrix[3].xyz);
-  #endif`;
-  THREE.ShaderChunk.fog_pars_fragment = '#ifdef USE_FOG\nuniform vec3 fogColor;\nuniform float fogNear;\nuniform float fogFar;\nvarying vec3 vFogView;\nvarying float vFogHeight;\n#endif';
-  THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
-    float fogDepth = length(vFogView);
-    float hazeD = fogDepth / fogFar;
-    float hazeLow = 1.0 - exp(-3.6 * pow(hazeD, 2.1));
-    float hazeHigh = 1.0 - exp(-hazeD * 0.62);
-    float fogFactor = mix(hazeLow, min(hazeLow, hazeHigh), smoothstep(12.0, 95.0, vFogHeight));
-    fogFactor = max(fogFactor, 1.0 - exp(-pow(fogDepth / fogNear, 2.0)));
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor);
-  #endif`;
-}
-
-const NOISE = /* glsl */ `
-  float hash1(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-  float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash1(i), hash1(i + vec2(1, 0)), f.x), mix(hash1(i + vec2(0, 1)), hash1(i + vec2(1, 1)), f.x), f.y); }
-  // How much of this pixel lies between a and b on a line that repeats every 1. Softens into the average far away.
-  float span(float f, float a, float b, float w) {
-    float c = smoothstep(a - w, a + w, f) - smoothstep(b - w, b + w, f);
-    return mix(clamp(c, 0.0, 1.0), b - a, smoothstep(0.35, 0.9, w));
-  }
-`;
-
-type Patch = { vertexPars?: string; vertex?: string; pars?: string; colour?: string; rough?: string; metal?: string; normal?: string; emissive?: string };
-
-/** Adds our own shading to a standard material without copying three's shaders. */
-function patched(material: THREE.MeshStandardMaterial, key: string, p: Patch): THREE.MeshStandardMaterial {
-  material.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, cityUniforms);
-    const put = (code: string, after: string, extra?: string) => (extra ? code.replace(`#include <${after}>`, `#include <${after}>\n${extra}`) : code);
-    s.vertexShader = put(put(s.vertexShader, 'common', p.vertexPars), 'project_vertex', p.vertex);
-    let f = put(s.fragmentShader, 'common', `uniform float uNight;\nuniform float uWet;\nuniform float uTime;\n${NOISE}\n${p.pars ?? ''}`);
-    f = put(f, 'color_fragment', p.colour);
-    f = put(f, 'roughnessmap_fragment', p.rough);
-    f = put(f, 'metalnessmap_fragment', p.metal);
-    f = put(f, 'normal_fragment_maps', p.normal);
-    s.fragmentShader = put(f, 'emissivemap_fragment', p.emissive);
-  };
-  material.customProgramCacheKey = () => key;
-  return material;
-}
 
 // Buildings ------------------------------------------------------------------------
 
@@ -68,7 +8,7 @@ function patched(material: THREE.MeshStandardMaterial, key: string, p: Patch): T
 export function facadeMaterial(): THREE.MeshStandardMaterial {
   return patched(new THREE.MeshStandardMaterial({ roughness: 0.85 }), 'facade', {
     vertexPars: /* glsl */ `
-      attribute vec4 aLook; varying vec4 vLook; varying vec3 vWall; varying vec2 vSize; varying float vBase; varying float vSlope;`,
+      attribute vec4 aLook; flat varying vec4 vLook; varying vec3 vWall; varying vec2 vSize; varying float vBase; varying float vSlope;`,
     vertex: /* glsl */ `
       vLook = aLook;
       vec3 size = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
@@ -81,7 +21,7 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
       else if (abs(normal.x) > abs(normal.z)) { vWall = vec3(metres.z * -sign(normal.x), metres.y, 0.0); vSize = vec2(size.z, size.y); }
       else { vWall = vec3(metres.x * sign(normal.z), metres.y, 0.0); vSize = vec2(size.x, size.y); }`,
     pars: /* glsl */ `
-      varying vec4 vLook; varying vec3 vWall; varying vec2 vSize; varying float vBase; varying float vSlope;
+      flat varying vec4 vLook; varying vec3 vWall; varying vec2 vSize; varying float vBase; varying float vSlope;
       float gGlass = 0.0; float gRough = 0.86; float gMetal = 0.0; vec3 gLit = vec3(0.0); vec3 gTilt = vec3(0.0);`,
     colour: /* glsl */ `
       {
@@ -176,8 +116,10 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
           if (look == 1 || look == 7 || look == 9) { wall = mix(wall, frame, win * bars); win *= 1.0 - bars * 0.9; }
           // Real rooms: some blinds are down, some curtains are pale.
           vec3 room = mix(vec3(0.035, 0.045, 0.055), vec3(0.32, 0.3, 0.26), step(0.68, h) * step(1.0 - 0.75 * h2, f.y) * (look == 3 ? 0.25 : 0.8));
-          float lit = step(h2, look == 2 || look == 3 || look == 4 ? 0.4 : 0.46);
-          vec3 lamp = mix(vec3(1.0, 0.72, 0.42), vec3(0.85, 0.93, 1.0), step(look == 9 || look == 7 || look == 5 ? 0.88 : 0.45, h)) * (0.45 + 0.75 * h);
+          float lit = step(h2, (look == 2 || look == 3 || look == 4 ? 0.3 : 0.38) * uLit);
+          vec3 lamp = mix(vec3(1.0, 0.72, 0.42), vec3(0.85, 0.93, 1.0), step(look == 9 || look == 7 || look == 5 ? 0.88 : 0.45, h)) * (0.12 + 0.75 * h * h);
+          // Ceiling lights make rooms brighter at the top; half-drawn curtains cut some off.
+          lamp *= mix(1.0, (0.55 + 0.6 * f.y) * (0.7 + 0.5 * vnoise(vec2(f.x * 3.0, f.y * 2.0) + id * 7.3)) * mix(1.0, 0.35, step(0.62, h2 * 1.9) * step(0.5 + 0.3 * h, f.x)), near);
           float inWindow = 1.0;
           if (street > 0.0 && up < street) {
             // Shops: big panes between piers, a dark plinth, a sign band above.
@@ -191,7 +133,7 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
             vec2 shelf = floor(vec2(vWall.x / 0.55, up / 0.6)); float item = hash1(shelf + seed * 17.0);
             vec3 goods = 0.12 + 0.4 * vec3(hash1(shelf + 1.3), hash1(shelf + 5.1), hash1(shelf + 8.7));
             room = mix(vec3(0.018, 0.02, 0.024), goods, step(up, 0.6 + 1.5 * hash1(vec2(shelf.x, 2.0) + sid)) * step(0.35, item) * near * 0.55);
-            lamp = mix(vec3(1.0, 0.82, 0.58), vec3(0.8, 0.95, 1.0), step(0.6, h)) * (0.75 + 0.6 * vnoise(vec2(vWall.x * 1.4, up * 1.6)));
+            lamp = (h < 0.34 ? vec3(1.0, 0.78, 0.5) : h < 0.5 ? vec3(0.8, 0.93, 1.0) : h < 0.6 ? vec3(1.0, 0.24, 0.5) : h < 0.69 ? vec3(0.2, 0.75, 1.0) : h < 0.76 ? vec3(0.62, 0.3, 1.0) : vec3(1.0, 0.55, 0.22)) * (0.2 + 0.5 * smoothstep(0.3, 3.0, up) + 0.25 * vnoise(vec2(vWall.x * 1.4, up * 1.6))) * mix(1.0, 0.35 + 1.2 * dot(room, vec3(1.0)), step(0.06, room.g) * near);
           }
           wall = mix(wall, room, win);
           gGlass = win;
@@ -229,7 +171,7 @@ export function propMaterial(): THREE.MeshStandardMaterial {
     metal: 'metalnessFactor = vMask.z * 0.35;',
     // Glow 2, 3, 4 are the lenses of a traffic light; aLook.y says which one is on, day and night.
     emissive: `if (vMask.y > 1.5) { float on = 1.0 - step(0.5, abs(vMask.y - vLook.y)); diffuseColor.rgb *= 0.12; totalEmissiveRadiance += vPaint * on * 3.2; }
-      else totalEmissiveRadiance += vPaint * vMask.y * uNight * vLook.x * 5.0;`,
+      else totalEmissiveRadiance += vPaint * vMask.y * uNight * vLook.x * 7.0;`,
   });
 }
 
@@ -254,7 +196,8 @@ export function signMaterial(atlas: THREE.Texture): THREE.MeshStandardMaterial {
     pars: 'varying vec4 vLook;',
     vertexPars: 'attribute vec4 aLook; varying vec4 vLook;',
     vertex: 'vMapUv = aLook.xy + uv * aLook.zw; vLook = aLook;',
-    emissive: 'totalEmissiveRadiance += diffuseColor.rgb * vColor.r * uNight * 1.6;',
+    emissive: `{ vec3 c = diffuseColor.rgb; float hi = max(c.r, max(c.g, c.b)), sat = (hi - min(c.r, min(c.g, c.b))) / (hi + 0.02);
+      totalEmissiveRadiance += c * vColor.r * uNight * (0.55 + 3.2 * sat); }`,
     colour: 'diffuseColor.rgb = texture2D(map, vMapUv).rgb;',
   });
 }
@@ -293,5 +236,5 @@ export function groundMaterial(anisotropy: number): THREE.MeshStandardMaterial {
       }`,
     rough: 'roughnessFactor = gRough;',
     normal: 'normal = normalize(normal + (viewMatrix * vec4(gTilt, 0.0)).xyz);',
-  });
+  }, true);
 }

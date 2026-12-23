@@ -1,0 +1,88 @@
+/** What the sky looks like at each hour. Plain numbers in, plain numbers out. */
+import { clamp, lerp } from '../core/maths.ts';
+
+export type Rgb = [number, number, number];
+export type Dir3 = [x: number, y: number, z: number];
+
+export interface SkyState {
+  /** Unit vectors towards the sun and the moon. */
+  sun: Dir3;
+  moon: Dir3;
+  /** Linear colours, ready for lighting. */
+  zenith: Rgb;
+  horizon: Rgb;
+  /** The bright band around the sun when it is low. */
+  glow: Rgb;
+  /** Light from the sun or, at night, the moon. */
+  light: Rgb;
+  lightPower: number;
+  ambientSky: Rgb;
+  ambientGround: Rgb;
+  /** 0 in daylight, 1 when street lights and windows are on. */
+  night: number;
+  /** 0..1, how clearly the stars show. */
+  stars: number;
+}
+
+/** Hours of light and dark are equal; the sun climbs to about 49 degrees. */
+const TILT = 1.02;
+export function sunDirection(hour: number): Dir3 {
+  const a = ((hour - 6) / 24) * Math.PI * 2;
+  const up = Math.sin(a), along = Math.cos(a);
+  const v: Dir3 = [along * 0.86 + 0.18, up * Math.sin(TILT), up * Math.cos(TILT) + 0.2];
+  // Keep sunrise and sunset exactly at 6 and 18 hours: only the horizontal part leans.
+  const n = Math.hypot(...v);
+  return [v[0] / n, v[1] / n, v[2] / n];
+}
+
+/** Sky colours by height of the sun (sine of its elevation). */
+interface Key { at: number; zenith: Rgb; horizon: Rgb; glow: Rgb; light: Rgb; power: number; sky: Rgb; ground: Rgb }
+const KEYS: Key[] = [
+  { at: -0.34, zenith: [0.0035, 0.0055, 0.014], horizon: [0.016, 0.018, 0.032], glow: [0, 0, 0], light: [0.45, 0.58, 1], power: 0.3, sky: [0.085, 0.095, 0.16], ground: [0.06, 0.05, 0.05] },
+  { at: -0.16, zenith: [0.008, 0.014, 0.04], horizon: [0.045, 0.042, 0.075], glow: [0.06, 0.025, 0.02], light: [0.45, 0.58, 1], power: 0.12, sky: [0.11, 0.125, 0.22], ground: [0.07, 0.06, 0.065] },
+  { at: -0.03, zenith: [0.045, 0.075, 0.18], horizon: [0.26, 0.17, 0.24], glow: [1.05, 0.33, 0.07], light: [1, 0.42, 0.2], power: 0.0, sky: [0.28, 0.3, 0.46], ground: [0.16, 0.12, 0.12] },
+  { at: 0.06, zenith: [0.1, 0.18, 0.38], horizon: [0.46, 0.3, 0.29], glow: [1.75, 0.66, 0.14], light: [1, 0.5, 0.22], power: 2.2, sky: [0.5, 0.52, 0.68], ground: [0.27, 0.22, 0.19] },
+  { at: 0.22, zenith: [0.13, 0.27, 0.58], horizon: [0.5, 0.5, 0.54], glow: [1.0, 0.58, 0.24], light: [1, 0.74, 0.46], power: 3.1, sky: [0.8, 0.84, 0.95], ground: [0.36, 0.33, 0.29] },
+  { at: 0.5, zenith: [0.12, 0.28, 0.66], horizon: [0.52, 0.66, 0.82], glow: [0.3, 0.27, 0.2], light: [1, 0.92, 0.8], power: 3.2, sky: [0.92, 0.97, 1.08], ground: [0.4, 0.38, 0.34] },
+  { at: 0.9, zenith: [0.1, 0.25, 0.64], horizon: [0.5, 0.66, 0.85], glow: [0.2, 0.19, 0.16], light: [1, 0.96, 0.89], power: 3.3, sky: [0.95, 1, 1.1], ground: [0.42, 0.4, 0.36] },
+];
+const mix3 = (a: Rgb, b: Rgb, t: number): Rgb => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+const smooth = (a: number, b: number, v: number) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+
+/** The clear sky at an hour, with clouds and murk laid over it (all 0..1). */
+export function skyAt(hour: number, cloud = 0, murk = 0): SkyState {
+  const sun = sunDirection(hour), h = sun[1];
+  let k = 0;
+  while (k < KEYS.length - 2 && h > KEYS[k + 1]!.at) k++;
+  const a = KEYS[k]!, b = KEYS[k + 1]!, t = clamp((h - a.at) / (b.at - a.at), 0, 1);
+  const zenith = mix3(a.zenith, b.zenith, t), horizon = mix3(a.horizon, b.horizon, t), glow = mix3(a.glow, b.glow, t);
+  const grey = (c: Rgb, dim: number, by: number): Rgb => { const l = (c[0] * 0.3 + c[1] * 0.55 + c[2] * 0.15) * dim; return mix3(c, [l * 0.94, l, l * 1.07], by); };
+  const night = 1 - smooth(-0.07, 0.09, h - cloud * 0.05 - murk * 0.03);
+  // City light makes clouds at night glow a little instead of turning black.
+  const lift = night * (cloud * 0.012 + murk * 0.022);
+  const moonUp = h < 0;
+  const moon: Dir3 = [-sun[0], Math.max(0.12, -sun[1]), -sun[2]], m = Math.hypot(...moon);
+  return {
+    sun, moon: [moon[0] / m, moon[1] / m, moon[2] / m],
+    zenith: grey(zenith, 1.25, cloud * 0.92).map((v) => v + lift) as Rgb,
+    horizon: grey(horizon, 0.82 - murk * 0.12, cloud * 0.85).map((v, i) => v + lift * [2, 1.55, 1.25][i]!) as Rgb,
+    glow: mix3(glow, [0, 0, 0], clamp(cloud * 0.9 + murk * 0.4, 0, 1)),
+    light: mix3(a.light, b.light, moonUp ? 0 : t),
+    lightPower: lerp(a.power, b.power, t) * (1 - 0.93 * smooth(0.25, 0.95, cloud)) * (1 - murk * 0.6),
+    ambientSky: grey(mix3(a.sky, b.sky, t), 1.08, cloud * 0.8), ambientGround: grey(mix3(a.ground, b.ground, t), 1.1, cloud * 0.8),
+    night, stars: smooth(0.05, 0.28, -h) * (1 - smooth(0.1, 0.7, cloud)) * (1 - murk),
+  };
+}
+
+/** Moves the clock on. `dayMinutes` is how many real minutes a whole day takes. */
+export const advanceHour = (hour: number, seconds: number, dayMinutes: number): number => (hour + (seconds / (dayMinutes * 60)) * 24) % 24;
+export const clockText = (hour: number): string => {
+  const m = Math.floor((((hour % 24) + 24) % 24) * 60 + 1e-6);
+  return `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+};
+
+/** Share of windows with a light on: most in the evening, few in the small hours. */
+export function windowsLit(hour: number): number {
+  const late = smooth(22, 26.5, hour < 12 ? hour + 24 : hour), early = smooth(4.5, 6.5, hour < 12 ? hour : 0);
+  return lerp(lerp(1, 0.3, late), 0.8, early);
+}

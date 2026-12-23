@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { SettingsRegistry } from '../sim/core/settings.ts';
 import { buildRoadMesh, MAX_INDEX, MAX_VERTS, MeshBuffer } from '../sim/world/roadMesh.ts';
 import { CHUNK, RoadMap, type ChunkRoads } from '../sim/world/roads.ts';
+import { patched } from './air.ts';
 import type { CityWorld } from './cityWorld.ts';
 import { asFloor } from './scene.ts';
 import { tarmacTexture } from './textures.ts';
@@ -27,7 +28,7 @@ export class RoadWorld {
 
   constructor(scene: THREE.Scene, settings: SettingsRegistry, seed: number, anisotropy: number) {
     this.map = new RoadMap(seed);
-    this.material = new THREE.MeshStandardMaterial({ vertexColors: true, map: tarmacTexture(anisotropy), roughness: 0.93 });
+    this.material = patched(new THREE.MeshStandardMaterial({ vertexColors: true, map: tarmacTexture(anisotropy), roughness: 0.93 }), 'road', {}, true);
     scene.add(this.group);
     settings.bind('graphics.drawDistance', (v) => { this.radius = v as number; this.at = ''; });
   }

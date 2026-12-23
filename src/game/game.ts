@@ -5,6 +5,7 @@ import type { DriveInput } from '../sim/car/drive.ts';
 import { FixedClock, FrameStats } from '../sim/core/clock.ts';
 import { SettingsRegistry } from '../sim/core/settings.ts';
 import { startPoint } from '../sim/world/city.ts';
+import { wiperAngle } from '../sim/weather/weather.ts';
 import { normaliseSeed, seedFromText } from '../sim/world/noise.ts';
 import { cityPage } from '../ui/cityPage.ts';
 import { controlsPage } from '../ui/controlsPage.ts';
@@ -17,13 +18,16 @@ import { TuningPanel } from '../ui/tuningPanel.ts';
 import { CameraRig } from './cameras.ts';
 import { AudioMix, CarAudio } from './carAudio.ts';
 import { CarModel } from './carModel.ts';
-import { cityUniforms } from './cityMaterials.ts';
+import { airUniforms } from './air.ts';
+import { Atmosphere } from './atmosphere.ts';
 import { CityWorld } from './cityWorld.ts';
 import { Input } from './input.ts';
 import { Radio } from './radio.ts';
+import { RainStreaks } from './rain.ts';
 import { RoadWorld } from './roadWorld.ts';
 import { SceneView } from './scene.ts';
 import { TestPad } from './testPad.ts';
+import { WeatherAudio } from './weatherAudio.ts';
 import { createPhysics, STEP, Vehicle } from './vehicle.ts';
 
 /** The world is redrawn around a new centre once the car is this far out, so positions stay precise for hours. */
@@ -43,6 +47,9 @@ export class Game {
   readonly cameras: CameraRig;
   readonly audio: AudioMix;
   readonly carAudio: CarAudio;
+  readonly air: Atmosphere;
+  readonly rain: RainStreaks;
+  readonly weatherAudio: WeatherAudio;
   readonly radio: Radio;
   readonly tuning: TuningPanel;
   readonly stats = new FrameStats();
@@ -74,7 +81,11 @@ export class Game {
     this.cameras = new CameraRig(canvas, this.settings);
     this.audio = new AudioMix(this.settings);
     this.carAudio = new CarAudio(this.audio);
+    this.weatherAudio = new WeatherAudio(this.audio, this.settings);
     this.radio = new Radio(this.settings, this.audio);
+    this.air = new Atmosphere(this.settings);
+    this.air.onStrike.push((s) => this.weatherAudio.thunder(s));
+    this.rain = new RainStreaks(this.view.scene);
 
     const spec: CarSpec = structuredClone(SEDAN);
     this.tuning = new TuningPanel(ui, this.settings, spec, () => this.car.applyTuning());
@@ -90,6 +101,7 @@ export class Game {
       this.roads = new RoadWorld(this.view.scene, this.settings, 0, this.view.renderer.capabilities.getMaxAnisotropy());
       this.city = new CityWorld(this.view.scene, this.settings, this.world, this.view.renderer.capabilities.getMaxAnisotropy());
       this.roads.city = this.city;
+      this.view.lamps = this.city.lamps;
       this.goToCity(normaliseSeed(query.get('seed') ?? '') || randomSeed());
     }
 
@@ -123,8 +135,24 @@ export class Game {
   get paused(): boolean { return this.menu.open; }
 
   start(): void {
+    this.warmUp();
     this.last = performance.now();
     this.view.renderer.setAnimationLoop((now) => this.frame(now));
+  }
+
+  /** Draws one picture with everything in it, so the first rain or the first look inside does not stutter. */
+  private warmUp(): void {
+    const { air, model } = this, before = { ...air.weather }, glass = air.glass, view = this.cameras.mode;
+    Object.assign(air.weather, { rain: 1, wet: 1 });
+    air.glass = 1;
+    this.cameras.mode = 'cockpit';
+    model.showAll();
+    this.draw(0, 0);
+    this.cameras.mode = view;
+    this.cameras.snap();
+    model.setCockpit(view === 'cockpit');
+    Object.assign(air.weather, before);
+    air.glass = glass;
   }
 
   resetCar(): void {
@@ -138,6 +166,7 @@ export class Game {
   goToCity(seed: string): void {
     if (!this.roads) return;
     this.seed = seed;
+    this.air.enter(seedFromText(seed));
     this.roads.reset(seedFromText(seed), 0, 0);
     const start = startPoint(this.roads.map);
     this.roads.shift(start.x, start.z);
@@ -182,6 +211,8 @@ export class Game {
   step(): void {
     const own = this.input.drive;
     const input = this.autopilot ? { ...own, directSteer: false, ...this.autopilot(this) } : own;
+    this.air.step(STEP);
+    this.car.grip = this.air.grip;
     this.car.update(input);
     this.bump = Math.max(this.bump, this.car.bump);
     this.world.step();
@@ -211,7 +242,7 @@ export class Game {
     if (!this.paused) {
       const steps = this.clock.tick(ms / 1000);
       for (let i = 0; i < steps; i++) this.step();
-    }
+    } else this.air.preview(dt);
     this.draw(this.paused ? 0 : dt, now);
     this.fps.update(now, this.stats);
     this.frames++;
@@ -227,15 +258,29 @@ export class Game {
     this.model.update(car, p, q, dt, car.drive.gear > 0 ? drive.brake : drive.throttle);
     this.pad?.update();
     this.cameras.update(this.view.camera, p, q, car.speed, this.input.look, dt);
-    cityUniforms.uTime.value = now / 1000 % 3600;
+    airUniforms.uTime.value = now / 1000 % 3600;
     this.view.follow(p, this.roads?.origin ?? ZERO);
+    this.drawWeather(dt, now);
     const rpm01 = car.drive.rpm / car.spec.redlineRpm;
     this.hud.update(car.speed, car.drive.gear, rpm01);
     this.model.dash.draw(this.hud.speedText(car.speed), this.hud.unit, Hud.gearName(car.drive.gear, car.speed), this.dashLine);
     this.carAudio.update(car.drive.rpm, car.load, car.speed, car.skid, this.bump, this.paused);
     if (!this.paused) this.input.rumble(car.skid, Math.min(1, Math.max(0, this.bump - 1) / 5), now);
     this.bump = 0;
-    this.view.render();
+    this.view.render(now);
+  }
+
+  private carSpeed = new THREE.Vector3();
+  private drawWeather(dt: number, now: number): void {
+    const { air, view, model, car } = this, inside = this.cameras.mode === 'cockpit', w = air.weather;
+    air.apply(view, this.roads?.origin ?? ZERO, dt);
+    model.dark = air.sky.night;
+    model.windscreen.uniforms.uScene.value = view.post.small;
+    model.windscreen.uniforms.uSize.value.copy(view.size);
+    model.windscreen.update(air.wipers, air.showGlass ? air.glass : 0, inside);
+    this.rain.beam(model.beamAt, model.beamDir, model.headlightsOn ? 0.75 * air.sky.night : 0);
+    this.rain.update(dt, air.rainAmount, air.wind, view.camera, this.carSpeed.copy(car.body.linvel() as THREE.Vector3), air.dropLight);
+    this.weatherAudio.update(w.rain, w.wet, w.wind, wiperAngle(air.wipers), car.speed, inside, dt, now, this.paused);
   }
 
   private showHint(ui: HTMLElement): void {

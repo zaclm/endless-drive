@@ -24,7 +24,7 @@ export class Vehicle {
   skid = 0;
   /** Largest sudden speed change this step in m/s, for bump effects. */
   bump = 0;
-  /** Road grip multiplier. Rain lowers it in phase 5. */
+  /** Road grip multiplier. Rain lowers it. */
   grip = 1;
   private ctrl: RAPIER.DynamicRayCastVehicleController;
   private world: RAPIER.World;
@@ -97,7 +97,8 @@ export class Vehicle {
     // Rapier takes either drive or brake per wheel, so both pedals together become one net force.
     const net = Math.abs(out.engineForce) - out.brakeForce;
     const drivePerWheel = net > 0 ? (net * Math.sign(out.engineForce)) / 4 : 0;
-    const brakeTotal = net < 0 ? -net : 0;
+    // Rapier only limits braking by grip while the car slides sideways, so a wet road weakens the brakes here.
+    const brakeTotal = net < 0 ? -net * Math.min(1, this.grip) : 0;
     const hand = input.handbrake;
     for (let i = 0; i < 4; i++) {
       const front = i < 2;

@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 import type { SettingsRegistry } from '../sim/core/settings.ts';
-import { installHaze } from './cityMaterials.ts';
+import { airUniforms, installHaze, patched } from './air.ts';
+import type { LampMap } from './lampMap.ts';
+import { Mirror, NOT_MIRRORED } from './mirror.ts';
+import { Post } from './post.ts';
+import { SkyDome } from './skyDome.ts';
 import { grainTexture } from './textures.ts';
 
-const SKY = 0x9fc4e4;
 const GROUND = 6000;
 const GROUND_TILES = 250;
 /** Half the width of the area with shadows, in metres. */
@@ -15,6 +18,7 @@ const SHADOW = 95;
  */
 export function asFloor(mesh: THREE.Mesh, layer: number): void {
   mesh.renderOrder = -100 + layer;
+  mesh.layers.set(NOT_MIRRORED);
   (mesh.material as THREE.Material).depthWrite = false;
 }
 
@@ -24,21 +28,31 @@ export class SceneView {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(60, 1, 0.15, 4000);
   readonly sun = new THREE.DirectionalLight(0xfff1dc, 3);
+  readonly ambient = new THREE.HemisphereLight(0xffffff, 0xffffff, 1.35);
+  readonly fog = new THREE.Fog(0xffffff, 1e5, 900);
   readonly ground: THREE.Mesh;
+  readonly sky: SkyDome;
+  readonly post = new Post();
+  readonly mirror = new Mirror();
+  lamps: LampMap | null = null;
+  /** How wet the road is, 0 when reflections are switched off. */
+  wet = 0;
   private canvas: HTMLCanvasElement;
   private scale = 1;
 
   constructor(canvas: HTMLCanvasElement, settings: SettingsRegistry) {
     this.canvas = canvas;
     installHaze();
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.shadowMap.enabled = true;
+    // A picture takes several passes; count them together.
+    this.renderer.info.autoReset = false;
+    this.camera.layers.enable(NOT_MIRRORED);
 
-    this.scene.background = new THREE.Color(SKY);
-    const fog = new THREE.Fog(SKY, 1e5, 900);
-    this.scene.fog = fog;
-    this.scene.add(new THREE.HemisphereLight(0xcfe4ff, 0x5b5a4e, 1.6));
+    this.scene.fog = this.fog;
+    this.sky = new SkyDome(this.renderer);
+    this.scene.add(this.sky.mesh, this.ambient);
 
     this.sun.castShadow = true;
     const cam = this.sun.shadow.camera;
@@ -52,14 +66,11 @@ export class SceneView {
 
     this.ground = new THREE.Mesh(
       new THREE.PlaneGeometry(GROUND, GROUND).rotateX(-Math.PI / 2),
-      new THREE.MeshStandardMaterial({ color: 0x7f8c70, roughness: 1, map: groundTexture(this.renderer.capabilities.getMaxAnisotropy()) }),
+      patched(new THREE.MeshStandardMaterial({ color: 0x7f8c70, roughness: 1, map: groundTexture(this.renderer.capabilities.getMaxAnisotropy()) }), 'plane', {}, true),
     );
     this.ground.receiveShadow = true;
     asFloor(this.ground, 0);
     this.scene.add(this.ground);
-
-    this.scene.environment = skyReflections(this.renderer);
-    this.scene.environmentIntensity = 0.55;
 
     this.camera.position.set(0, 4, 10);
     this.camera.lookAt(0, 1, -20);
@@ -76,9 +87,13 @@ export class SceneView {
       { id: 'graphics.shadows', group: 'Graphics', label: 'Shadows', type: 'toggle', default: true },
       { id: 'graphics.shadowSize', group: 'Graphics', label: 'Shadow sharpness', type: 'choice', default: '2048', options: [
         { value: '1024', label: 'Soft and fast' }, { value: '2048', label: 'Normal' }, { value: '4096', label: 'Sharp' }] },
+      { id: 'graphics.bloom', group: 'Graphics', label: 'Glow around lights', type: 'toggle', default: true },
+      { id: 'graphics.bloomStrength', group: 'Graphics', label: 'Glow strength', type: 'slider', default: 1, min: 0, max: 2, step: 0.1, unit: '×' },
     );
+    settings.bind('graphics.bloom', (v) => { this.post.bloom = v as boolean; });
+    settings.bind('graphics.bloomStrength', (v) => { this.post.strength = v as number; });
     settings.bind('graphics.scale', (v) => { this.scale = v as number; this.resize(); });
-    settings.bind('graphics.drawDistance', (v) => { fog.far = v as number; });
+    settings.bind('graphics.drawDistance', (v) => { this.fog.far = v as number; });
     settings.bind('graphics.shadows', (v) => { this.sun.castShadow = v as boolean; });
     settings.bind('graphics.shadowSize', (v) => {
       const { shadow } = this.sun;
@@ -94,6 +109,9 @@ export class SceneView {
     const h = this.canvas.clientHeight || innerHeight;
     this.renderer.setPixelRatio(this.scale);
     this.renderer.setSize(w, h, false);
+    const size = this.renderer.getDrawingBufferSize(this.size);
+    this.post.setSize(size.x, size.y);
+    this.mirror.setSize(size.x, size.y);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -126,31 +144,23 @@ export class SceneView {
     map.offset.set(((origin.x + x) / tile) % 1, (-(origin.z + z) / tile) % 1);
   }
 
-  render(): void { this.renderer.render(this.scene, this.camera); }
+  readonly size = new THREE.Vector2();
+  render(now = 0): void {
+    const { renderer: r, camera } = this;
+    r.info.reset();
+    camera.getWorldDirection(this.look).setY(0).normalize();
+    this.lamps?.render(r, camera.position.x, camera.position.z, this.look);
+    const wet = this.wet > 0.01;
+    airUniforms.uMirrorOn.value = wet ? 1 : 0;
+    if (wet) this.mirror.render(r, this.scene, camera);
+    r.setRenderTarget(this.post.target);
+    r.render(this.scene, camera);
+    this.post.finish(r, now);
+  }
 }
 
 function groundTexture(anisotropy: number): THREE.Texture {
   const t = grainTexture(256, 178, 64, 60, anisotropy);
   t.repeat.set(GROUND_TILES, GROUND_TILES);
   return t;
-}
-
-/** A tiny painted sky used only for reflections on paint and glass. */
-function skyReflections(renderer: THREE.WebGLRenderer): THREE.Texture {
-  const scene = new THREE.Scene();
-  const dome = new THREE.SphereGeometry(50, 32, 16);
-  const colours: number[] = [];
-  const y = dome.getAttribute('position');
-  const top = new THREE.Color(0x4f86c6), horizon = new THREE.Color(0xeaf2f8), floor = new THREE.Color(0x3a3c3e), c = new THREE.Color();
-  for (let i = 0; i < y.count; i++) {
-    const h = y.getY(i) / 50;
-    c.copy(horizon).lerp(h > 0 ? top : floor, Math.min(1, Math.abs(h) * (h > 0 ? 1.6 : 8)));
-    colours.push(c.r, c.g, c.b);
-  }
-  dome.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
-  scene.add(new THREE.Mesh(dome, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const map = pmrem.fromScene(scene, 0.02).texture;
-  pmrem.dispose();
-  return map;
 }

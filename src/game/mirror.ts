@@ -6,6 +6,8 @@ export const NOT_MIRRORED = 1;
 
 /** Draws the street upside down at low resolution, for wet roads to look up. */
 export class Mirror {
+  /** Height of the wet road. */
+  level = 0;
   readonly target = new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType });
   private camera = new THREE.PerspectiveCamera();
   private p = new THREE.Vector3();
@@ -21,8 +23,9 @@ export class Mirror {
     const at = this.p.setFromMatrixPosition(eye.matrixWorld), look = this.q.set(0, 0, -1).transformDirection(eye.matrixWorld);
     c.up.set(0, 1, 0).transformDirection(eye.matrixWorld);
     c.up.y *= -1;
-    c.position.set(at.x, -at.y, at.z);
-    c.lookAt(at.x + look.x, -at.y - look.y, at.z + look.z);
+    const y = 2 * this.level - at.y;
+    c.position.set(at.x, y, at.z);
+    c.lookAt(at.x + look.x, y - look.y, at.z + look.z);
     c.projectionMatrix.copy(eye.projectionMatrix);
     c.projectionMatrixInverse.copy(eye.projectionMatrixInverse);
     c.updateMatrixWorld();

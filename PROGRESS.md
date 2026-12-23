@@ -1,6 +1,6 @@
 # Progress
 
-Next: Phase 8 (highways and countryside). Work is on the branch `autopilot`. Zac tried phases 0 to 3 on Dec 23 and said everything seems to work; the looks are weak and expected to improve from phase 4 on.
+Next: Phase 9 (polish and performance). Work is on the branch `autopilot`. Zac tried phases 0 to 3 on Dec 23 and said everything seems to work; the looks are weak and expected to improve from phase 4 on.
 
 | Phase | Status |
 | --- | --- |
@@ -12,7 +12,7 @@ Next: Phase 8 (highways and countryside). Work is on the branch `autopilot`. Zac
 | 5 Time and weather | Built and tested; looks, sound and frame rate in heavy rain wait for Zac |
 | 6 Traffic | Built and tested; feel and frame rate at rush hour wait for Zac |
 | 7 Pedestrians | Built and tested; looks and frame rate wait for Zac |
-| 8 Highways and countryside | Not started |
+| 8 Highways and countryside | Built and tested; looks and frame rate wait for Zac |
 | 9 Polish and performance | Not started |
 | 10 Godot rebuild | Not started |
 | 11 Unreal rebuild (optional) | Not started |
@@ -32,6 +32,8 @@ Next: Phase 8 (highways and countryside). Work is on the branch `autopilot`. Zac
 
 - Phase 7: up to 420 people on the pavements who walk round corners, wait at crossings and cross on green. Cars let them cross. They step aside for the player and cannot be hit. Downtown is busy at midday, nearly empty at 3 am, and there are fewer in the rain. Switch and slider under People.
 
+- Phase 8: cities now end. Four highways lead out of each one, over farmland, forest, hills, desert or along the sea, to the next city 30 km away. Real heights with slopes up to 5.5 percent, slip roads at city edges and towns, exits with ramps to petrol stations and rest stops, green signs with names and distances, one small town halfway. Seven looks for cities (heights, walls, trees, shop signs, lamp colour); neighbours always differ. Switch under Countryside for one city without end.
+
 ## Key files
 
 - `src/sim/` pure rules with no rendering code (settings, clock, later world, traffic, radio)
@@ -46,6 +48,7 @@ Next: Phase 8 (highways and countryside). Work is on the branch `autopilot`. Zac
 - `src/game/trafficWorld.ts` draws the cars and makes the near ones solid
 - `tests/e2e/driver.ts` a careful test driver for city traffic; `tests/unit/trafficRun.ts` hours of traffic without drawing
 - `src/sim/people/people.ts` all rules for people; `src/game/personModel.ts` the walking figure (legs move on the graphics card), `peopleWorld.ts` draws them
+- `src/sim/world/country.ts` where cities, towns, highways and stops lie, how high the land is; `land.ts` ground, trees, farms and signs of the open country; `src/game/landWorld.ts` draws it out to the horizon and makes it solid near the car
 - `src/sim/radio/` station list, tuner rules, on-air schedule, directory rules; `src/game/radio.ts` plays it, `musicFolders.ts` reads folders, `src/ui/radioPage.ts` the menu page
 - `src/game/vehicle.ts` physics car, `carModel.ts` its looks, `cameras.ts`, `carAudio.ts`, `input.ts`, `testPad.ts`
 - `src/ui/` HTML overlays: `menu.ts`, `fps.ts`
@@ -64,6 +67,7 @@ Next: Phase 8 (highways and countryside). Work is on the branch `autopilot`. Zac
 | 5 | 0.1 ms, 7 of 108,000 steps over 8 ms (worst 16 ms) | 1.7 ms | 261 dry, up to 352 wet | 1.3 million dry, up to 2.4 million wet | 88 to 98 MB, flat over 30 min |
 | 6 (rush hour) | 0.5 ms, 12 min drive: 0 of 42,600 steps over 8 ms (worst 7.5 ms) | 2.1 ms | 278 dry, up to 323 wet | 1.5 million dry, up to 2.2 million wet | 99 MB, flat |
 | 7 (rush hour, crowded) | 0.6 ms, 0.2 ms of it for 400 people | 2.3 ms | 315 | 1.9 million | 131 MB while measuring |
+| 8 (rush hour, crowded) | 0.6 ms; city to city: 1 in 1000 steps over 4.8 ms, worst 7.3 to 9 ms | 2.3 ms | 291 in the city, 260 in the country | 1.7 million in the city, under 0.3 million in the country | 104 MB, flat over 30 min |
 
 ## Known issues
 
@@ -75,7 +79,10 @@ Next: Phase 8 (highways and countryside). Work is on the branch `autopilot`. Zac
 - Trees and small things change detail at set distances, which can be seen if you look for it.
 - Lamp light goes through buildings and trees, because it is painted from above.
 - Puddles do not mirror tree leaves up close, bushes or rain, to save time.
-- Highway crossings are flat until phase 8.
+- Highway crossings inside cities are flat, with traffic lights. Only the country has slip roads and exits.
+- Traffic stays on the highway: other cars do not use the slip roads or petrol stations.
+- The far hills are drawn coarsely; they sharpen about 900 m away, hidden by haze most of the time.
+- Country roads other than the highways do not exist.
 - Frame rate has only been seen on a software renderer. See NEEDS_ZAC.md.
 
 ## Waiting on Zac

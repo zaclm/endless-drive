@@ -276,6 +276,20 @@ export function furnitureModels(): Partial<Record<PropKind, THREE.BufferGeometry
     post: make((m) => m.post(0.04, 0.04, 3.15, 0, 0, 0, STEEL)),
     bench: make((m) => { for (let k = 0; k < 3; k++) m.box(1.7, 0.04, 0.12, 0, 0.45, -0.15 + k * 0.15, 0x8a5f3c).box(1.7, 0.1, 0.035, 0, 0.6 + k * 0.13, -0.27, 0x8a5f3c); for (const x of [-0.7, 0.7]) m.box(0.05, 0.45, 0.42, x, 0.22, 0, DARK).box(0.05, 0.5, 0.05, x, 0.7, -0.24, DARK); }),
     hydrant: make((m) => m.post(0.13, 0.12, 0.55, 0, 0, 0, 0xb3261e).add(new THREE.SphereGeometry(0.13, 8, 6).translate(0, 0.57, 0), 0xb3261e).box(0.42, 0.1, 0.1, 0, 0.38, 0, 0xd9b23a)),
+    // Tinted shapes: the colour of each one comes with it.
+    cactus: make((m) => {
+      const c = 0xffffff, d = { tint: 1 };
+      m.post(0.24, 0.22, 3.2, 0, 0, 0, c, d, 8).add(new THREE.SphereGeometry(0.22, 8, 5).translate(0, 3.2, 0), c, d);
+      for (const [s, y, h] of [[1, 1.3, 1.1], [-1, 1.75, 0.8]] as const) m.add(new THREE.CylinderGeometry(0.13, 0.13, 0.7, 7).rotateZ(Math.PI / 2).translate(s * 0.45, y, 0), c, d).post(0.14, 0.12, h, s * 0.78, y - 0.05, 0, c, d, 7).add(new THREE.SphereGeometry(0.13, 7, 4).translate(s * 0.78, y - 0.05 + h, 0), c, d);
+      m.shade((_, y) => 0.7 + 0.12 * y);
+    }),
+    rock: make((m) => {
+      const g = new THREE.IcosahedronGeometry(1, 1), p = g.getAttribute('position');
+      for (let k = 0; k < p.count; k++) { const [x, y, z] = [p.getX(k), p.getY(k), p.getZ(k)], q = 0.82 + 0.3 * Math.sin(x * 3.1 + z * 2.3) * Math.cos(y * 2.7 + x); p.setXYZ(k, x * q * 1.15, y * q * 0.72 + 0.32, z * q); }
+      g.computeVertexNormals();
+      m.add(g, 0xffffff, { tint: 1 }).shade((_, y) => 0.7 + 0.35 * y);
+    }),
+    bale: make((m) => m.add(new THREE.CylinderGeometry(0.72, 0.72, 1.25, 14).rotateZ(Math.PI / 2).translate(0, 0.72, 0), 0xb99a52).shade((x) => (Math.abs(x) > 0.62 ? 0.78 : 1))),
     bin: make((m) => m.post(0.24, 0.27, 0.85, 0, 0, 0, 0x2f4a3c, undefined, 9).post(0.29, 0.29, 0.07, 0, 0.85, 0, DARK, undefined, 9)),
     mast: make((m) => m.post(0.3, 0.06, 20, 0, 0, 0, 0xb8bcc0).box(0.35, 0.35, 0.35, 0, 20, 0, 0xff2a1a, { glow: 1.45 }).box(1.6, 0.1, 0.1, 0, 12, 0, 0xb8bcc0).box(0.1, 0.1, 1.6, 0, 14, 0, 0xb8bcc0)),
     tank: make((m) => { m.post(3, 3, 6, 0, 3.5, 0, 0xffffff, { tint: 1 }, 14).add(new THREE.ConeGeometry(3.3, 2, 14).translate(0, 10.5, 0), 0x4b4a48); for (const a of [0.8, 2.4, 3.9, 5.5]) m.box(0.3, 3.6, 0.3, Math.cos(a) * 2.3, 1.8, Math.sin(a) * 2.3, DARK); }),

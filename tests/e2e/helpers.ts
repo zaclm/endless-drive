@@ -21,7 +21,7 @@ function loadPlaywright(): any {
 
 export const shots = 'artifacts/screenshots';
 
-export async function openGame(options: { path?: string; args?: string[]; viewport?: { width: number; height: number }; /** Other cars and people. Off unless asked for: tests of the road, car or radio must not depend on who is in the way. */ traffic?: boolean; before?: (context: any) => Promise<void> } = {}) {
+export async function openGame(options: { path?: string; args?: string[]; viewport?: { width: number; height: number }; /** Other cars and people. Off unless asked for: tests of the road, car or radio must not depend on who is in the way. */ traffic?: boolean; /** The countryside between cities. Off unless asked for: the tests of phases 0 to 7 are about one endless city. */ country?: boolean; before?: (context: any) => Promise<void> } = {}) {
   mkdirSync(shots, { recursive: true });
   const server = await preview({ preview: { port: 0, host: '127.0.0.1' }, logLevel: 'error' });
   const url = server.resolvedUrls!.local[0]! + (options.path ?? '');
@@ -32,6 +32,11 @@ export async function openGame(options: { path?: string; args?: string[]; viewpo
   // No test touches the internet: every outside address answers with a one-minute tone unless a test says otherwise.
   await context.route((u: URL) => u.hostname !== '127.0.0.1', (route: any) => route.fulfill({ status: 200, contentType: 'audio/wav', body: tone(60) }));
   await options.before?.(context);
+  // Saved before the game first starts, the way a returning player would have it.
+  if (!options.country) await context.addInitScript(() => {
+    const key = 'endless-drive.settings.v1', saved = JSON.parse(localStorage.getItem(key) ?? '{}');
+    if (saved['country.on'] === undefined) localStorage.setItem(key, JSON.stringify({ ...saved, 'country.on': false }));
+  });
   const page: Page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e: Error) => errors.push(String(e)));

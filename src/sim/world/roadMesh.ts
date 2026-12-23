@@ -1,4 +1,5 @@
 /** Turns a chunk's roads into flat triangles: tarmac first, paint after, so later triangles cover earlier ones. */
+import { STOP_LENGTH } from './country.ts';
 import { laneOffset, RoadMap, ROADS, type Arm, type ChunkRoads, type Junction, type RoadClass, type Segment, type Vec } from './roads.ts';
 
 export const MAX_VERTS = 6000;
@@ -12,6 +13,8 @@ export class MeshBuffer {
   readonly index = new Uint16Array(MAX_INDEX);
   verts = 0;
   indices = 0;
+  /** Where the paint starts in the index: everything before it is solid road. */
+  paint = 0;
 }
 
 type Rgb = readonly [number, number, number];
@@ -20,18 +23,26 @@ const rgb = (...c: Rgb): Rgb => c.map((v) => Math.round(255 * (v / 255) ** 2.2))
 const TARMAC: Record<RoadClass, Rgb> = { street: rgb(92, 94, 98), avenue: rgb(80, 82, 86), highway: rgb(104, 105, 108) };
 const WHITE = rgb(235, 235, 228);
 const YELLOW = rgb(236, 178, 48);
-const MEDIAN = rgb(110, 122, 88);
+const MEDIAN = rgb(110, 122, 88), DUST = rgb(196, 160, 116);
+/** The strip between the lanes is grass, or sand where a highway crosses a desert. */
+function verge(map: RoadMap, seg: Segment): Rgb {
+  const c = map.country, s = (seg.from + seg.to) / 2;
+  if (!c?.isTrunk(seg.axis, seg.line)) return MEDIAN;
+  const v = c.mix(c.on(seg.axis, seg.line, s), s)[3]! * Math.min(1, c.roadHeight(seg.axis, seg.line, s) / 2);
+  return [0, 1, 2].map((k) => MEDIAN[k]! * (1 - v) + DUST[k]! * v) as unknown as Rgb;
+}
 const STEP = 10;
 const DASH = 4, GAP = 8;
+const ease = (t: number): number => { const k = Math.min(1, Math.max(0, t)); return k * k * (3 - 2 * k); };
 
 export function buildRoadMesh(map: RoadMap, chunk: ChunkRoads, out: MeshBuffer): void {
   out.verts = 0;
   out.indices = 0;
   const o = chunk.origin;
-  const vert = (x: number, z: number, c: Rgb): number => {
+  const vert = (x: number, z: number, c: Rgb, y = 0): number => {
     const n = out.verts++;
     out.pos[n * 3] = x - o.x;
-    out.pos[n * 3 + 1] = 0;
+    out.pos[n * 3 + 1] = y;
     out.pos[n * 3 + 2] = z - o.z;
     // Texture position in world metres, wrapped so it stays precise far from the start.
     out.uv[n * 2] = (x - Math.floor(o.x / 1024) * 1024) / 8;
@@ -47,14 +58,15 @@ export function buildRoadMesh(map: RoadMap, chunk: ChunkRoads, out: MeshBuffer):
   };
 
   /** A ribbon following the road from s0 to s1, between two sideways offsets (positive is right of travel). */
-  const ribbon = (seg: Segment, s0: number, s1: number, a: number, b: number, c: Rgb): void => {
+  const ribbon = (seg: Segment, s0: number, s1: number, a: number | ((s: number) => number), b: number | ((s: number) => number), c: Rgb, step = STEP): void => {
     if (s1 <= s0) return;
-    const n = Math.max(1, Math.ceil((s1 - s0) / STEP));
+    const n = Math.max(1, Math.ceil((s1 - s0) / step));
     let last = -1;
     for (let k = 0; k <= n; k++) {
-      const p = map.point(seg.axis, seg.line, k === n ? s1 : s0 + ((s1 - s0) * k) / n);
-      const left = vert(p.x - p.dz * a, p.z + p.dx * a, c);
-      vert(p.x - p.dz * b, p.z + p.dx * b, c);
+      const s = k === n ? s1 : s0 + ((s1 - s0) * k) / n, p = map.point(seg.axis, seg.line, s), y = map.heightOn(seg.axis, seg.line, s);
+      const l = typeof a === 'number' ? a : a(s), h = typeof b === 'number' ? b : b(s);
+      const left = vert(p.x - p.dz * l, p.z + p.dx * l, c, y);
+      vert(p.x - p.dz * h, p.z + p.dx * h, c, y);
       if (last >= 0) { tri(last, last + 1, left); tri(last + 1, left + 1, left); }
       last = left;
     }
@@ -69,6 +81,31 @@ export function buildRoadMesh(map: RoadMap, chunk: ChunkRoads, out: MeshBuffer):
 
   for (const seg of chunk.segments) ribbon(seg, seg.from, seg.to, -ROADS[seg.roadClass].half, ROADS[seg.roadClass].half, TARMAC[seg.roadClass]);
   for (const j of chunk.junctions) junctionMesh(map, j, vert, tri);
+  /** Stops beside a country highway: ramps off and on, and the paving between them. */
+  const stops = (paint: boolean) => {
+    for (const seg of chunk.segments) if (map.country?.isTrunk(seg.axis, seg.line)) for (const p of map.country.on(seg.axis, seg.line, seg.from).stops) {
+      const strip = (from: number, to: number, a: (t: number) => number, b: (t: number) => number, c: Rgb) => {
+        // Both ends of a stop look alike, so t only counts metres from its middle.
+        const t = (s: number) => Math.abs(s - p.s), lo = Math.max(seg.from, p.s + from), hi = Math.min(seg.to, p.s + to);
+        // Travelling in direction 1 the right-hand side is the positive one.
+        const f = (g: (t: number) => number) => (s: number) => p.sign * g(t(s));
+        if (p.sign > 0) ribbon(seg, lo, hi, f(a), f(b), c, 6); else ribbon(seg, lo, hi, f(b), f(a), c, 6);
+      };
+      const middle = (t: number) => 13 + 20 * (1 - ease((t - 72) / 118)), taper = (t: number) => ROADS.highway.half + 1.3 * Math.min(1, (STOP_LENGTH - t) / 40);
+      if (!paint) {
+        strip(-STOP_LENGTH, -190, () => 12.5, taper, TARMAC.highway);
+        strip(190, STOP_LENGTH, () => 12.5, taper, TARMAC.highway);
+        for (const e of [-1, 1]) strip(e < 0 ? -190 : 74, e < 0 ? -74 : 190, (t) => middle(t) - 2.5, (t) => middle(t) + 2.5, TARMAC.highway);
+        strip(-80, 80, () => 30.4, () => 60, TARMAC.avenue);
+        continue;
+      }
+      for (const e of [-1, 1]) for (const d of [-2.15, 2.15]) strip(e < 0 ? -168 : 84, e < 0 ? -84 : 168, (t) => middle(t) + d - 0.08, (t) => middle(t) + d + 0.08, WHITE);
+      for (let x = -58; x < -24; x += 3) strip(x - 0.06, x + 0.06, () => 53.5, () => 58.5, WHITE);
+      for (let x = 24; x < 46; x += 3) strip(x - 0.06, x + 0.06, () => 53.5, () => 58.5, WHITE);
+    }
+  };
+  stops(false);
+  out.paint = out.indices;
 
   for (const seg of chunk.segments) {
     const r = ROADS[seg.roadClass];
@@ -82,7 +119,7 @@ export function buildRoadMesh(map: RoadMap, chunk: ChunkRoads, out: MeshBuffer):
       } else ribbon(seg, s0, s1, side * 0.17 - 0.06, side * 0.17 + 0.06, YELLOW);
       for (let lane = 1; lane < r.lanesPerSide; lane++) dashes(seg, s0, s1, side * (r.median + lane * r.laneWidth), WHITE);
     }
-    if (seg.roadClass === 'highway') ribbon(seg, s0, s1, -r.median + 0.3, r.median - 0.3, MEDIAN);
+    if (seg.roadClass === 'highway') ribbon(seg, s0, s1, -r.median + 0.3, r.median - 0.3, verge(map, seg));
 
     // Stop lines for traffic arriving at a junction, and zebra crossings except on highways.
     const ends: [number, number, number][] = [[seg.from, 1, seg.fromJunction], [seg.to, -1, seg.toJunction]];
@@ -99,6 +136,7 @@ export function buildRoadMesh(map: RoadMap, chunk: ChunkRoads, out: MeshBuffer):
       for (let x = -r.half + 0.7; x < r.half - 0.6; x += 1.2) ribbon(seg, Math.min(z0, z1), Math.max(z0, z1), x, x + 0.6, WHITE);
     }
   }
+  stops(true);
 }
 
 export interface ArmEnd { arm: Arm; dx: number; dz: number; mid: Vec; before: Vec; after: Vec }
@@ -121,7 +159,7 @@ export function kerbCurve(from: ArmEnd, to: ArmEnd): Vec[] {
 }
 
 /** Fills a junction: each arm's end, joined by rounded corners. */
-function junctionMesh(map: RoadMap, node: Junction, vert: (x: number, z: number, c: Rgb) => number, tri: (a: number, b: number, c: number) => void): void {
+function junctionMesh(map: RoadMap, node: Junction, vert: (x: number, z: number, c: Rgb, y?: number) => number, tri: (a: number, b: number, c: number) => void): void {
   const ends = armEnds(map, node);
   const biggest = node.arms.some((a) => a.roadClass === 'highway') ? 'highway' : node.arms.some((a) => a.roadClass === 'avenue') ? 'avenue' : 'street';
   const colour = TARMAC[biggest];

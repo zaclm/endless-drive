@@ -65,3 +65,11 @@ No radio host could be reached from the build machine. Everything below was test
 1. **Frame rate with everything on.** Esc, People: "How many people" to the far right, Traffic to the far right, time 12:00, downtown. Lowest number on the counter over three minutes?
 2. **Does midday feel busy and 3 am quiet?** Tell me if 50 percent is the right start for the slider.
 3. **Drive along a pavement** at walking speed and then fast. People must step aside. Tell me if it ever looks cruel instead of calm.
+
+## Phase 8
+
+1. **The phase's real test.** Start the game, take any highway (the wide road with the green strip in the middle) and stay on it for about 15 minutes at 110 km/h or more. You should pass three kinds of land, a small town, and arrive in a city that feels different. Does it feel like a trip, or is it too long or too empty?
+2. **Frame rate** in a forest and when a new city comes into view. Lowest number on the counter?
+3. **Stop for petrol.** Follow a "FUEL" sign, take the exit, park, go back on the road. Is the ramp comfortable?
+4. **Leave the road** in the hills or the desert. The car should bounce around but never fall through the ground.
+5. **Night drive.** Country roads have no lamps. Are your headlights enough?

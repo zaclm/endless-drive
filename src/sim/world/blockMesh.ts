@@ -25,9 +25,9 @@ type Band = [kind: Kind, from: number, to: number];
 const END = Infinity;
 const BANDS: Record<District, Band[]> = {
   downtown: [['paving', 0.3, END]], midrise: [['paving', 0.3, END]], waterfront: [['paving', 0.3, END]],
-  residential: [['grass', 0.3, 1.5], ['path', 1.5, END]], industrial: [['concrete', 0.3, END]],
+  residential: [['grass', 0.3, 1.5], ['path', 1.5, END]], industrial: [['concrete', 0.3, END]], country: [['grass', 0.3, END]],
 };
-const INSIDE: Record<District, Kind> = { downtown: 'concrete', midrise: 'concrete', residential: 'grass', industrial: 'grass', waterfront: 'paving' };
+const INSIDE: Record<District, Kind> = { downtown: 'concrete', midrise: 'concrete', residential: 'grass', industrial: 'grass', waterfront: 'paving', country: 'grass' };
 
 export function buildGroundMesh(blocks: CityChunk['blocks'], origin: Vec, out: GroundBuffer): void {
   out.verts = 0;

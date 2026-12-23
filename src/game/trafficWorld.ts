@@ -1,6 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { SettingsRegistry } from '../sim/core/settings.ts';
+import { climb } from '../sim/traffic/lanes.ts';
 import { CAR_SIZE, Traffic, type CarKind, type TrafficCar, type Viewer } from '../sim/traffic/traffic.ts';
 import type { RoadMap } from '../sim/world/roads.ts';
 import { propMaterial } from './cityMaterials.ts';
@@ -104,9 +105,12 @@ export class TrafficWorld {
         b.collider.setHalfExtents({ x: car.width / 2 - 0.03, y: HEIGHT[car.kind] / 2 - 0.12, z: car.length / 2 - 0.03 });
         b.body.setEnabled(true);
       }
-      const at = { x: car.x - origin.x, y: HEIGHT[car.kind] / 2 + 0.16, z: car.z - origin.z };
-      this.quat.y = Math.sin(car.yaw / 2);
-      this.quat.w = Math.cos(car.yaw / 2);
+      const { y, slope } = climb(car.link, car.turn ? car.link.length : car.d), at = { x: car.x - origin.x, y: y + HEIGHT[car.kind] / 2 + 0.16, z: car.z - origin.z };
+      const sin = Math.sin(car.yaw / 2), cos = Math.cos(car.yaw / 2), nose = -Math.atan(slope) / 2;
+      this.quat.x = cos * Math.sin(nose);
+      this.quat.y = sin * Math.cos(nose);
+      this.quat.z = -sin * Math.sin(nose);
+      this.quat.w = cos * Math.cos(nose);
       if (fresh) { b.body.setTranslation(at, true); b.body.setRotation(this.quat, true); }
       b.body.setNextKinematicTranslation(at);
       b.body.setNextKinematicRotation(this.quat);
@@ -149,18 +153,20 @@ export class TrafficWorld {
       const yaw = c.lastYaw + (c.yaw - c.lastYaw) * alpha, d = Math.hypot(px - x, pz - z);
       if (d > FAR) continue;
       const cos = Math.cos(yaw), sin = Math.sin(yaw), blinking = c.blink && (this.time * 1.5 + c.id * 0.37) % 1 < 0.55;
+      const up = climb(c.link, c.turn ? c.link.length : c.d - (1 - alpha) * c.v / 60), tilt = up.slope;
       colour.set(c.colour);
-      row[0] = px - x; row[1] = 0; row[2] = pz - z; row[3] = cos; row[4] = -sin; row[5] = sin; row[6] = cos; row[7] = 1;
+      row[0] = px - x; row[1] = up.y; row[2] = pz - z; row[3] = cos; row[4] = -sin; row[5] = sin; row[6] = cos; row[7] = 1;
       row[8] = colour.r; row[9] = colour.g; row[10] = colour.b;
       row[11] = 1; row[12] = blinking ? (c.blink < 0 ? 5 : 6) : 0; row[13] = c.brake ? 1 : 0; row[14] = 0;
-      this.pools.get(d < NEAR ? c.kind : FAR_OF[c.kind])!.add(source, 0, FAR);
-      if (d < 130) this.pools.get(SHADE_OF[c.kind])!.add(source, 0, FAR);
+      this.pools.get(d < NEAR ? c.kind : FAR_OF[c.kind])!.add(source, 0, FAR, tilt);
+      if (d < 130) this.pools.get(SHADE_OF[c.kind])!.add(source, 0, FAR, tilt);
       if (night > 0.02 && d < BEAMS) {
         // The beam starts at the front bumper.
         const f = CAR_SIZE[c.kind].length / 2;
         row[0] = px - x + sin * f;
+        row[1] = up.y + tilt * f;
         row[2] = pz - z + cos * f;
-        this.pools.get('beam')!.add(source, 0, FAR);
+        this.pools.get('beam')!.add(source, 0, FAR, tilt);
       }
     }
     for (const p of this.pools.values()) p.end(origin);

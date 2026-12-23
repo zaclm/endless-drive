@@ -39,6 +39,14 @@ export class SceneView {
   wet = 0;
   private canvas: HTMLCanvasElement;
   private scale = 1;
+  private reach = 900;
+
+  /** The view opens up in the country: 0 in a city, 1 in the open. `height` is that of the ground at the car. */
+  openUp(open: number, height: number): void {
+    this.fog.far = this.reach * (1 + 0.9 * open);
+    airUniforms.uTown.value = 1 - open;
+    airUniforms.uBase.value = this.mirror.level = height;
+  }
 
   constructor(canvas: HTMLCanvasElement, settings: SettingsRegistry) {
     this.canvas = canvas;
@@ -93,7 +101,7 @@ export class SceneView {
     settings.bind('graphics.bloom', (v) => { this.post.bloom = v as boolean; });
     settings.bind('graphics.bloomStrength', (v) => { this.post.strength = v as number; });
     settings.bind('graphics.scale', (v) => { this.scale = v as number; this.resize(); });
-    settings.bind('graphics.drawDistance', (v) => { this.fog.far = v as number; });
+    settings.bind('graphics.drawDistance', (v) => { this.reach = v as number; });
     settings.bind('graphics.shadows', (v) => { this.sun.castShadow = v as boolean; });
     settings.bind('graphics.shadowSize', (v) => {
       const { shadow } = this.sun;

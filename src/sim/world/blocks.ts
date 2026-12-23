@@ -1,5 +1,6 @@
 /** City blocks: the land between roads. Outlines follow the tarmac exactly, so pavement and road always meet. */
-import { placeAt, type Place } from './districts.ts';
+import type { Character } from './country.ts';
+import type { Place } from './districts.ts';
 import { armEnds, kerbCurve, type ArmEnd } from './roadMesh.ts';
 import { ROADS, type Axis, type Dir, type Junction, type RoadClass, type RoadMap, type Vec } from './roads.ts';
 
@@ -19,7 +20,7 @@ export interface Side {
 /** A point on the edge of a block. (nx, nz) points into the block; `walk` is how wide the pavement is there. */
 export interface Rim extends Vec { nx: number; nz: number; walk: number }
 /** What a block is, without its exact outline: enough to know which buildings stand on it. */
-export interface BlockPlan { i: number; j: number; place: Place; u0: number; u1: number; v0: number; v1: number; roads: [RoadClass | null, RoadClass | null, RoadClass | null, RoadClass | null] }
+export interface BlockPlan { i: number; j: number; place: Place; character: Character; u0: number; u1: number; v0: number; v1: number; roads: [RoadClass | null, RoadClass | null, RoadClass | null, RoadClass | null] }
 export interface Block extends BlockPlan { sides: [Side, Side, Side, Side]; rim: Rim[] }
 
 export const PAVEMENT: Record<RoadClass, number> = { street: 3.2, avenue: 4.4, highway: 5 };
@@ -31,7 +32,7 @@ const STEP = 12.5;
 export function planBlock(map: RoadMap, i: number, j: number): BlockPlan {
   const u0 = map.lineAt(0, i), u1 = map.lineAt(0, i + 1), v0 = map.lineAt(1, j), v1 = map.lineAt(1, j + 1);
   const road = (axis: Axis, n: number, m: number) => (map.edge(axis, n, m) ? map.lineClass(axis, n) : null);
-  return { i, j, u0, u1, v0, v1, place: placeAt(map.seed, (u0 + u1) / 2, (v0 + v1) / 2), roads: [road(1, j, i), road(0, i + 1, j), road(1, j + 1, i), road(0, i, j)] };
+  return { i, j, u0, u1, v0, v1, place: map.placeOf(i, j), character: map.country?.characterAt((u0 + u1) / 2, (v0 + v1) / 2) ?? 'classic', roads: [road(1, j, i), road(0, i + 1, j), road(1, j + 1, i), road(0, i, j)] };
 }
 
 export function blockAt(map: RoadMap, i: number, j: number): Block {

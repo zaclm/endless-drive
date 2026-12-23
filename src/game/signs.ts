@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { Sign } from '../sim/world/city.ts';
+import { CITY_NAMES, TOWN_NAMES } from '../sim/world/country.ts';
 import { STREET_NAMES } from '../sim/world/districts.ts';
+import { GUIDE_TEXT } from '../sim/world/land.ts';
 
 /** All names are made up. */
 const SHOPS = [
@@ -16,9 +18,10 @@ const BOARDS = [
 const HUES = [
   ['#14161a', '#ffcf6b'], ['#7c1f1f', '#fff1dc'], ['#123a52', '#dff3ff'], ['#f1ede2', '#222'], ['#16402f', '#f4e9c6'], ['#141218', '#ff5fa2'], ['#101820', '#5fe0ff'], ['#d8a02c', '#1b1a18'], ['#2b2140', '#d9b8ff'], ['#b2432f', '#fff'],
 ];
-const W = 2048, H = 2304;
+const W = 2048, H = 2944;
 const CELLS: Record<Sign['set'], { cols: number; w: number; h: number; top: number }> = {
   shop: { cols: 4, w: 512, h: 98, top: 0 }, billboard: { cols: 4, w: 512, h: 128, top: 1176 }, street: { cols: 8, w: 256, h: 45, top: 1688 }, road: { cols: 8, w: 256, h: 256, top: 2048 },
+  place: { cols: 8, w: 256, h: 52, top: 2304 }, km: { cols: 16, w: 128, h: 52, top: 2720 }, guide: { cols: 4, w: 512, h: 98, top: 2824 },
 };
 
 /** One big picture with every sign on it, so all signs in view cost a single draw call. */
@@ -47,6 +50,10 @@ export function signAtlas(anisotropy: number): THREE.CanvasTexture {
     c.lineWidth = 2;
     c.strokeRect(x + 3, y + 3, g.w - 6, g.h - 6);
   });
+  const GUIDE = '#0f5b3c', plain = '700 #px "Arial Narrow", Arial, sans-serif';
+  [...CITY_NAMES, ...TOWN_NAMES].forEach((name, n) => cell('place', n, GUIDE, '#fff', name, plain, 38));
+  for (let n = 1; n < 32; n++) cell('km', n, GUIDE, '#fff', `${n} km`, plain, 40);
+  GUIDE_TEXT.forEach((text, n) => cell('guide', n, GUIDE, '#fff', text, plain, 66));
   cell('road', 0, '#a8161c', '#fff', 'STOP', '900 #px Arial, sans-serif', 96);
   [25, 35, 65].forEach((limit, k) => {
     const { x, y } = cell('road', k + 1, '#f4f4f0', '#16181a', '', '700 #px Arial', 40);

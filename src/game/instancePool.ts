@@ -53,7 +53,8 @@ export class InstancePool {
     this.lost = 0;
   }
   /** Adds the instances of one chunk that are between two distances from the base point. */
-  add(from: Source, near: number, far: number): void {
+  /** `tilt` is how far their front rises per metre, for cars on a hill. */
+  add(from: Source, near: number, far: number, tilt = 0): void {
     const { data } = from, ox = from.x - this.base.x, oz = from.z - this.base.z;
     const m = this.mesh.instanceMatrix.array, c = this.mesh.instanceColor!.array, l = this.look.array;
     const n2 = near * near, f2 = far * far;
@@ -64,7 +65,7 @@ export class InstancePool {
       const k = this.count++, a = k * 16, b = k * 3, e = k * 4;
       m[a] = data[i + 3]!; m[a + 1] = 0; m[a + 2] = data[i + 4]!; m[a + 3] = 0;
       m[a + 4] = 0; m[a + 5] = data[i + 7]!; m[a + 6] = 0; m[a + 7] = 0;
-      m[a + 8] = data[i + 5]!; m[a + 9] = 0; m[a + 10] = data[i + 6]!; m[a + 11] = 0;
+      m[a + 8] = data[i + 5]!; m[a + 9] = tilt; m[a + 10] = data[i + 6]!; m[a + 11] = 0;
       m[a + 12] = x; m[a + 13] = data[i + 1]!; m[a + 14] = z; m[a + 15] = 1;
       c[b] = data[i + 8]!; c[b + 1] = data[i + 9]!; c[b + 2] = data[i + 10]!;
       l[e] = data[i + 11]!; l[e + 1] = data[i + 12]!; l[e + 2] = data[i + 13]!; l[e + 3] = data[i + 14]!;

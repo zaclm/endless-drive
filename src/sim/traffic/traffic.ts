@@ -2,7 +2,7 @@
 import { approach, clamp, lerp } from '../core/maths.ts';
 import { mulberry32 } from '../core/rng.ts';
 import { CAR_PAINT } from '../world/city.ts';
-import { placeAt, type District } from '../world/districts.ts';
+import type { District } from '../world/districts.ts';
 import { laneOffset, ROADS, type Dir, type RoadClass, type RoadMap } from '../world/roads.ts';
 import { along, LaneMap, place, RoadsAround, type Link, type Pose, type Turn } from './lanes.ts';
 import { lightAt } from './signals.ts';
@@ -60,7 +60,7 @@ export interface TrafficCar extends Pose {
 
 /** Cars per metre of lane at rush hour. */
 const DENSITY: Record<RoadClass, number> = { street: 0.0085, avenue: 0.0125, highway: 0.03 };
-const BUSY: Record<District, number> = { downtown: 1.3, midrise: 1, residential: 0.6, industrial: 0.75, waterfront: 0.7 };
+const BUSY: Record<District, number> = { downtown: 1.3, midrise: 1, residential: 0.6, industrial: 0.75, waterfront: 0.7, country: 0.3 };
 export const MAX_CARS = 240;
 /** Cars live inside this distance from the player. */
 const AHEAD = 520, BEHIND = 330;
@@ -171,7 +171,7 @@ export class Traffic {
     const others = this.onLink.get(link.key) ?? [];
     for (const o of others) if (Math.abs(o.d - d) < 16) return;
     if (!first && d < 45) return; // somebody may be about to turn into this road
-    const area = placeAt(this.map.seed, ...this.planOf(p)).district;
+    const area = this.map.placeNear(...this.planOf(p)).district;
     const truck = area === 'industrial' ? 0.28 : link.roadClass === 'highway' ? 0.14 : 0.04;
     const kind: CarKind = kindRoll < truck ? 'truck' : kindRoll < truck + 0.12 ? 'van' : kindRoll < truck + 0.42 ? 'suv' : 'sedan';
     const c: TrafficCar = {

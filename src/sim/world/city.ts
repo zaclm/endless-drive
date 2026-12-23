@@ -4,7 +4,9 @@
  */
 import { mulberry32 } from '../core/rng.ts';
 import { blockAt, KERB, PAVEMENT, planBlock, sidePoint, type Block, type BlockPlan, type SideIndex } from './blocks.ts';
+import type { Character } from './country.ts';
 import { streetName, type District } from './districts.ts';
+import { landThings, wildBlock, type WildBlock } from './land.ts';
 import { hash } from './noise.ts';
 import { ROADS, type Axis, type Dir, type RoadMap, type Vec } from './roads.ts';
 
@@ -28,22 +30,22 @@ export interface Part {
   detail: 0 | 1 | 2;
 }
 export const PROP_KINDS = [
-  'lamp', 'lampTall', 'signal', 'stop', 'post', 'tree', 'poplar', 'conifer', 'palm', 'bush', 'bench', 'hydrant', 'bin', 'boat', 'crane', 'mast', 'tank',
+  'lamp', 'lampTall', 'signal', 'stop', 'post', 'tree', 'poplar', 'conifer', 'palm', 'bush', 'bench', 'hydrant', 'bin', 'boat', 'crane', 'mast', 'tank', 'cactus', 'rock', 'bale',
   'sedan', 'suv', 'van', 'truck',
 ] as const;
 export type PropKind = (typeof PROP_KINDS)[number];
 export interface Prop { kind: PropKind; x: number; y: number; z: number; yaw: number; scale: number; colour: number; seed: number }
 /** A flat picture: shop signs, billboards, street names. */
-export interface Sign { set: 'shop' | 'billboard' | 'street' | 'road'; art: number; x: number; y: number; z: number; yaw: number; w: number; h: number; glow: boolean }
+export interface Sign { set: 'shop' | 'billboard' | 'street' | 'road' | 'guide' | 'place' | 'km'; art: number; x: number; y: number; z: number; yaw: number; w: number; h: number; glow: boolean }
 /** Something the car bumps into. Half sizes. */
-export interface Solid { x: number; z: number; yaw: number; hw: number; hd: number; h: number }
+export interface Solid { x: number; z: number; /** Height of its foot, 0 unless given. */ y?: number; yaw: number; hw: number; hd: number; h: number; /** Goes away with things of this sort when they are switched off. A building unless given. */ sort?: 'building' | 'tree' | 'car' | 'furniture' }
 export type PatchKind = 'paving' | 'grass' | 'asphalt' | 'concrete' | 'water' | 'path' | 'paint';
 export interface Patch { kind: PatchKind; points: Vec[] }
 /** One set of lights for traffic arriving along arm `dir` of junction (i, j). */
 export interface SignalHead { i: number; j: number; dir: Dir; x: number; y: number; z: number; yaw: number }
 
-export interface BlockContent { parts: Part[]; props: Prop[]; signs: Sign[]; solids: Solid[]; patches: Patch[] }
-export interface CityChunk extends Omit<BlockContent, 'patches'> { blocks: { block: Block; patches: Patch[] }[]; signals: SignalHead[] }
+export interface BlockContent { parts: Part[]; props: Prop[]; signs: Sign[]; solids: Solid[]; patches: Patch[]; style?: Style }
+export interface CityChunk extends Omit<BlockContent, 'patches' | 'style'> { /** Open land in this chunk, which has no kerbs. */ wild: WildBlock[]; blocks: { block: Block; patches: Patch[] }[]; signals: SignalHead[]; /** Colour of the street lamps here. */ lamplight: readonly [number, number, number] }
 
 const WALLS = {
   downtown: [0x8e9299, 0xa7a49c, 0x6d737c, 0xb8b2a6, 0x5a6470, 0x9a8f86, 0xc2c4c6, 0x4c5560],
@@ -54,14 +56,55 @@ const WALLS = {
   metal: [0xa8adb0, 0x8a9aa6, 0xb7ae9a, 0x7c8b80, 0x9c8878, 0xc0c2c0],
   modern: [0xe6e4de, 0xd3d8da, 0xc7cbc9, 0xe9ddcb],
 };
+/** What makes one city look unlike the next. */
+interface Style {
+  walls: typeof WALLS;
+  towers: readonly Look[];
+  glass: readonly number[];
+  /** Height of towers against the usual. */
+  tall: number;
+  /** Share of old brick houses, and how many floors the ordinary houses have. */
+  old: number; floors: [least: number, more: number];
+  /** Share of shop fronts with a sign, and with a second one sticking out. */
+  signs: number; blades: number;
+  trees: Partial<Record<District, readonly PropKind[]>>;
+  leaves: readonly number[];
+  lamp: readonly [number, number, number];
+}
+const GREEN = [0x6f8f3e, 0x5f8238, 0x7d9a45, 0x557a3c, 0x8a9a48, 0x6a8a4a];
+const CLASSIC: Style = {
+  walls: WALLS, towers: ['curtain', 'curtain', 'ribbon', 'fins', 'punched', 'punched'], glass: [0x5d6b78, 0x4a5a63, 0x6b7a80, 0x3f4a58, 0x77848c],
+  tall: 1, old: 0.6, floors: [3, 5.4], signs: 0.78, blades: 0.16, trees: {}, leaves: GREEN, lamp: [1.5, 0.88, 0.42],
+};
+const PASTEL = [0xe8c9b0, 0xe6d3a8, 0xf0e4d0, 0xd9b8a0, 0xc9d8cf, 0xe3b9a4, 0xf2ead8];
+const STYLES: Record<Character, Style> = {
+  classic: CLASSIC,
+  // Pale towers of glass, white light, planted avenues.
+  glass: { ...CLASSIC, walls: { ...WALLS, downtown: [0xd5d9dc, 0xbfc6cb, 0xe4e6e6, 0x9fa9b0], plaster: [0xe6e6e2, 0xcfd3d3, 0xd9d2c6], siding: [0xe9e9e6, 0xcfd6d8, 0xb9c0c2, 0xddd6ca] }, towers: ['curtain', 'curtain', 'curtain', 'ribbon', 'fins'], glass: [0x7fa6b8, 0x6f9fb0, 0x8fb3b8, 0x5f8ba6, 0xa3c0c4], tall: 1.3, old: 0.05, floors: [4, 5], lamp: [1.05, 1.08, 1.12] },
+  // Low, old and red, with autumn trees.
+  brick: { ...CLASSIC, walls: { ...WALLS, downtown: [0x8d4a36, 0x7a4334, 0x9b6b4a, 0xa08a72, 0x6f3b30], siding: [0xc9b79a, 0x9a4b38, 0xa9785a, 0xd9cdb8], roof: [0x3e3a38, 0x54382c, 0x4a4644] }, towers: ['brick', 'brick', 'brick', 'punched'], tall: 0.42, old: 1, floors: [3, 3.4], leaves: [0xc8792c, 0xb9562a, 0xd29a38, 0x9c4a26, 0x8a8a3c, 0xd4863a], lamp: [1.7, 0.82, 0.3] },
+  // Pastel walls and palms everywhere.
+  sunny: { ...CLASSIC, walls: { ...WALLS, downtown: PASTEL, plaster: PASTEL, brick: PASTEL, siding: PASTEL, roof: [0xa65a3c, 0xb5674a, 0x9a5238, 0xc07a55], modern: PASTEL }, towers: ['balcony', 'balcony', 'punched', 'ribbon'], tall: 0.6, old: 0, floors: [2, 3.4], trees: { downtown: ['palm'], midrise: ['palm'], residential: ['palm', 'palm', 'tree'], industrial: ['palm'] }, leaves: [0x8a9a48, 0x7d9a45, 0x93a552], lamp: [1.45, 0.98, 0.55] },
+  // A working port: weathered brick, steel and grey concrete.
+  harbour: { ...CLASSIC, walls: { ...WALLS, downtown: [0x6d737c, 0x84786c, 0x5a6470, 0x94867a, 0x4f5a5e], plaster: [0xa9b0ae, 0x8e9a9e, 0xb9b2a2], siding: [0x7f98a6, 0xa9b9b9, 0x8c3f34, 0xd3d3cb, 0x5e7a86] }, towers: ['punched', 'punched', 'ribbon', 'brick'], tall: 0.72, old: 0.75, floors: [2, 4], leaves: [0x6a7f4e, 0x5b7046, 0x7a8752], lamp: [1.1, 1.02, 0.85] },
+  // Dark towers and signs on every corner.
+  neon: { ...CLASSIC, walls: { ...WALLS, downtown: [0x3a3f4a, 0x4c4456, 0x2f3640, 0x5a5566, 0x3f3a44], plaster: [0x6d6a74, 0x57606b, 0x7d7478] }, towers: ['curtain', 'fins', 'fins', 'ribbon', 'punched'], glass: [0x353f52, 0x3f3a58, 0x2c4450, 0x4a4660], tall: 1.45, old: 0.25, floors: [4, 6], signs: 1, blades: 0.75, lamp: [1.15, 0.8, 1.15] },
+  // A few shops and houses along the highway.
+  town: { ...CLASSIC, tall: 0.3, old: 0.7, floors: [1, 1.9], signs: 0.9, blades: 0.1 },
+};
+export const styleOf = (c: Character): Pick<Style, 'lamp' | 'tall'> => STYLES[c];
 export const CAR_PAINT: readonly number[] = [0xd8dadc, 0x1b1d20, 0x8a8f94, 0xb9bcc0, 0x27405f, 0x7d1c20, 0x3c4a3d, 0xc8c2b2, 0x5b6470, 0x9c5a2c];
 const CONTAINERS = [0xa8432f, 0x2f5f8a, 0x3e7a52, 0xc28a2e, 0x7b7f84];
 
 /** Builds in metres around a point on the ground, facing a direction. */
-class Frame {
+export class Frame {
   readonly x: number; readonly z: number; readonly yaw: number; readonly w: number; readonly d: number;
+  /** Height of the ground it stands on. */
+  readonly y: number;
   private out: BlockContent;
-  constructor(out: BlockContent, x: number, z: number, yaw: number, w: number, d: number) {
+  get style(): Style { return this.out.style ?? CLASSIC; }
+  constructor(out: BlockContent, x: number, z: number, yaw: number, w: number, d: number, y = 0) {
+    this.y = y;
     this.out = out; this.x = x; this.z = z; this.yaw = yaw; this.w = w; this.d = d;
   }
   at(x: number, z: number): Vec {
@@ -70,20 +113,20 @@ class Frame {
   }
   part(shape: Shape, x: number, y: number, z: number, w: number, h: number, d: number, colour: number, look: Look, more: Partial<Pick<Part, 'seed' | 'shop' | 'detail'>> & { turn?: number } = {}): void {
     const p = this.at(x, z);
-    this.out.parts.push({ shape, x: p.x, y, z: p.z, yaw: this.yaw + (more.turn ?? 0), w, h, d, colour, look, seed: more.seed ?? 0.5, shop: more.shop ?? false, detail: more.detail ?? 1 });
+    this.out.parts.push({ shape, x: p.x, y: y + this.y, z: p.z, yaw: this.yaw + (more.turn ?? 0), w, h, d, colour, look, seed: more.seed ?? 0.5, shop: more.shop ?? false, detail: more.detail ?? 1 });
   }
   solid(x: number, z: number, w: number, d: number, h: number): void {
     const p = this.at(x, z);
-    this.out.solids.push({ x: p.x, z: p.z, yaw: this.yaw, hw: w / 2, hd: d / 2, h });
+    this.out.solids.push({ x: p.x, y: this.y, z: p.z, yaw: this.yaw, hw: w / 2, hd: d / 2, h });
   }
   prop(kind: PropKind, x: number, z: number, turn = 0, scale = 1, colour = 0xffffff, seed = 0.5, y = KERB): void {
     const p = this.at(x, z);
-    this.out.props.push({ kind, x: p.x, y, z: p.z, yaw: this.yaw + turn, scale, colour, seed });
-    addPropSolid(this.out.solids, kind, p.x, p.z, this.yaw + turn, scale);
+    this.out.props.push({ kind, x: p.x, y: y + this.y, z: p.z, yaw: this.yaw + turn, scale, colour, seed });
+    addPropSolid(this.out.solids, kind, p.x, p.z, this.yaw + turn, scale, this.y);
   }
   sign(set: Sign['set'], art: number, x: number, y: number, z: number, w: number, h: number, glow = true, turn = 0): void {
     const p = this.at(x, z);
-    this.out.signs.push({ set, art, x: p.x, y, z: p.z, yaw: this.yaw + turn, w, h, glow });
+    this.out.signs.push({ set, art, x: p.x, y: y + this.y, z: p.z, yaw: this.yaw + turn, w, h, glow });
   }
   area(kind: PatchKind, points: Vec[]): void { this.out.patches.push({ kind, points }); }
   patch(kind: PatchKind, x: number, z: number, w: number, d: number): void {
@@ -95,16 +138,17 @@ class Frame {
 /** Sizes the car can hit, for props that are solid. Thin poles are left out: clipping one should not end a relaxed drive. */
 const PROP_SOLIDS: Partial<Record<PropKind, [hw: number, hd: number, h: number]>> = {
   sedan: [0.9, 2.3, 1.4], suv: [0.95, 2.3, 1.7], van: [1, 2.6, 2.2], truck: [1.2, 3.9, 3], tree: [0.2, 0.2, 3], poplar: [0.2, 0.2, 3], conifer: [0.25, 0.25, 3], palm: [0.2, 0.2, 3],
-  crane: [2.6, 2.6, 8], tank: [3, 3, 6], bench: [0.8, 0.3, 0.6],
+  crane: [2.6, 2.6, 8], tank: [3, 3, 6], bench: [0.8, 0.3, 0.6], rock: [0.9, 0.8, 1], cactus: [0.2, 0.2, 2.5], bale: [0.75, 0.6, 1.3],
 };
-function addPropSolid(list: Solid[], kind: PropKind, x: number, z: number, yaw: number, scale: number): void {
+const SORT: Partial<Record<PropKind, Solid['sort']>> = { sedan: 'car', suv: 'car', van: 'car', truck: 'car', crane: 'building', tank: 'building', bench: 'furniture' };
+function addPropSolid(list: Solid[], kind: PropKind, x: number, z: number, yaw: number, scale: number, y = 0): void {
   const s = PROP_SOLIDS[kind];
-  if (s) list.push({ x, z, yaw, hw: s[0] * scale, hd: s[1] * scale, h: s[2] * scale });
+  if (s) list.push({ x, z, y, yaw, hw: s[0] * scale, hd: s[1] * scale, h: s[2] * scale, sort: SORT[kind] ?? 'tree' });
 }
 
 type Rand = () => number;
-const pick = <T>(r: Rand, list: readonly T[]): T => list[Math.floor(r() * list.length)]!;
-const range = (r: Rand, a: number, b: number) => a + r() * (b - a);
+export const pick = <T>(r: Rand, list: readonly T[]): T => list[Math.floor(r() * list.length)]!;
+export const range = (r: Rand, a: number, b: number) => a + r() * (b - a);
 
 /** The land inside a block's pavements, in plan coordinates, with helpers to place metre-sized things on it. */
 class Land {
@@ -161,9 +205,10 @@ class Land {
 
 /** What stands on a block. Depends only on the seed and the block, so the far skyline and the near street always agree. */
 export function fillBlock(map: RoadMap, b: BlockPlan): BlockContent {
-  const out: BlockContent = { parts: [], props: [], signs: [], solids: [], patches: [] };
+  const out: BlockContent = { parts: [], props: [], signs: [], solids: [], patches: [], style: STYLES[b.character] };
   const r = mulberry32(hash(map.seed, 41, b.i, b.j));
   const { district } = b.place;
+  if (district === 'country') return out;
   const land = new Land(map, out, b, district === 'residential' ? 5 : district === 'industrial' ? 4 : 0.6);
   if (land.width < 14 || land.length < 20) return out;
   if (district !== 'industrial' && district !== 'waterfront' && r() < 0.07) park(land, r);
@@ -171,7 +216,7 @@ export function fillBlock(map: RoadMap, b: BlockPlan): BlockContent {
   return out;
 }
 
-const BUILD: Record<District, (land: Land, r: Rand, b: BlockPlan) => void> = {
+const BUILD: Record<Exclude<District, 'country'>, (land: Land, r: Rand, b: BlockPlan) => void> = {
   downtown: (land, r, b) => {
     const twoRows = land.width > 62;
     for (const front of (twoRows ? [3, 1] : [r() < 0.5 ? 3 : 1]) as SideIndex[]) {
@@ -203,7 +248,7 @@ const BUILD: Record<District, (land: Land, r: Rand, b: BlockPlan) => void> = {
       yard.patch('paint', x - 1.35, z * (yard.d / 2 - 2.6), 0.1, 4.8);
       if (r() < 0.45) yard.prop(pick(r, ['sedan', 'suv', 'van'] as const), x, z * (yard.d / 2 - 2.6), r() < 0.5 ? Math.PI : 0, 1, pick(r, CAR_PAINT), r());
     }
-    if (green) for (let x = -yard.w / 2 + 6; x < yard.w / 2 - 4; x += range(r, 5, 10)) yard.prop(r() < 0.7 ? 'tree' : 'bush', x, range(r, -0.38, 0.38) * yard.d, r() * 6, range(r, 0.6, 0.9), leaf(r), r());
+    if (green) for (let x = -yard.w / 2 + 6; x < yard.w / 2 - 4; x += range(r, 5, 10)) yard.prop(r() < 0.7 ? 'tree' : 'bush', x, range(r, -0.38, 0.38) * yard.d, r() * 6, range(r, 0.6, 0.9), pick(r, yard.style.leaves), r());
   },
   residential: (land, r) => {
     const twoRows = land.width > 44;
@@ -236,9 +281,9 @@ const BUILD: Record<District, (land: Land, r: Rand, b: BlockPlan) => void> = {
 
 function tower(f: Frame, r: Rand, density: number): void {
   const w = f.w - range(r, 0, 3), d = f.d - range(r, 0, 3), seed = r();
-  const height = 26 + (30 + 190 * density ** 1.6) * range(r, 0.35, 1.05);
-  const look = pick(r, ['curtain', 'curtain', 'ribbon', 'fins', 'punched', 'punched'] as const);
-  const colour = look === 'curtain' ? pick(r, [0x5d6b78, 0x4a5a63, 0x6b7a80, 0x3f4a58, 0x77848c]) : pick(r, WALLS.downtown);
+  const { style } = f, height = (26 + (30 + 190 * density ** 1.6) * range(r, 0.35, 1.05)) * style.tall;
+  const look = pick(r, style.towers);
+  const colour = look === 'curtain' ? pick(r, style.glass) : pick(r, style.walls.downtown);
   const tall: 0 | 1 = height > 44 ? 0 : 1;
   const form = r();
   f.solid(0, 0, w, d, 12);
@@ -246,7 +291,7 @@ function tower(f: Frame, r: Rand, density: number): void {
   if (form < 0.32 && height > 50) {
     // Podium with a slimmer tower on it.
     const base = range(r, 9, 20), k = range(r, 0.58, 0.8);
-    f.part('box', 0, 0, 0, w, base, d, pick(r, WALLS.downtown), 'punched', { seed, shop: true });
+    f.part('box', 0, 0, 0, w, base, d, pick(r, style.walls.downtown), 'punched', { seed, shop: true });
     topW = w * k; topD = d * k;
     if (r() < 0.22) { topW = topD = Math.min(topW, topD) * 1.1; f.part('cylinder', 0, base, 0, topW, height - base, topD, colour, 'curtain', { seed, detail: tall }); }
     else f.part('box', 0, base, 0, topW, height - base, topD, colour, look, { seed, detail: tall });
@@ -265,7 +310,7 @@ function tower(f: Frame, r: Rand, density: number): void {
     // Two slabs of different height, side by side.
     const cut = range(r, 0.4, 0.6), low = height * range(r, 0.6, 0.85);
     f.part('box', -w / 2 + (w * cut) / 2, 0, 0, w * cut, height, d, colour, look, { seed, shop: true, detail: tall });
-    f.part('box', w / 2 - (w * (1 - cut)) / 2, 0, 0, w * (1 - cut), low, d * 0.9, pick(r, WALLS.downtown), look === 'curtain' ? 'ribbon' : 'curtain', { seed: 1 - seed, shop: true, detail: tall });
+    f.part('box', w / 2 - (w * (1 - cut)) / 2, 0, 0, w * (1 - cut), low, d * 0.9, pick(r, style.walls.downtown), look === 'curtain' ? 'ribbon' : 'curtain', { seed: 1 - seed, shop: true, detail: tall });
     topW = w * cut; topD = d;
     roof(f, r, -w / 2 + (w * cut) / 2, topY, topW, topD, height > 90);
     awnings(f, r, w, d);
@@ -289,16 +334,16 @@ function awnings(f: Frame, r: Rand, w: number, d: number): void {
   const n = Math.max(1, Math.floor(w / 9));
   for (let k = 0; k < n; k++) {
     const x = -w / 2 + ((k + 0.5) * w) / n, wide = Math.min(6.5, w / n - 1.4), art = Math.floor(r() * 48);
-    if (r() < 0.78) f.sign('shop', art, x, 3.95, d / 2 + 0.16, wide, wide / 5.2);
+    if (r() < f.style.signs) f.sign('shop', art, x, 3.95, d / 2 + 0.16, wide, wide / 5.2);
     if (r() < 0.4) f.part('wedge', x, 3, d / 2 + 0.75, wide, 0.55, 1.5, pick(r, [0x8c2f2b, 0x2f5a4a, 0x31486e, 0xb58a3a, 0x40434a]), 'plain', { detail: 2 });
-    if (r() < 0.16) f.sign('shop', art, x + wide / 2 + 0.4, 5.6, d / 2 + 1, 1.8, 0.7, true, Math.PI / 2);
+    if (r() < f.style.blades) f.sign('shop', art, x + wide / 2 + 0.4, 5.6, d / 2 + 1, 1.8, 0.7, true, Math.PI / 2);
   }
 }
 
 function terrace(f: Frame, r: Rand): void {
-  const floors = 3 + Math.floor(r() * 5.4), h = floors * 3.3 + 1.2, seed = r();
-  const old = r() < 0.6, look: Look = old ? 'brick' : pick(r, ['punched', 'balcony', 'ribbon'] as const);
-  const colour = pick(r, old ? WALLS.brick : WALLS.plaster), shop = r() < 0.62;
+  const { style } = f, floors = style.floors[0] + Math.floor(r() * style.floors[1]), h = floors * 3.3 + 1.2, seed = r();
+  const old = r() < style.old, look: Look = old ? 'brick' : pick(r, ['punched', 'balcony', 'ribbon'] as const);
+  const colour = pick(r, old ? style.walls.brick : style.walls.plaster), shop = r() < 0.62;
   const w = f.w + 0.3, d = f.d;
   f.solid(0, 0, w, d, 10);
   f.part('box', 0, 0, 0, w, h, d, colour, look, { seed, shop });
@@ -311,14 +356,14 @@ function terrace(f: Frame, r: Rand): void {
   for (let k = 0; k < 2; k++) f.part('box', range(r, -0.4, 0.4) * w, h, range(r, -0.3, 0.3) * d, 1.5, 1.1, 1.2, 0xa6a9ab, 'metal', { detail: 2 });
 }
 
-const leaf = (r: Rand): number => pick(r, [0x6f8f3e, 0x5f8238, 0x7d9a45, 0x557a3c, 0x8a9a48, 0x6a8a4a]);
+export const leafOf = (r: Rand, c: Character): number => pick(r, STYLES[c].leaves);
 
 function house(f: Frame, r: Rand): void {
-  const wall = pick(r, WALLS.siding), roofing = pick(r, WALLS.roof), seed = r();
+  const { style } = f, wall = pick(r, style.walls.siding), roofing = pick(r, style.walls.roof), seed = r();
   const w = Math.min(f.w - 6.5, range(r, 9.5, 13)), d = Math.min(f.d - 8, range(r, 8.5, 11)), two = r() < 0.62;
   if (w < 6 || d < 6) return;
   const side = r() < 0.5 ? -1 : 1, x = -side * 1.9, z = f.d / 2 - d / 2 - range(r, 0.5, 3.5), h = two ? 5.9 : 3.3;
-  const look: Look = r() < 0.25 ? 'brick' : 'siding', body = look === 'brick' ? pick(r, WALLS.brick) : wall;
+  const look: Look = r() < 0.25 ? 'brick' : 'siding', body = look === 'brick' ? pick(r, style.walls.brick) : wall;
   const along = r() < 0.6, rise = range(r, 2.2, 3.4);
   f.part('box', x, 0, z, w, h, d, body, look, { seed });
   f.part('gable', x, h, z, (along ? w : d) + 0.9, rise, (along ? d : w) + 1, roofing, 'shingle', { turn: along ? 0 : Math.PI / 2, seed });
@@ -341,8 +386,8 @@ function house(f: Frame, r: Rand): void {
   f.patch('path', x - side * w * 0.2, (front + z + d / 2 + 1.8) / 2, 1.3, front - z - d / 2 - 1.8);
   if (r() < 0.5) f.prop(pick(r, ['sedan', 'suv', 'sedan', 'van'] as const), gx, dz + 3.1, r() < 0.3 ? Math.PI : 0, 1, pick(r, CAR_PAINT), r());
   // Garden.
-  for (let k = 0, n = 1 + Math.floor(r() * 3); k < n; k++) f.prop(pick(r, ['tree', 'tree', 'conifer', 'poplar'] as const), range(r, -0.42, 0.42) * f.w, -f.d / 2 + range(r, 2, 5), r() * 6, range(r, 0.7, 1.15), leaf(r), r());
-  for (let k = 0; k < 4; k++) f.prop('bush', x + (k - 1.5) * w * 0.27, z + d / 2 + 0.7, r() * 6, range(r, 0.6, 0.95), leaf(r), r());
+  for (let k = 0, n = 1 + Math.floor(r() * 3); k < n; k++) f.prop(pick(r, ['tree', 'tree', 'conifer', 'poplar'] as const), range(r, -0.42, 0.42) * f.w, -f.d / 2 + range(r, 2, 5), r() * 6, range(r, 0.7, 1.15), pick(r, f.style.leaves), r());
+  for (let k = 0; k < 4; k++) f.prop('bush', x + (k - 1.5) * w * 0.27, z + d / 2 + 0.7, r() * 6, range(r, 0.6, 0.95), pick(r, f.style.leaves), r());
   if (r() < 0.55) for (const p of [-1, 1]) f.part('box', p * (f.w / 2 - 0.1), 0, -f.d * 0.1, 0.1, 1.5, f.d * 0.8, 0xc9c1b2, 'siding', { detail: 2 });
 }
 
@@ -384,7 +429,7 @@ function containers(f: Frame, r: Rand): void {
 }
 
 function quayHouse(f: Frame, r: Rand): void {
-  const h = (5 + Math.floor(r() * 9)) * 3.3, w = f.w - range(r, 3, 7), colour = pick(r, WALLS.modern), seed = r();
+  const h = (5 + Math.floor(r() * 9)) * 3.3, w = f.w - range(r, 3, 7), colour = pick(r, f.style.walls.modern), seed = r();
   f.solid(0, 0, w, f.d - 2, 10);
   f.part('box', 0, 0, 0, w, h, f.d - 2, colour, 'balcony', { seed, shop: true, detail: h > 44 ? 0 : 1 });
   f.part('box', 0, h, 0, w * 0.6, 3.4, f.d * 0.55, 0xd8d9d6, 'curtain', { seed });
@@ -428,7 +473,7 @@ function park(land: Land, r: Rand): void {
   for (let k = 0; k < n; k++) {
     const x = range(r, -0.47, 0.47) * f.w, z = range(r, -0.47, 0.47) * f.d;
     if (Math.abs(z) < 3 || (pond && Math.abs(x - px) < 17 && Math.abs(z + f.d * 0.24) < f.d * 0.2 + 2)) continue;
-    f.prop(pick(r, ['tree', 'tree', 'tree', 'poplar', 'conifer', 'bush'] as const), x, z, r() * 6, range(r, 0.85, 1.4), leaf(r), r());
+    f.prop(pick(r, ['tree', 'tree', 'tree', 'poplar', 'conifer', 'bush'] as const), x, z, r() * 6, range(r, 0.85, 1.4), pick(r, f.style.leaves), r());
   }
   for (let x = -f.w / 2 + 8; x < f.w / 2; x += 16) { f.prop('bench', x, 2.2, Math.PI); f.prop('lamp', x + 8, -2.1, 0, 0.62); }
 }
@@ -437,7 +482,7 @@ function plaza(f: Frame, r: Rand): void {
   f.patch('paving', 0, 0, f.w, f.d);
   for (let x = -f.w / 2 + 5; x < f.w / 2 - 3; x += 7) for (const z of [-f.d * 0.28, f.d * 0.28]) {
     f.part('box', x, 0, z, 2.6, 0.5, 2.6, 0xb4b0a8, 'plain', { detail: 2 });
-    f.prop('tree', x, z, r() * 6, range(r, 0.65, 0.85), leaf(r), r());
+    f.prop('tree', x, z, r() * 6, range(r, 0.65, 0.85), pick(r, f.style.leaves), r());
   }
   f.part('box', 0, 0, 0, 5, 0.9, 5, 0x8f8c86, 'plain');
   f.part('box', 0, 0.9, 0, 1.6, range(r, 3, 7), 1.6, pick(r, [0x9c5a2c, 0x3f5f6a, 0xb7b9bb]), 'metal', { turn: r() * 3 });
@@ -459,13 +504,13 @@ function carPark(f: Frame, r: Rand): void {
 
 const TREES: Record<District, [chance: number, kinds: PropKind[], scale: number]> = {
   downtown: [0.55, ['tree'], 0.78], midrise: [0.62, ['tree', 'tree', 'poplar'], 0.9], residential: [0.72, ['tree', 'tree', 'tree', 'conifer'], 1.15],
-  industrial: [0.1, ['tree', 'poplar'], 0.8], waterfront: [0.7, ['palm'], 1.1],
+  industrial: [0.1, ['tree', 'poplar'], 0.8], waterfront: [0.7, ['palm'], 1.1], country: [0.3, ['tree', 'poplar', 'bush'], 1],
 };
-const PARKED: Record<District, number> = { downtown: 0.72, midrise: 0.7, residential: 0.3, industrial: 0.24, waterfront: 0.42 };
+const PARKED: Record<District, number> = { downtown: 0.72, midrise: 0.7, residential: 0.3, industrial: 0.24, waterfront: 0.42, country: 0 };
 
 function furnish(map: RoadMap, b: Block, out: BlockContent): void {
   const r = mulberry32(hash(map.seed, 42, b.i, b.j)), { district } = b.place;
-  const [chance, kinds, size] = TREES[district];
+  const style = out.style ?? CLASSIC, [chance, usual, size] = TREES[district], kinds = style.trees[district] ?? usual;
   b.sides.forEach((s, k) => {
     if (!s.roadClass) return;
     const half = ROADS[s.roadClass].half, highway = s.roadClass === 'highway';
@@ -485,14 +530,14 @@ function furnish(map: RoadMap, b: Block, out: BlockContent): void {
     const gap = highway ? 44 : s.roadClass === 'avenue' ? 30 : 34, first = k < 2 ? 7 : 7 + gap / 2;
     for (let d = first; d < length - 3; d += gap) put(highway ? 'lampTall' : 'lamp', d, 0.7);
     if (highway) {
-      for (let d = 4; d < length - 4; d += range(r, 7, 15)) put(pick(r, ['poplar', 'bush', 'conifer', 'bush'] as const), d, 4.2, r() * 6, range(r, 0.8, 1.1), leaf(r));
+      for (let d = 4; d < length - 4; d += range(r, 7, 15)) put(pick(r, ['poplar', 'bush', 'conifer', 'bush'] as const), d, 4.2, r() * 6, range(r, 0.8, 1.1), pick(r, style.leaves));
       return;
     }
     for (let d = 9; d < length - 8; d += district === 'residential' ? 12 : 10.5) {
       const near = Math.abs(((d - first) % gap + gap) % gap);
       if (near < 3 || near > gap - 3 || r() > chance) continue;
       const kind = pick(r, kinds);
-      put(kind, d, district === 'residential' ? 0.9 : 1.05, r() * 6, size * range(r, 0.8, 1.15), kind === 'palm' ? 0x7d9a4a : leaf(r));
+      put(kind, d, district === 'residential' ? 0.9 : 1.05, r() * 6, size * range(r, 0.8, 1.15), kind === 'palm' ? 0x7d9a4a : pick(r, style.leaves));
     }
     if (s.roadClass === 'street') for (let d = 12; d < length - 14; d += 6.3) {
       if (r() > PARKED[district]) continue;
@@ -505,6 +550,44 @@ function furnish(map: RoadMap, b: Block, out: BlockContent): void {
       for (let d = 13; d < length - 10; d += range(r, 24, 46)) put(pick(r, ['bin', 'hydrant', 'bench', 'bin'] as const), d, 0.75, Math.PI);
     } else if (r() < 0.6) put('hydrant', range(r, 12, Math.max(13, length - 12)), 0.6);
   });
+}
+
+/** Flat land right outside a city: a few trees, and slip roads where the highway meets the ring road. */
+function rimOfCity(map: RoadMap, b: Block, out: BlockContent): void {
+  const r = mulberry32(hash(map.seed, 43, b.i, b.j)), ways: Vec[][] = [];
+  b.sides.forEach((s, k) => {
+    const next = b.sides[(k + 1) & 3]!;
+    if (!s.roadClass || !next.roadClass || (s.roadClass === 'highway') === (next.roadClass === 'highway')) return;
+    // Traffic beside a block goes round it the same way as its sides, so every slip road is a right turn.
+    const length = (q: typeof s) => Math.abs(q.to - q.from) * map.point(q.axis, q.line, (q.from + q.to) / 2).stretch;
+    const back = (q: typeof s) => Math.min(q.roadClass === 'highway' ? 120 : 70, length(q) * 0.72) / length(q);
+    const a = sidePoint(map, s, 1 - back(s), ROADS[s.roadClass].half - 1.2), e = sidePoint(map, next, back(next), ROADS[next.roadClass].half - 1.2);
+    const far = Math.hypot(e.x - a.x, e.z - a.z) * 0.5, line: Vec[] = [], N = 14;
+    for (let n = 0; n <= N; n++) {
+      const t = n / N, u = 1 - t, [c0, c1, c2, c3] = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
+      line.push({ x: c0 * a.x + c1 * (a.x + a.dx * far) + c2 * (e.x - e.dx * far) + c3 * e.x, z: c0 * a.z + c1 * (a.z + a.dz * far) + c2 * (e.z - e.dz * far) + c3 * e.z });
+    }
+    ways.push(line);
+    const side = line.map((_, n) => { const q = line[Math.max(0, n - 1)]!, w = line[Math.min(N, n + 1)]!, l = Math.hypot(w.x - q.x, w.z - q.z); return { x: -(w.z - q.z) / l, z: (w.x - q.x) / l }; });
+    const strip = (kind: PatchKind, from: number, to: number) => {
+      for (let n = 0; n < N; n++) {
+        const at = (m: number, d: number): Vec => ({ x: line[m]!.x + side[m]!.x * d, z: line[m]!.z + side[m]!.z * d });
+        out.patches.push({ kind, points: [at(n, from), at(n + 1, from), at(n + 1, to), at(n, to)] });
+      }
+    };
+    strip('asphalt', -2.7, 2.7);
+    for (const d of [-2.3, 2.3]) strip('paint', d - 0.07, d + 0.07);
+  });
+  const inside = (q: Vec) => b.rim.every((p, k) => { const w = b.rim[(k + 1) % b.rim.length]!, l = Math.hypot(w.x - p.x, w.z - p.z) || 1; return ((q.z - p.z) * (w.x - p.x) - (q.x - p.x) * (w.z - p.z)) / l > 9; });
+  for (let k = 0; k < 9; k++) {
+    const q = map.warp(b.u0 + (b.u1 - b.u0) * r(), b.v0 + (b.v1 - b.v0) * r());
+    if (inside(q)) new Frame(out, q.x, q.z, 0, 1, 1).prop(pick(r, ['tree', 'tree', 'conifer', 'bush', 'poplar'] as const), 0, 0, r() * 6, range(r, 0.8, 1.4), pick(r, GREEN), r());
+  }
+  if (!ways.length) return;
+  const clear = (q: Vec) => ways.every((w) => w.every((p) => Math.hypot(p.x - q.x, p.z - q.z) > 7.5));
+  out.props = out.props.filter(clear);
+  out.solids = out.solids.filter(clear);
+  out.signs = out.signs.filter(clear);
 }
 
 /** Which junctions have lights. The rest have stop signs where a small street meets a bigger one. */
@@ -564,11 +647,22 @@ function junctionFurniture(map: RoadMap, i: number, j: number, out: CityChunk): 
 
 /** Everything in one chunk that is not road surface. */
 export function cityChunk(map: RoadMap, cx: number, cz: number): CityChunk {
-  const out: CityChunk = { blocks: [], parts: [], props: [], signs: [], solids: [], signals: [] };
+  const out: CityChunk = { blocks: [], wild: [], parts: [], props: [], signs: [], solids: [], signals: [], lamplight: CLASSIC.lamp }, { country } = map;
   for (const i of [cx * 2, cx * 2 + 1]) {
-    const block = blockAt(map, i, cz), fill = fillBlock(map, block);
-    furnish(map, block, fill);
-    out.blocks.push({ block, patches: fill.patches });
+    const land = country?.land(i, cz) ?? 'urban';
+    let fill: BlockContent;
+    if (land === 'wild') {
+      const wild = wildBlock(map, i, cz);
+      out.wild.push(wild);
+      fill = landThings(map, wild);
+    } else {
+      const block = blockAt(map, i, cz);
+      fill = fillBlock(map, block);
+      furnish(map, block, fill);
+      if (land === 'edge') rimOfCity(map, block, fill);
+      out.blocks.push({ block, patches: fill.patches });
+      if (land === 'urban') out.lamplight = STYLES[block.character].lamp;
+    }
     out.parts.push(...fill.parts);
     out.props.push(...fill.props);
     out.signs.push(...fill.signs);

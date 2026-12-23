@@ -239,3 +239,44 @@ export function groundMaterial(anisotropy: number): THREE.MeshStandardMaterial {
     normal: 'normal = normalize(normal + (viewMatrix * vec4(gTilt, 0.0)).xyz);',
   }, true);
 }
+
+/** Open country. aExtra: height above the water, kind (0 ground, 1 rows of crops, 2 metal), metres across the rows. */
+export function landMaterial(anisotropy: number): THREE.MeshStandardMaterial {
+  return patched(new THREE.MeshStandardMaterial({ map: grainTexture(256, 150, 100, 40, anisotropy), vertexColors: true, roughness: 0.95 }), 'land', {
+    vertexPars: 'attribute vec3 aExtra; varying vec3 vExtra;',
+    vertex: 'vExtra = aExtra;',
+    pars: 'varying vec3 vExtra; float gRough = 0.95; vec3 gTilt = vec3(0.0);',
+    colour: /* glsl */ `
+      {
+        vec2 w = (vFogView * mat3(viewMatrix) + cameraPosition).xz + uOrigin, px = fwidth(w) + 1e-5;
+        float g1 = texture2D(map, w / 2.0).r, g2 = texture2D(map, w / 16.0).r, big = texture2D(uNoise, w / 128.0).r, dist = length(vFogView);
+        vec3 c = vColor.rgb;
+        if (vExtra.y > 1.5) { gRough = 0.38; }
+        else if (vExtra.x < 0.0) {
+          // Water: green over sand, dark further out, with foam that comes and goes at the edge.
+          float deep = -vExtra.x, t = uTime;
+          c = mix(vec3(0.05, 0.16, 0.15), vec3(0.008, 0.04, 0.06), smoothstep(0.0, 4.5, deep));
+          vec2 p = w * 0.21;
+          vec2 r = vec2(vnoise(p + t * vec2(0.35, 0.2)) - vnoise(p * 1.9 - t * vec2(0.25, 0.4)), vnoise(p * 1.3 + 9.0 - t * vec2(0.3, 0.15)) - vnoise(p * 2.3 + t * vec2(0.2, 0.35)));
+          gTilt = vec3(r.x, 0.0, r.y) * 0.2 / (1.0 + dist * 0.012);
+          float edge = 0.35 + 0.3 * sin(t * 0.6 + big * 9.0);
+          c = mix(c, vec3(0.6, 0.63, 0.62), smoothstep(edge, edge * 0.3, deep) * smoothstep(0.35, 0.65, g1 * 0.6 + g2 * 0.6) * 0.8);
+          gRough = 0.14;
+        } else {
+          float close = 1.0 - smoothstep(60.0, 260.0, dist);
+          // Lush hollows and dry patches, big enough to see from the road.
+          float dry = smoothstep(0.35, 0.75, texture2D(uNoise, w / 420.0).r * 0.65 + texture2D(uNoise, w.yx / 57.0).r * 0.35);
+          if (vExtra.y < 0.5) c = mix(c * vec3(0.72, 0.84, 0.7), c * vec3(1.45, 1.12, 0.85), dry);
+          c *= mix(1.0, 0.42 + 1.05 * g1, 0.35 + 0.65 * close) * (0.72 + 0.5 * g2) * (0.8 + 0.4 * big);
+          if (vExtra.y > 0.5) {
+            float f = fract(vExtra.z / 1.5), wide = fwidth(vExtra.z) / 1.5;
+            c *= 0.62 + 0.55 * span(f, 0.22, 0.8, wide);
+          }
+          c *= mix(1.0, 0.6, uWet) * mix(0.75, 1.0, smoothstep(0.0, 1.0, vExtra.x));
+        }
+        diffuseColor.rgb = c;
+      }`,
+    rough: 'roughnessFactor = gRough;',
+    normal: 'normal = normalize(normal + (viewMatrix * vec4(gTilt, 0.0)).xyz);',
+  });
+}

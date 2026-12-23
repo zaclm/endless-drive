@@ -174,11 +174,11 @@ export class Vehicle {
 }
 
 /** A physics world with an endless-feeling flat floor. */
-export async function createPhysics(): Promise<{ world: RAPIER.World; floor: RAPIER.RigidBody }> {
+export async function createPhysics(): Promise<{ world: RAPIER.World; floor: RAPIER.RigidBody; ground: RAPIER.Collider }> {
   await RAPIER.init();
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = STEP;
   const floor = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, -5, 0));
-  world.createCollider(RAPIER.ColliderDesc.cuboid(20000, 5, 20000).setFriction(1), floor);
-  return { world, floor };
+  const ground = world.createCollider(RAPIER.ColliderDesc.cuboid(20000, 5, 20000).setFriction(1), floor);
+  return { world, floor, ground };
 }

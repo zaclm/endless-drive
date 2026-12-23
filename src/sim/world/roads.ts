@@ -3,6 +3,8 @@
  * gentle curves by a smooth warp. Every road is one unbroken line across the whole
  * world and chunks only cut pieces out of it, so roads always meet at chunk borders.
  */
+import { Country } from './country.ts';
+import { placeAt, type Place } from './districts.ts';
 import { hash, hash01, noise2 } from './noise.ts';
 
 export const CHUNK = 200;
@@ -64,7 +66,39 @@ const CORNER = 6;
 
 export class RoadMap {
   readonly seed: number;
-  constructor(seed: number) { this.seed = seed >>> 0; }
+  /** The land between cities, or null for one city without end. */
+  readonly country: Country | null;
+  constructor(seed: number, country = false) {
+    this.seed = seed >>> 0;
+    this.country = country ? new Country(this) : null;
+  }
+
+  /** What kind of place the block between lines i, i + 1 and j, j + 1 is. */
+  placeOf(i: number, j: number): Place {
+    const u = (this.lineAt(0, i) + this.lineAt(0, i + 1)) / 2, v = (this.lineAt(1, j) + this.lineAt(1, j + 1)) / 2;
+    return this.country ? this.country.place(u, v, i, j) : placeAt(this.seed, u, v);
+  }
+  placeNear(u: number, v: number): Place { return this.country ? this.country.place(u, v, Math.floor(this.lineIndex(0, u)), Math.floor(this.lineIndex(1, v))) : placeAt(this.seed, u, v); }
+  /** The last line at or before a plan coordinate. */
+  private lineIndex(axis: Axis, at: number): number { const n = this.lineNear(axis, at); return this.lineAt(axis, n) <= at ? n : n - 1; }
+
+  /** Height of the middle of a road. Only country highways leave the ground. */
+  heightOn(axis: Axis, n: number, s: number): number { return this.country?.isTrunk(axis, n) ? this.country.roadHeight(axis, n, s) : 0; }
+  /** Height of the land at a world position. */
+  heightAt(x: number, z: number): number {
+    if (!this.country) return 0;
+    const { u, v } = this.unwarp(x, z);
+    return this.country.height(u, v);
+  }
+  /**
+   * Long roads without junctions are cut into shorter pieces at these crossing points, so
+   * traffic can be worked out a piece at a time.
+   */
+  waypoint(i: number, j: number): boolean {
+    const c = this.country;
+    if (!c || !((((j % 2) + 2) % 2 === 0 && c.isTrunk(0, i)) || (((i % 4) + 4) % 4 === 0 && c.isTrunk(1, j)))) return false;
+    return !this.isJunction(this.arms(i, j));
+  }
 
   // Lines -----------------------------------------------------------------
 
@@ -119,6 +153,12 @@ export class RoadMap {
    * out so blocks vary in size.
    */
   edge(axis: Axis, n: number, m: number): boolean {
+    const c = this.country;
+    if (c) {
+      if (c.isTrunk(axis, n)) return true;
+      // Everything else runs through a city or along its rim. A rim always closes, so no road ends in a field.
+      if (!(axis === 0 ? c.urban(n - 1, m) || c.urban(n, m) : c.urban(m, n - 1) || c.urban(m, n))) return false;
+    }
     if (this.lineClass(axis, n) !== 'street') return true;
     if (this.crossesHighway(axis, m) || this.crossesHighway(axis, m + 1)) return false;
     const [i, j] = axis === 0 ? [n, m] : [m, n];
@@ -187,7 +227,7 @@ export class RoadMap {
     const cos = Math.abs(p.dx * q.dx + p.dz * q.dz);
     const sin = Math.sqrt(1 - cos * cos);
     const self = ROADS[this.lineClass(axis, n)].half, cross = ROADS[this.lineClass(other, m)].half;
-    return ((cross + self * cos) / sin + (corner ? 12 : CORNER)) / p.stretch;
+    return ((cross + self * cos) / sin + (corner ? (self > 6 ? 20 : 12) : CORNER)) / p.stretch;
   }
 
   junction(i: number, j: number): Junction | null {

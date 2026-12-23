@@ -40,7 +40,7 @@ export interface Walker {
 interface Zebra { key: string; i: number; j: number; arm: Dir; ax: number; az: number; bx: number; bz: number; length: number; kerb: number; width: number; to: Link; toD: number; /** The half that comes first: where cars arrive at the junction, or where they leave it. */ first: 'in' | 'out' }
 
 /** People per metre of pavement at the busiest hour. */
-const DENSITY: Record<District, number> = { downtown: 0.17, midrise: 0.075, waterfront: 0.06, residential: 0.018, industrial: 0.011 };
+const DENSITY: Record<District, number> = { downtown: 0.17, midrise: 0.075, waterfront: 0.06, residential: 0.018, industrial: 0.011, country: 0 };
 export const MAX_PEOPLE = 420;
 /** People live inside this distance from the player; further away they are only a few pixels tall. */
 const REACH = 190;

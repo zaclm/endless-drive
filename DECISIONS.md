@@ -85,3 +85,15 @@ Simplest option that fits PLAN.md, newest phase last. Change any of them.
 - **People are never solid.** They step aside early, and as a last resort are moved next to the car.
 - **They live within 190 m of the player.** Further away they would be a few pixels tall.
 - **No umbrellas, groups or people sitting down.** Not in the plan.
+
+## Phase 8
+
+- **Cities lie on a loose grid, 30 km apart.** One highway runs along each side of the grid, so every highway out of town leads to a city. At 110 km/h a stretch is 12 to 14 minutes of open road.
+- **Every city is about 4 to 5 km wide and ends at a ring road.** No street stops in a field.
+- **Three different landscapes per stretch,** with a small town near the middle and two pairs of stops.
+- **The land is flat inside cities.** Hills begin about a kilometre outside. That keeps everything from phases 2 to 7 exactly as it was.
+- **Exits are for the player only.** Other cars drive past them.
+- **The open country is solid everywhere.** You can leave the road and drive over the hills. The sea has a shallow solid floor just under the surface, so nobody can sink: no fail states.
+- **The switch rebuilds the world on the spot.** Inside the first city the car stays where it is. Further out it goes back to the start.
+- **Cities look different now, so a code from before phase 8 gives the same streets but other houses.**
+- **Tests of phases 0 to 7 run with the country switched off,** because they are about one city without end.

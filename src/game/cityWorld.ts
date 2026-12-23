@@ -3,12 +3,13 @@ import * as THREE from 'three';
 import type { SettingsRegistry } from '../sim/core/settings.ts';
 import { buildGroundMesh, GROUND_INDEX, GROUND_VERTS, GroundBuffer, kerbShape } from '../sim/world/blockMesh.ts';
 import { cityChunk, LOOKS, skylineChunk, type CityChunk, type Part, type PropKind } from '../sim/world/city.ts';
-import { placeAt, type Place } from '../sim/world/districts.ts';
+import type { Place } from '../sim/world/districts.ts';
 import { lightAt, LENS } from '../sim/traffic/signals.ts';
 import { CHUNK, type RoadMap, type Vec } from '../sim/world/roads.ts';
 import { facadeMaterial, groundMaterial, leafMaterial, propMaterial, signMaterial } from './cityMaterials.ts';
 import { InstanceList, InstancePool, STRIDE, type Source } from './instancePool.ts';
 import { buildingShapes, carGeometry, furnitureModels, lampDot, shadeGeometry, shadeMaterial, signalArm, signalHead, treeModels } from './propModels.ts';
+import { LandWorld } from './landWorld.ts';
 import { GLOW_STRIDE, LampMap } from './lampMap.ts';
 import { NOT_MIRRORED } from './mirror.ts';
 import { asFloor } from './scene.ts';
@@ -21,6 +22,7 @@ type Group = 'buildings' | 'trees' | 'furniture' | 'parked' | 'signs';
 type Ground = THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
 interface Live extends Vec { cx: number; cz: number; lists: Map<string, Source>; ground: Ground; solids: Float32Array; glows: Float32Array; content: CityChunk }
 
+const SORTS = ['building', 'tree', 'car', 'furniture'] as const;
 const TREES = ['tree', 'poplar', 'conifer', 'palm', 'bush'] as const;
 const CARS = ['sedan', 'suv', 'van', 'truck'] as const;
 const FAR = Infinity;
@@ -28,8 +30,8 @@ const FAR = Infinity;
 const SKYLINE = 3200;
 /** The car's surroundings are re-sorted by distance after this many metres. */
 const RESORT = 22;
-const SOLID = 6;
-const LAMPLIGHT = [1.5, 0.88, 0.42] as const, SHOPLIGHT = [0.5, 0.4, 0.29] as const;
+const SOLID = 8;
+const SHOPLIGHT = [0.5, 0.4, 0.29] as const;
 
 /** Buildings, street furniture, trees and parked cars around the car. Chunks come and go with the roads. */
 export class CityWorld {
@@ -54,10 +56,14 @@ export class CityWorld {
   private tick = 0;
   private skyDue = false;
   readonly lamps = new LampMap();
+  readonly land: LandWorld;
+  /** False once the car is on hills, where the flat floor must not hold it up. */
+  flatFloor = true;
   private lampsDue = true;
 
   constructor(scene: THREE.Scene, settings: SettingsRegistry, world: RAPIER.World, anisotropy: number) {
     this.world = world;
+    this.land = new LandWorld(scene, world, anisotropy);
     this.groundMat = groundMaterial(anisotropy);
     scene.add(this.group);
     this.makePools(anisotropy);
@@ -107,7 +113,7 @@ export class CityWorld {
       // Three steps: leaves up close, lumps in the middle, a few triangles beyond.
       const mid = t === 'bush' ? FAR : 330;
       layer(t, 'trees', `${t}Far`, near, Math.min(mid, far));
-      if (t !== 'bush') { pool(`${t}Dot`, trees[t].dot, leavesFar, 6000, false); layer(t, 'trees', `${t}Dot`, mid, FAR); }
+      if (t !== 'bush') { pool(`${t}Dot`, trees[t].dot, leavesFar, t === 'conifer' ? 20000 : 8000, false); layer(t, 'trees', `${t}Dot`, mid, FAR); }
     }
     for (const c of CARS) {
       pool(c, carGeometry(c, true), prop, 500, true);
@@ -119,11 +125,12 @@ export class CityWorld {
       layer(c, 'parked', `${c}Shade`, 0, 130);
       this.pools.get(`${c}Shade`)!.mesh.layers.set(NOT_MIRRORED);
     }
-    const reach: Partial<Record<PropKind, number>> = { lamp: 420, lampTall: 900, mast: FAR, crane: FAR, tank: 500, boat: 500, signal: 450 };
+    const reach: Partial<Record<PropKind, number>> = { lamp: 420, lampTall: 900, mast: FAR, crane: FAR, tank: 500, boat: 500, signal: 450, cactus: 420, rock: 600, bale: 500 };
     for (const [kind, g] of Object.entries(furnitureModels()) as [PropKind, THREE.BufferGeometry][]) {
       pool(kind, g, prop, kind === 'lamp' ? 4000 : 1200, true);
       const building = kind === 'mast' || kind === 'crane' || kind === 'tank' || kind === 'boat';
-      layer(kind, building ? 'buildings' : 'furniture', kind, 0, reach[kind] ?? 160);
+      const grown = kind === 'cactus' || kind === 'rock' || kind === 'bale';
+      layer(kind, building ? 'buildings' : grown ? 'trees' : 'furniture', kind, 0, reach[kind] ?? 160);
     }
     // Beyond their poles, lamps go on as points of light down the road.
     for (const kind of ['lamp', 'lampTall'] as const) { pool(`${kind}Dot`, lampDot(kind), prop, 5000, false); layer(kind, 'furniture', `${kind}Dot`, reach[kind]!, FAR); }
@@ -141,6 +148,7 @@ export class CityWorld {
 
   reset(map: RoadMap): void {
     this.map = map;
+    this.land.reset(map);
     this.sky.clear();
     this.skyAt = '';
     this.clearColliders();
@@ -163,16 +171,17 @@ export class CityWorld {
     for (const s of content.signals) list('signalHead').add(s.x - at.x, s.y, s.z - at.z, s.yaw, 1, 1, 1, 0xffffff, [1, LENS[lightAt(this.map, s.i, s.j, s.dir & 1 ? 0 : 1, this.time).light], 0, 0]);
 
     const solids = new Float32Array(content.solids.length * SOLID);
-    content.solids.forEach((s, i) => solids.set([s.x - at.x, s.z - at.z, s.yaw, s.hw, s.hd, s.h], i * SOLID));
+    content.solids.forEach((s, i) => solids.set([s.x - at.x, s.z - at.z, s.yaw, s.hw, s.hd, s.h, s.y ?? 0, SORTS.indexOf(s.sort ?? 'building')], i * SOLID));
     const glows: number[] = [];
     for (const p of content.props) if (p.kind === 'lamp' || p.kind === 'lampTall') {
       const tall = p.kind === 'lampTall', arm = (tall ? 3.6 : 2.2) * p.scale;
-      glows.push(p.x + Math.sin(p.yaw) * arm - at.x, p.z + Math.cos(p.yaw) * arm - at.z, (tall ? 34 : 23) * p.scale, (tall ? 11.4 : 7.4) * p.scale, ...LAMPLIGHT);
+      glows.push(p.x + Math.sin(p.yaw) * arm - at.x, p.z + Math.cos(p.yaw) * arm - at.z, (tall ? 34 : 23) * p.scale, (tall ? 11.4 : 7.4) * p.scale, ...content.lamplight);
     }
     for (const s of content.signs) if (s.glow) glows.push(s.x + Math.sin(s.yaw) * 1.6 - at.x, s.z + Math.cos(s.yaw) * 1.6 - at.z, 6 + s.w, 3, ...SHOPLIGHT);
     const packed = new Map([...lists].map(([id, l]): [string, Source] => [id, { data: l.pack(), x: at.x, z: at.z }]));
     const live: Live = { cx, cz, x: at.x, z: at.z, lists: packed, ground: this.ground(content, at), solids, glows: new Float32Array(glows), content };
     this.live.set(key, live);
+    this.land.load(key, cx, cz, at, content.wild);
     this.place(live);
     this.lampsDue = true;
     this.touch(packed.keys());
@@ -184,6 +193,7 @@ export class CityWorld {
     c.ground.visible = false;
     this.spare.push(c.ground);
     this.live.delete(key);
+    this.land.unload(key);
     this.touch(c.lists.keys());
   }
 
@@ -191,13 +201,14 @@ export class CityWorld {
     this.origin.x = x;
     this.origin.z = z;
     for (const c of this.live.values()) this.place(c);
+    this.land.shift(x, z);
     for (const p of this.pools.values()) p.place(this.origin);
     this.lampsDue = true;
     this.clearColliders();
   }
 
   /** The kind of area at plan coordinates (u, v). */
-  areaAt(u: number, v: number): Place { return placeAt(this.map.seed, u, v); }
+  areaAt(u: number, v: number): Place { return this.map.placeNear(u, v); }
 
   /** Marks the pools these lists feed for refilling. */
   private touch(lists: Iterable<string>): void {
@@ -221,6 +232,7 @@ export class CityWorld {
       this.skyDue = false;
       if (this.updateSkyline(x, z)) budget--;
     }
+    if (budget > 0 && this.land.update(x, z)) budget--;
     if (budget > 0 && this.lampsDue) {
       this.lampsDue = false;
       this.fillLamps();
@@ -235,7 +247,10 @@ export class CityWorld {
       if (id === 'cylinder') this.fill('skylineRound', this.pools.get('skylineRound')!);
       budget--;
     }
-    if (this.tick++ % 6 === 0) this.updateColliders(x, z);
+    if (this.tick++ % 6 === 0) {
+      this.updateColliders(x, z);
+      this.flatFloor = !this.land.solidify(x, z, budget === Infinity ? Infinity : 1);
+    }
   }
 
   private fill(id: string, p: InstancePool): void {
@@ -330,22 +345,17 @@ export class CityWorld {
         const d = Math.hypot(sx - x, sz - z) - size;
         if (d > (this.colliders.has(id) ? 75 : 50)) continue;
         // Cars, trees and buildings that are switched off are not solid either.
-        if (!this.solidNow(s[i + 3]!, s[i + 5]!)) continue;
+        if (!this.solidNow(s[i + 7]!)) continue;
         wanted.add(id);
         if (this.colliders.has(id)) continue;
         const h = s[i + 5]! / 2, a = s[i + 2]! / 2;
         this.colliders.set(id, this.world.createCollider(RAPIER.ColliderDesc.cuboid(s[i + 3]!, h, s[i + 4]!)
-          .setTranslation(sx - this.origin.x, h, sz - this.origin.z).setRotation({ x: 0, y: Math.sin(a), z: 0, w: Math.cos(a) }).setFriction(0.3).setRestitution(0.1)));
+          .setTranslation(sx - this.origin.x, h + s[i + 6]!, sz - this.origin.z).setRotation({ x: 0, y: Math.sin(a), z: 0, w: Math.cos(a) }).setFriction(0.3).setRestitution(0.1)));
       }
     }
     for (const [id, col] of this.colliders) if (!wanted.has(id)) { this.world.removeCollider(col, false); this.colliders.delete(id); }
   }
-  /** Solids are told apart by size: trunks are 0.2 m, cars about 1 m wide, buildings bigger. */
-  private solidNow(hw: number, h: number): boolean {
-    if (hw < 0.45) return this.on.trees || hw < 0.16;
-    if (hw < 1.3 && h < 3.5) return this.on.parked;
-    return this.on.buildings;
-  }
+  private solidNow(sort: number): boolean { return this.on[({ building: 'buildings', tree: 'trees', car: 'parked', furniture: 'furniture' } as const)[SORTS[sort]!]]; }
   private clearColliders(): void {
     for (const c of this.colliders.values()) this.world.removeCollider(c, false);
     this.colliders.clear();

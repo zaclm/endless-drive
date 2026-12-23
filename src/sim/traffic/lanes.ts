@@ -1,7 +1,7 @@
 /** Where traffic can drive: directed stretches of road between junctions, and the curves that join them. */
 import { laneOffset, ROADS, type Axis, type Dir, type RoadClass, type RoadMap } from '../world/roads.ts';
 import { hasSignals } from '../world/city.ts';
-import { placeAt, type District } from '../world/districts.ts';
+import type { District } from '../world/districts.ts';
 
 export interface Pose { x: number; z: number; dx: number; dz: number }
 /** One direction of a road from one junction to the next. Distances run from 0 to `length` metres. */
@@ -16,6 +16,8 @@ export interface Link {
   length: number;
   /** x, z, dx, dz at even steps along the middle of the road. */
   pts: Float64Array;
+  /** Height at the same steps, or null on flat ground. */
+  rise: Float64Array | null;
   end: Crossing;
   /** The arm of the end junction it arrives by. */
   arrive: Dir;
@@ -56,7 +58,7 @@ export class LaneMap {
     if (c === undefined) {
       const arms = this.map.arms(i, j);
       const p = this.map.warp(this.map.lineAt(0, i), this.map.lineAt(1, j));
-      c = this.map.isJunction(arms) ? { key, i, j, arms, signals: hasSignals(this.map, i, j), x: p.x, z: p.z } : null;
+      c = this.map.isJunction(arms) || this.map.waypoint(i, j) ? { key, i, j, arms, signals: hasSignals(this.map, i, j), x: p.x, z: p.z } : null;
       this.crossings.set(key, c);
     }
     return c;
@@ -82,16 +84,24 @@ export class LaneMap {
       end = this.crossing(a, b);
     }
     if (!end) return null;
-    const s0 = map.junction(i, j)!.arms.find((x) => x.dir === dir)!.s, s1 = map.junction(end.i, end.j)!.arms.find((x) => x.dir === arrive)!.s;
+    const s0 = this.mouth(i, j, dir), s1 = this.mouth(end.i, end.j, arrive);
     const n = Math.max(2, Math.ceil(Math.abs(s1 - s0) / STEP)), pts = new Float64Array((n + 1) * 4);
+    const rise = new Float64Array(n + 1);
     let length = 0;
     for (let k = 0; k <= n; k++) {
-      const p = map.point(axis, line, s0 + ((s1 - s0) * k) / n);
+      const s = s0 + ((s1 - s0) * k) / n, p = map.point(axis, line, s);
+      rise[k] = map.heightOn(axis, line, s);
       pts.set([p.x, p.z, p.dx * sign, p.dz * sign], k * 4);
       if (k) length += Math.hypot(p.x - pts[k * 4 - 4]!, p.z - pts[k * 4 - 3]!);
     }
     const roadClass = map.lineClass(axis, line);
-    return { key, i, j, dir, axis, line, roadClass, lanes: ROADS[roadClass].lanesPerSide, length, pts, end, arrive };
+    return { key, i, j, dir, axis, line, roadClass, lanes: ROADS[roadClass].lanesPerSide, length, pts, rise: rise.some((h) => h !== 0) ? rise : null, end, arrive };
+  }
+  /** Where the road leaves a junction, as a distance along its line. */
+  private mouth(i: number, j: number, dir: Dir): number {
+    const arm = this.map.junction(i, j)?.arms.find((x) => x.dir === dir);
+    // A waypoint on an open road is just a short stretch of it.
+    return arm ? arm.s : (dir & 1 ? this.map.lineAt(1, j) : this.map.lineAt(0, i)) + (dir < 2 ? 4 : -4);
   }
   /** The same road the other way. */
   reverse(l: Link): Link | null { return this.link(l.end.i, l.end.j, l.arrive); }
@@ -163,6 +173,13 @@ export class LaneMap {
 }
 const RIGHT = 1;
 
+/** Height of the road and how steeply it climbs, `d` metres along a link. */
+export function climb(l: Link, d: number): { y: number; slope: number } {
+  if (!l.rise) return LEVEL;
+  const n = l.rise.length - 1, t = Math.max(0, Math.min(1, d / l.length)) * n, k = Math.min(n - 1, Math.floor(t)), a = l.rise[k]!, b = l.rise[k + 1]!;
+  return { y: a + (b - a) * (t - k), slope: ((b - a) * n) / l.length };
+}
+const LEVEL = { y: 0, slope: 0 };
 /** Position and direction on a link, `side` metres to the right of its middle. */
 export function place(l: Link, d: number, side: number, out: Pose = { x: 0, z: 0, dx: 0, dz: 0 }): Pose { return along(l.pts, l.length, d, side, out); }
 export function along(pts: Float64Array, length: number, d: number, side: number, out: Pose): Pose {
@@ -204,7 +221,7 @@ export class RoadsAround {
     for (let k = 0; this.todo.length && (force || k < 2); k++) {
       const [i, j] = this.todo.pop()!;
       if (!this.lanes.crossing(i, j)) continue;
-      const { district } = placeAt(map.seed, map.lineAt(0, i), map.lineAt(1, j));
+      const { district } = map.placeNear(map.lineAt(0, i), map.lineAt(1, j));
       for (const dir of [0, 1, 2, 3] as const) {
         const link = this.lanes.link(i, j, dir);
         if (!link) continue;

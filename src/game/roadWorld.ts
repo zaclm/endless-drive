@@ -7,7 +7,7 @@ import type { CityWorld } from './cityWorld.ts';
 import { asFloor } from './scene.ts';
 import { tarmacTexture } from './textures.ts';
 
-export interface LiveChunk { roads: ChunkRoads; mesh: THREE.Mesh<THREE.BufferGeometry, THREE.Material> }
+export interface LiveChunk { roads: ChunkRoads; mesh: THREE.Mesh<THREE.BufferGeometry, THREE.Material | THREE.Material[]> }
 
 /** Keeps the chunks near the car loaded. Meshes that fall behind are refilled and used again ahead. */
 export class RoadWorld {
@@ -20,6 +20,9 @@ export class RoadWorld {
   private queue: { cx: number; cz: number; d: number }[] = [];
   private buffer = new MeshBuffer();
   private material: THREE.MeshStandardMaterial;
+  /** Roads over hills hide what is behind them, so they need depth: first the tarmac, then the paint just above it. */
+  private raised: [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial];
+  private countryOn = false;
   private group = new THREE.Group();
   /** Told about every chunk that comes and goes, so buildings stay in step with the roads. */
   city: CityWorld | null = null;
@@ -28,14 +31,18 @@ export class RoadWorld {
 
   constructor(scene: THREE.Scene, settings: SettingsRegistry, seed: number, anisotropy: number) {
     this.map = new RoadMap(seed);
-    this.material = patched(new THREE.MeshStandardMaterial({ vertexColors: true, map: tarmacTexture(anisotropy), roughness: 0.93 }), 'road', {}, true);
+    const tarmac = (lift: number) => patched(new THREE.MeshStandardMaterial({ vertexColors: true, map: grain, roughness: 0.93, polygonOffset: lift > 0, polygonOffsetFactor: -lift, polygonOffsetUnits: -lift * 4 }), 'road', {}, true);
+    const grain = tarmacTexture(anisotropy);
+    this.material = tarmac(0);
+    this.raised = [tarmac(1), tarmac(2)];
     scene.add(this.group);
     settings.bind('graphics.drawDistance', (v) => { this.radius = v as number; this.at = ''; });
   }
 
   /** Switches to another city and builds everything around a point at once. */
-  reset(seed: number, x: number, z: number): void {
-    this.map = new RoadMap(seed);
+  reset(seed: number, x: number, z: number, country = this.countryOn): void {
+    this.countryOn = country;
+    this.map = new RoadMap(seed, country);
     for (const key of [...this.live.keys()]) this.unload(key);
     this.city?.reset(this.map);
     this.at = '';
@@ -110,6 +117,11 @@ export class RoadWorld {
     index.needsUpdate = true;
     g.setDrawRange(0, b.indices);
     mesh.visible = b.indices > 0;
+    const c = this.map.country, hilly = c !== null && !c.flat(cx * CHUNK, (cx + 1) * CHUNK, cz * CHUNK, (cz + 1) * CHUNK);
+    g.clearGroups();
+    if (hilly) { g.addGroup(0, b.paint, 0); g.addGroup(b.paint, b.indices - b.paint, 1); }
+    mesh.material = hilly ? this.raised : this.material;
+    mesh.renderOrder = hilly ? -50 : -99;
     const chunk = { roads, mesh };
     this.live.set(`${cx},${cz}`, chunk);
     this.place(chunk);
@@ -141,11 +153,11 @@ export class RoadWorld {
     g.setAttribute('normal', RoadWorld.up);
     g.setIndex(new THREE.BufferAttribute(new Uint16Array(MAX_INDEX), 1).setUsage(THREE.DynamicDrawUsage));
     // Roomy fixed bounds: a chunk is 200 m plus a little bending.
-    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 230);
-    const mesh = new THREE.Mesh(g, this.material);
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 260);
+    const mesh: LiveChunk['mesh'] = new THREE.Mesh<THREE.BufferGeometry, THREE.Material | THREE.Material[]>(g, this.material);
     mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
-    asFloor(mesh, 1);
+    asFloor(mesh as THREE.Mesh, 1);
     this.group.add(mesh);
     return mesh;
   }

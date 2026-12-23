@@ -12,6 +12,9 @@ export const airUniforms = {
   /** 0..1, how hard it rains. */
   uRain: { value: 0 },
   uTime: { value: 0 },
+  /** Height of the ground at the car, and how built up it is there: 1 in a city, 0 in the open. */
+  uBase: { value: 0 },
+  uTown: { value: 1 },
   /** Glow around a low sun, and the direction towards it. */
   uGlow: { value: new THREE.Color(0, 0, 0) },
   uSunDir: { value: new THREE.Vector3(0, 1, 0) },
@@ -34,10 +37,10 @@ export const airUniforms = {
  */
 export function installHaze(): void {
   airUniforms.uNoise.value ??= noiseTexture();
-  THREE.ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\nvarying vec3 vFogView;\nvarying float vFogHeight;\n#endif';
+  THREE.ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\nuniform float uBase;\nvarying vec3 vFogView;\nvarying float vFogHeight;\n#endif';
   THREE.ShaderChunk.fog_vertex = `#ifdef USE_FOG
     vFogView = mvPosition.xyz;
-    vFogHeight = dot(viewMatrix[1].xyz, mvPosition.xyz - viewMatrix[3].xyz);
+    vFogHeight = dot(viewMatrix[1].xyz, mvPosition.xyz - viewMatrix[3].xyz) - uBase;
   #endif`;
   THREE.ShaderChunk.fog_pars_fragment = `#ifdef USE_FOG
     uniform vec3 fogColor; uniform float fogNear; uniform float fogFar; uniform vec3 uGlow; uniform vec3 uSunDir;
@@ -74,10 +77,10 @@ export const NOISE = /* glsl */ `
 
 /** Lamp light at a place. Works in vertex and fragment shaders. */
 export const LAMP_AT = /* glsl */ `
-  uniform sampler2D uLamps; uniform vec3 uLampArea;
+  uniform sampler2D uLamps; uniform vec3 uLampArea; uniform float uTown;
   vec3 lampAt(vec3 at) {
     vec2 uv = (at.xz - uLampArea.xy) / uLampArea.z + 0.5, e = min(uv, 1.0 - uv);
-    return mix(vec3(0.17, 0.1, 0.05), texture2D(uLamps, uv).rgb, smoothstep(0.0, 0.07, min(e.x, e.y)));
+    return mix(vec3(0.17, 0.1, 0.05) * uTown, texture2D(uLamps, uv).rgb, smoothstep(0.0, 0.07, min(e.x, e.y)));
   }`;
 
 const PARS = /* glsl */ `
@@ -90,7 +93,7 @@ const LAMPLIGHT = /* glsl */ `
   if (uNight > 0.0) {
     vec3 lampSpot = vFogView * mat3(viewMatrix) + cameraPosition;
     float lampFace = 0.32 + 0.68 * max((normal * mat3(viewMatrix)).y, 0.0);
-    reflectedLight.directDiffuse += lampAt(lampSpot) * uNight * lampFace * (1.0 - smoothstep(4.5, 12.0, lampSpot.y)) * diffuseColor.rgb;
+    reflectedLight.directDiffuse += lampAt(lampSpot) * uNight * lampFace * (1.0 - smoothstep(4.5, 12.0, vFogHeight)) * diffuseColor.rgb;
   }`;
 
 const WET_PARS = /* glsl */ `

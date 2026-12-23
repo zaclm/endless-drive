@@ -38,7 +38,8 @@ const SHIFT_AT = 2000;
 
 export class Game {
   static async create(canvas: HTMLCanvasElement, ui: HTMLElement): Promise<Game> {
-    return new Game(canvas, ui, (await createPhysics()).world);
+    const { world, ground } = await createPhysics();
+    return new Game(canvas, ui, world, ground);
   }
 
   readonly settings = new SettingsRegistry(safeStorage());
@@ -77,8 +78,9 @@ export class Game {
   private next = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
   private drawn = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
 
-  private constructor(canvas: HTMLCanvasElement, ui: HTMLElement, world: RAPIER.World) {
+  private constructor(canvas: HTMLCanvasElement, ui: HTMLElement, world: RAPIER.World, floor: RAPIER.Collider) {
     this.world = world;
+    this.floor = floor;
     this.view = new SceneView(canvas, this.settings);
     this.fps = new FpsCounter(ui, this.settings);
     this.hud = new Hud(ui, this.settings);
@@ -109,7 +111,9 @@ export class Game {
       this.traffic = new TrafficWorld(this.view.scene, this.settings, this.world);
       this.people = new PeopleWorld(this.view.scene, this.settings);
       this.view.lamps = this.city.lamps;
+      this.settings.register({ id: 'country.on', group: 'Countryside', label: 'Open country between cities', type: 'toggle', default: true, hint: 'Off: one city without end. Switching takes you back to the start of the city if you are far out.' });
       this.goToCity(normaliseSeed(query.get('seed') ?? '') || randomSeed());
+      this.settings.bind('country.on', () => this.switchCountry());
     }
 
     this.menu = new PauseMenu(ui, this.settings);
@@ -138,6 +142,7 @@ export class Game {
     this.showHint(ui);
   }
   readonly world: RAPIER.World;
+  private floor: RAPIER.Collider;
 
   get paused(): boolean { return this.menu.open; }
 
@@ -165,8 +170,20 @@ export class Game {
   resetCar(): void {
     const p = this.car.body.translation();
     if (this.car.upright > 0.7 && Math.abs(this.car.speed) < 1) this.pad?.reset();
-    this.car.place(p.x, p.z);
+    this.car.place(p.x, p.z, undefined, this.ground(p.x, p.z) + 0.75);
     this.settle();
+  }
+
+  /** Countryside on or off. Inside the first city the streets are the same either way, so the car can stay where it is. */
+  private switchCountry(): void {
+    const on = this.settings.bool('country.on'), { roads } = this;
+    if (!roads || (roads.map.country !== null) === on) return;
+    const w = this.where;
+    if (Math.hypot(w.x, w.z) > 2300) return this.goToCity(this.seed);
+    roads.reset(seedFromText(this.seed), w.x, w.z, on);
+    this.traffic?.reset(roads.map);
+    this.people?.reset(roads.map);
+    this.city?.update(w.x, w.z, Infinity);
   }
 
   /** Builds the city with this code and puts the car on one of its avenues. */
@@ -174,7 +191,7 @@ export class Game {
     if (!this.roads) return;
     this.seed = seed;
     this.air.enter(seedFromText(seed));
-    this.roads.reset(seedFromText(seed), 0, 0);
+    this.roads.reset(seedFromText(seed), 0, 0, this.settings.bool('country.on'));
     this.traffic?.reset(this.roads.map);
     this.people?.reset(this.roads.map);
     const start = startPoint(this.roads.map);
@@ -218,6 +235,8 @@ export class Game {
     // One heavy job per step at most: either a new chunk or a refill of what is drawn.
     const built = roads.update(w.x, w.z);
     this.city?.update(w.x, w.z, built ? 0 : 1);
+    const flat = this.city?.flatFloor ?? true;
+    if (this.floor.isEnabled() !== flat) this.floor.setEnabled(flat);
   }
 
   /** One fixed simulation step. */
@@ -283,6 +302,10 @@ export class Game {
     this.model.update(car, p, q, dt, car.drive.gear > 0 ? drive.brake : drive.throttle);
     this.pad?.update();
     this.cameras.update(this.view.camera, p, q, car.speed, this.input.look, dt);
+    // On a hillside the camera stays above the grass.
+    const eye = this.view.camera.position;
+    if (this.roads?.map.country) eye.y = Math.max(eye.y, this.ground(eye.x, eye.z) + 0.45);
+    this.lookAround();
     airUniforms.uTime.value = now / 1000 % 3600;
     this.view.follow(p, this.roads?.origin ?? ZERO);
     this.drawWeather(dt, now);
@@ -296,6 +319,17 @@ export class Game {
     if (!this.paused) this.input.rumble(car.skid, Math.min(1, Math.max(0, this.bump - 1) / 5), now);
     this.bump = 0;
     this.view.render(now);
+  }
+
+  /** Height of the land under a point in drawing coordinates. */
+  private ground(x: number, z: number): number { return this.roads ? this.roads.map.heightAt(x + this.roads.origin.x, z + this.roads.origin.z) : 0; }
+  /** 0 in a city, 1 in open country. */
+  open = 0;
+  private lookAround(): void {
+    if (!this.roads) return;
+    const { map } = this.roads, w = this.where;
+    if (map.country) { const { u, v } = map.unwarp(w.x, w.z); this.open = map.country.wild(u, v); } else this.open = 0;
+    this.view.openUp(this.open, this.open ? Math.max(0, this.ground(this.drawn.p.x, this.drawn.p.z)) : 0);
   }
 
   private carSpeed = new THREE.Vector3();

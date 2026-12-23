@@ -2,12 +2,12 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { SettingsRegistry } from '../sim/core/settings.ts';
 import { buildGroundMesh, GROUND_INDEX, GROUND_VERTS, GroundBuffer, kerbShape } from '../sim/world/blockMesh.ts';
-import { cityChunk, LOOKS, skylineChunk, type CityChunk, type Part, type PropKind, type SignalHead } from '../sim/world/city.ts';
+import { cityChunk, LOOKS, skylineChunk, type CityChunk, type Part, type PropKind } from '../sim/world/city.ts';
 import { placeAt, type Place } from '../sim/world/districts.ts';
-import { hash } from '../sim/world/noise.ts';
+import { lightAt, LENS } from '../sim/traffic/signals.ts';
 import { CHUNK, type RoadMap, type Vec } from '../sim/world/roads.ts';
 import { facadeMaterial, groundMaterial, leafMaterial, propMaterial, signMaterial } from './cityMaterials.ts';
-import { InstanceList, InstancePool, type Source } from './instancePool.ts';
+import { InstanceList, InstancePool, STRIDE, type Source } from './instancePool.ts';
 import { buildingShapes, carGeometry, furnitureModels, lampDot, shadeGeometry, shadeMaterial, signalArm, signalHead, treeModels } from './propModels.ts';
 import { GLOW_STRIDE, LampMap } from './lampMap.ts';
 import { NOT_MIRRORED } from './mirror.ts';
@@ -160,7 +160,7 @@ export class CityWorld {
       const l = list(s.set === 'road' || s.set === 'street' ? 'roadSign' : 'sign');
       l.add(s.x - at.x, s.y - s.h / 2, s.z - at.z, s.yaw, s.w, s.h, 1, s.glow ? 0xff0000 : 0, signArea(s));
     }
-    for (const s of content.signals) list('signalHead').add(s.x - at.x, s.y, s.z - at.z, s.yaw, 1, 1, 1, 0xffffff, [1, stillLight(this.map.seed, s), 0, 0]);
+    for (const s of content.signals) list('signalHead').add(s.x - at.x, s.y, s.z - at.z, s.yaw, 1, 1, 1, 0xffffff, [1, LENS[lightAt(this.map, s.i, s.j, s.dir & 1 ? 0 : 1, this.time).light], 0, 0]);
 
     const solids = new Float32Array(content.solids.length * SOLID);
     content.solids.forEach((s, i) => solids.set([s.x - at.x, s.z - at.z, s.yaw, s.hw, s.hd, s.h], i * SOLID));
@@ -292,6 +292,24 @@ export class CityWorld {
     return true;
   }
 
+  /** Turns the traffic lights over. `time` is the clock the drivers use as well. */
+  signals(time: number): void {
+    this.time = time;
+    if (++this.beat % 6) return;
+    let changed = false;
+    for (const c of this.live.values()) {
+      const heads = c.lists.get('signalHead');
+      if (!heads) continue;
+      c.content.signals.forEach((s, k) => {
+        const lens = LENS[lightAt(this.map, s.i, s.j, s.dir & 1 ? 0 : 1, time).light], at = k * STRIDE + 12;
+        if (heads.data[at] !== lens) { heads.data[at] = lens; changed = true; }
+      });
+    }
+    if (changed) this.fill('signalHead', this.pools.get('signalHead')!);
+  }
+  private time = 0;
+  private beat = 0;
+
   // Things to bump into ---------------------------------------------------------------------
 
   private updateColliders(x: number, z: number): void {
@@ -386,9 +404,4 @@ export class CityWorld {
 
 function addPart(l: InstanceList, p: Part, at: Vec): void {
   l.add(p.x - at.x, p.y, p.z - at.z, p.yaw, p.w, p.h, p.d, p.colour, [LOOKS[p.look], p.seed, p.shop ? 1 : 0, p.shape === 'cylinder' ? 1 : 0]);
-}
-
-/** Until traffic arrives in phase 6 the lights stand still: green one way, red the other. */
-function stillLight(seed: number, s: SignalHead): number {
-  return (hash(seed, 51, s.i, s.j) & 1) === (s.dir & 1) ? 4 : 2;
 }

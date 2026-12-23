@@ -51,3 +51,11 @@ No radio host could be reached from the build machine. Everything below was test
 3. **Windscreen.** In the cockpit: do the drops and wipers feel right, or do they get in the way?
 4. **Sound.** Rain, tyre spray, wipers and thunder against the radio. Volume is under Sound, "Rain and thunder volume".
 5. **Wet road.** Brake hard from 100 km/h in the storm. It should slide on noticeably longer but stay calm.
+
+## Phase 6
+
+1. **Frame rate at rush hour.** Esc, Traffic: "How many cars" to the far right. Time and weather: 17:00. Drive downtown for three minutes and tell me the lowest number on the counter.
+2. **The feel of the traffic.** Is 50 percent the right amount to start with? Do the others drive too slowly or too politely?
+3. **Being a nuisance.** Stop in the middle of a street, then of a junction, for a minute. The others should wait, go round, and sort themselves out after you leave.
+4. **A bump.** Drive into a standing car at 30 km/h. It should stop you softly. Tell me if it feels harsh.
+5. **Night.** Do the headlights of oncoming cars look good or do they dazzle?

@@ -13,6 +13,7 @@ export interface WheelView { steer: number; spin: number; drop: number; slip: nu
 /** Forward is +Z, left is +X, up is +Y. Has no drawing code, so it also runs in the unit tests. */
 export class Vehicle {
   readonly body: RAPIER.RigidBody;
+  readonly collider: RAPIER.Collider;
   readonly drive: DriveState;
   readonly wheels: WheelView[] = [0, 1, 2, 3].map(() => ({ steer: 0, spin: 0, drop: REST, slip: 0, contact: false }));
   spec: CarSpec;
@@ -39,7 +40,7 @@ export class Vehicle {
       .setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) })
       .setCanSleep(false)
       .setCcdEnabled(true));
-    world.createCollider(RAPIER.ColliderDesc.roundCuboid(0.8, 0.32, 2.05, 0.1)
+    this.collider = world.createCollider(RAPIER.ColliderDesc.roundCuboid(0.8, 0.32, 2.05, 0.1)
       .setTranslation(0, 0.12, 0).setDensity(0).setFriction(0.25).setRestitution(0.15), this.body);
 
     this.ctrl = world.createVehicleController(this.body);

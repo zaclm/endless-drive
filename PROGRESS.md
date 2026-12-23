@@ -1,6 +1,6 @@
 # Progress
 
-Next: Phase 6 (traffic). Work is on the branch `autopilot`. Zac tried phases 0 to 3 on Dec 23 and said everything seems to work; the looks are weak and expected to improve from phase 4 on.
+Next: Phase 7 (pedestrians). Work is on the branch `autopilot`. Zac tried phases 0 to 3 on Dec 23 and said everything seems to work; the looks are weak and expected to improve from phase 4 on.
 
 | Phase | Status |
 | --- | --- |
@@ -10,7 +10,7 @@ Next: Phase 6 (traffic). Work is on the branch `autopilot`. Zac tried phases 0 t
 | 3 Radio | Built and tested with stand-in stations; live stations, own music folder and mix wait for Zac |
 | 4 The city | Built and tested; 60 fps in downtown on the laptop waits for Zac |
 | 5 Time and weather | Built and tested; looks, sound and frame rate in heavy rain wait for Zac |
-| 6 Traffic | Not started |
+| 6 Traffic | Built and tested; feel and frame rate at rush hour wait for Zac |
 | 7 Pedestrians | Not started |
 | 8 Highways and countryside | Not started |
 | 9 Polish and performance | Not started |
@@ -28,6 +28,8 @@ Next: Phase 6 (traffic). Work is on the branch `autopilot`. Zac tried phases 0 t
 
 - Phase 5: sun, moon, stars and clouds over a 48 minute day; lit windows, shops, signs and street lamps at dusk; clear, cloudy, rain, storm and fog that change by themselves; wet roads that mirror the street; rain, drops on the windscreen, wipers; lightning and thunder; longer braking on wet roads; glow around lights. All in the menu under Time and weather.
 
+- Phase 6: up to 240 other cars (sedans, SUVs, vans, trucks) that follow lanes, stop at red and at stop signs, turn, indicate, brake, overtake on highways and drive round a parked player. Traffic lights change. Fewer cars at night. Switch and density slider in the menu under Traffic.
+
 ## Key files
 
 - `src/sim/` pure rules with no rendering code (settings, clock, later world, traffic, radio)
@@ -38,6 +40,9 @@ Next: Phase 6 (traffic). Work is on the branch `autopilot`. Zac tried phases 0 t
 - `src/game/cityWorld.ts` loads, draws and collides the city; `instancePool.ts` one draw call per model; `cityMaterials.ts` window, ground, leaf and haze shading; `propModels.ts` shapes; `signs.ts` sign pictures; `textures.ts` painted textures
 - `src/sim/weather/` sky colours by hour, weather plan, wetness, lightning, wipers (pure rules)
 - `src/game/atmosphere.ts` clock and weather settings, sets lights and haze; `air.ts` shading shared by everything outside (haze, lamp light, wet ground); `skyDome.ts`, `lampMap.ts` (light pools of all lamps in one picture), `mirror.ts` (reflections), `post.ts` (glow, final colours), `rain.ts` (drops, windscreen, wipers), `weatherAudio.ts`
+- `src/sim/traffic/` lanes.ts (lane graph and curves through junctions), signals.ts (lights from the clock), traffic.ts (all driver rules)
+- `src/game/trafficWorld.ts` draws the cars and makes the near ones solid
+- `tests/e2e/driver.ts` a careful test driver for city traffic; `tests/unit/trafficRun.ts` hours of traffic without drawing
 - `src/sim/radio/` station list, tuner rules, on-air schedule, directory rules; `src/game/radio.ts` plays it, `musicFolders.ts` reads folders, `src/ui/radioPage.ts` the menu page
 - `src/game/vehicle.ts` physics car, `carModel.ts` its looks, `cameras.ts`, `carAudio.ts`, `input.ts`, `testPad.ts`
 - `src/ui/` HTML overlays: `menu.ts`, `fps.ts`
@@ -54,6 +59,7 @@ Next: Phase 6 (traffic). Work is on the branch `autopilot`. Zac tried phases 0 t
 | 3 | under 0.1 ms | 0.6 ms | 112 | 30,464 | 40 MB, flat over 30 min |
 | 4 | 0.1 ms, 13 of 108,000 steps over 8 ms (worst 17 ms) with other tests running alongside | 1.4 ms | 240 | 1.3 million, shadows included | 89 to 95 MB, flat over 30 min |
 | 5 | 0.1 ms, 7 of 108,000 steps over 8 ms (worst 16 ms) | 1.7 ms | 261 dry, up to 352 wet | 1.3 million dry, up to 2.4 million wet | 88 to 98 MB, flat over 30 min |
+| 6 (rush hour) | 0.5 ms, 12 min drive: 0 of 42,600 steps over 8 ms (worst 7.5 ms) | 2.1 ms | 278 dry, up to 323 wet | 1.5 million dry, up to 2.2 million wet | 99 MB, flat |
 
 ## Known issues
 
@@ -72,3 +78,5 @@ Next: Phase 6 (traffic). Work is on the branch `autopilot`. Zac tried phases 0 t
 
 - Game name
 - Steering wheel model, if he has one
+- Other cars make no sound, and their headlights do not light up walls.
+- The timing checks in the browser tests only mean something when nothing else runs on the computer.

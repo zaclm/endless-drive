@@ -169,9 +169,10 @@ export function propMaterial(): THREE.MeshStandardMaterial {
     colour: 'diffuseColor.rgb = mix(vec3(1.0), diffuseColor.rgb, vMask.x) * vPaint;',
     rough: 'roughnessFactor = mix(0.85, 0.1, vMask.z);',
     metal: 'metalnessFactor = vMask.z * 0.35;',
-    // Glow 2, 3, 4 are the lenses of a traffic light; aLook.y says which one is on, day and night.
+    // Glow 2, 3, 4 are the lenses of a traffic light, 5 and 6 a car's indicators; aLook.y says which
+    // one is on, day and night. Glow 0.6 are tail lamps, and aLook.z is the brake pedal.
     emissive: `if (vMask.y > 1.5) { float on = 1.0 - step(0.5, abs(vMask.y - vLook.y)); diffuseColor.rgb *= 0.12; totalEmissiveRadiance += vPaint * on * 3.2; }
-      else totalEmissiveRadiance += vPaint * vMask.y * uNight * vLook.x * 7.0;`,
+      else totalEmissiveRadiance += vPaint * (vMask.y * uNight * vLook.x * 7.0 + (1.0 - step(0.01, abs(vMask.y - 0.6))) * vLook.z * 7.0);`,
   });
 }
 

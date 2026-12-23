@@ -5,6 +5,7 @@ import type { DriveInput } from '../sim/car/drive.ts';
 import { FixedClock, FrameStats } from '../sim/core/clock.ts';
 import { SettingsRegistry } from '../sim/core/settings.ts';
 import { startPoint } from '../sim/world/city.ts';
+import { lightAt } from '../sim/traffic/signals.ts';
 import { wiperAngle } from '../sim/weather/weather.ts';
 import { normaliseSeed, seedFromText } from '../sim/world/noise.ts';
 import { cityPage } from '../ui/cityPage.ts';
@@ -27,6 +28,7 @@ import { RainStreaks } from './rain.ts';
 import { RoadWorld } from './roadWorld.ts';
 import { SceneView } from './scene.ts';
 import { TestPad } from './testPad.ts';
+import { TrafficWorld } from './trafficWorld.ts';
 import { WeatherAudio } from './weatherAudio.ts';
 import { createPhysics, STEP, Vehicle } from './vehicle.ts';
 
@@ -60,6 +62,7 @@ export class Game {
   /** Null on the test pad (?map=pad). */
   readonly roads: RoadWorld | null = null;
   readonly city: CityWorld | null = null;
+  readonly traffic: TrafficWorld | null = null;
   seed = '';
   shifts = 0;
   private pad: TestPad | null = null;
@@ -101,6 +104,7 @@ export class Game {
       this.roads = new RoadWorld(this.view.scene, this.settings, 0, this.view.renderer.capabilities.getMaxAnisotropy());
       this.city = new CityWorld(this.view.scene, this.settings, this.world, this.view.renderer.capabilities.getMaxAnisotropy());
       this.roads.city = this.city;
+      this.traffic = new TrafficWorld(this.view.scene, this.settings, this.world);
       this.view.lamps = this.city.lamps;
       this.goToCity(normaliseSeed(query.get('seed') ?? '') || randomSeed());
     }
@@ -168,6 +172,7 @@ export class Game {
     this.seed = seed;
     this.air.enter(seedFromText(seed));
     this.roads.reset(seedFromText(seed), 0, 0);
+    this.traffic?.reset(this.roads.map);
     const start = startPoint(this.roads.map);
     this.roads.shift(start.x, start.z);
     this.roads.update(start.x, start.z, Infinity);
@@ -175,6 +180,9 @@ export class Game {
     this.car.place(0, 0, start.yaw);
     this.settle();
   }
+
+  /** What the traffic light shows for north-south traffic at a junction, for tests. */
+  lightFor(i: number, j: number): string { return this.roads && this.traffic ? lightAt(this.roads.map, i, j, 0, this.traffic.time).light : 'green'; }
 
   /** The car's position in the world, whatever the drawing origin is. */
   get where(): { x: number; z: number } {
@@ -197,6 +205,7 @@ export class Game {
       const { x, z } = p;
       roads.shift(roads.origin.x + x, roads.origin.z + z);
       this.car.shift(-x, -z);
+      this.traffic?.shift(roads.origin);
       // Both drawing positions move by the same amount, so the picture does not change at all.
       for (const s of [this.prev, this.next]) { s.p.x -= x; s.p.z -= z; }
       this.shifts++;
@@ -215,12 +224,23 @@ export class Game {
     this.car.grip = this.air.grip;
     this.car.update(input);
     this.bump = Math.max(this.bump, this.car.bump);
+    this.driveOthers();
     this.world.step();
+    this.traffic?.touch(this.car.collider);
     this.prev.p.copy(this.next.p);
     this.prev.q.copy(this.next.q);
     this.read(this.next);
     this.streamWorld();
   }
+
+  private driveOthers(): void {
+    if (!this.traffic || !this.roads) return;
+    const at = this.where, f = this.car.forward(), v = this.car.body.linvel(), { viewer } = this;
+    viewer.x = at.x; viewer.z = at.z; viewer.dx = f.x; viewer.dz = f.z; viewer.vx = v.x; viewer.vz = v.z;
+    this.traffic.step(STEP, viewer, this.air.hour, this.air.weather.wet, this.roads.origin);
+    this.city?.signals(this.traffic.time);
+  }
+  private viewer = { x: 0, z: 0, dx: 0, dz: 1, vx: 0, vz: 0 };
 
   /** Runs the simulation without drawing, for tests: many minutes of driving in seconds. */
   advance(seconds: number): void {
@@ -261,6 +281,8 @@ export class Game {
     airUniforms.uTime.value = now / 1000 % 3600;
     this.view.follow(p, this.roads?.origin ?? ZERO);
     this.drawWeather(dt, now);
+    const origin = this.roads?.origin ?? ZERO;
+    this.traffic?.draw(a, p.x + origin.x, p.z + origin.z, origin, this.air.sky.night);
     const rpm01 = car.drive.rpm / car.spec.redlineRpm;
     this.hud.update(car.speed, car.drive.gear, rpm01);
     this.model.dash.draw(this.hud.speedText(car.speed), this.hud.unit, Hud.gearName(car.drive.gear, car.speed), this.dashLine);

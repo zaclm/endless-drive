@@ -65,3 +65,14 @@ Simplest option that fits PLAN.md, newest phase last. Change any of them.
 - **The physics library ignores grip when braking in a straight line,** so the brakes are weakened directly on wet roads.
 - **Parked cars have their lights off.** Traffic brings the moving lights.
 - **All weather sounds are made by code,** no sound files.
+
+## Phase 6
+
+- **Cars follow rails, not physics.** Each one moves along a lane and becomes a solid, immovable body only within 40 m of the player. That allows 240 cars for 0.3 ms per step. A car that touches the player stops at once instead of pushing.
+- **Junctions give out permission.** A driver may only enter when no crossing path is in use and there is room to leave on the far side. That is what prevents gridlock and collisions.
+- **Traffic lights are worked out from the clock alone.** Nothing has to be stored. Faster roads get a longer yellow.
+- **Nothing happens to a player who jumps a red light.** The others brake.
+- **Cars never appear or vanish within 130 m, or within 430 m ahead.**
+- **At most 240 cars.** The slider starts at 50 percent. At 3 am about a tenth of rush hour is on the road.
+- **Cars that have stood still for 100 seconds are taken away once out of sight.** In the test hour this was never needed.
+- **Earlier phases are tested with traffic off,** so a check of the road or radio does not depend on who is in the way. Phase 6 has its own drives with traffic on.

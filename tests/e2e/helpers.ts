@@ -21,7 +21,7 @@ function loadPlaywright(): any {
 
 export const shots = 'artifacts/screenshots';
 
-export async function openGame(options: { path?: string; args?: string[]; viewport?: { width: number; height: number }; before?: (context: any) => Promise<void> } = {}) {
+export async function openGame(options: { path?: string; args?: string[]; viewport?: { width: number; height: number }; /** Other cars. Off unless asked for: tests of the road, car or radio must not depend on who is in the way. */ traffic?: boolean; before?: (context: any) => Promise<void> } = {}) {
   mkdirSync(shots, { recursive: true });
   const server = await preview({ preview: { port: 0, host: '127.0.0.1' }, logLevel: 'error' });
   const url = server.resolvedUrls!.local[0]! + (options.path ?? '');
@@ -41,6 +41,7 @@ export async function openGame(options: { path?: string; args?: string[]; viewpo
   };
   await page.goto(url);
   await ready();
+  if (!options.traffic) await page.evaluate(() => { const s = (window as any).__game.settings; if (s.list().some((d: any) => d.id === 'traffic.on')) s.set('traffic.on', false); });
   return {
     page, context, url, errors, ready,
     shot: (name: string) => page.screenshot({ path: `${shots}/${name}.png` }),

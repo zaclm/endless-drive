@@ -1,10 +1,13 @@
 /** Prints the numbers to compare before and after a phase: npm run measure */
 import { openGame } from './helpers.ts';
 
-const g = await openGame({ viewport: { width: 1920, height: 1080 } });
+const g = await openGame({ viewport: { width: 1920, height: 1080 }, traffic: true });
 const out = await g.page.evaluate(() => {
   const game = (window as any).__game;
   game.view.renderer.setAnimationLoop(null);
+  // Rush hour, the heaviest setting.
+  game.settings.set('traffic.density', 1);
+  game.settings.set('time.hour', 17);
   game.autopilot ??= () => ({ throttle: 0.6, steer: 0.1 });
   const steps: number[] = [], draws: number[] = [];
   let calls = 0, triangles = 0;

@@ -131,6 +131,8 @@ function lamps(m: ModelBuilder, x: number, y: number, nose: number, tail: number
   for (const s of [-1, 1]) {
     m.box(near ? 0.34 : 0.4, 0.12, 0.1, s * x, y, nose - 0.02, 0xfff3da, { glow: 1, gloss: 0.8 });
     m.box(0.36, 0.13, 0.08, s * (x + 0.04), y + 0.2, tail + 0.02, 0x9c1212, { glow: 0.6, gloss: 0.5 });
+    // Indicators: +x is the left side of a car that faces +z.
+    m.box(0.13, 0.1, 0.12, s * (x + 0.2), y - 0.02, nose - 0.08, 0xffa01e, { glow: s > 0 ? 5 : 6 }).box(0.14, 0.09, 0.08, s * (x + 0.02), y + 0.07, tail + 0.02, 0xffa01e, { glow: s > 0 ? 5 : 6 });
   }
 }
 
@@ -275,7 +277,7 @@ export function furnitureModels(): Partial<Record<PropKind, THREE.BufferGeometry
     bench: make((m) => { for (let k = 0; k < 3; k++) m.box(1.7, 0.04, 0.12, 0, 0.45, -0.15 + k * 0.15, 0x8a5f3c).box(1.7, 0.1, 0.035, 0, 0.6 + k * 0.13, -0.27, 0x8a5f3c); for (const x of [-0.7, 0.7]) m.box(0.05, 0.45, 0.42, x, 0.22, 0, DARK).box(0.05, 0.5, 0.05, x, 0.7, -0.24, DARK); }),
     hydrant: make((m) => m.post(0.13, 0.12, 0.55, 0, 0, 0, 0xb3261e).add(new THREE.SphereGeometry(0.13, 8, 6).translate(0, 0.57, 0), 0xb3261e).box(0.42, 0.1, 0.1, 0, 0.38, 0, 0xd9b23a)),
     bin: make((m) => m.post(0.24, 0.27, 0.85, 0, 0, 0, 0x2f4a3c, undefined, 9).post(0.29, 0.29, 0.07, 0, 0.85, 0, DARK, undefined, 9)),
-    mast: make((m) => m.post(0.3, 0.06, 20, 0, 0, 0, 0xb8bcc0).box(0.35, 0.35, 0.35, 0, 20, 0, 0xff2a1a, { glow: 2 }).box(1.6, 0.1, 0.1, 0, 12, 0, 0xb8bcc0).box(0.1, 0.1, 1.6, 0, 14, 0, 0xb8bcc0)),
+    mast: make((m) => m.post(0.3, 0.06, 20, 0, 0, 0, 0xb8bcc0).box(0.35, 0.35, 0.35, 0, 20, 0, 0xff2a1a, { glow: 1.45 }).box(1.6, 0.1, 0.1, 0, 12, 0, 0xb8bcc0).box(0.1, 0.1, 1.6, 0, 14, 0, 0xb8bcc0)),
     tank: make((m) => { m.post(3, 3, 6, 0, 3.5, 0, 0xffffff, { tint: 1 }, 14).add(new THREE.ConeGeometry(3.3, 2, 14).translate(0, 10.5, 0), 0x4b4a48); for (const a of [0.8, 2.4, 3.9, 5.5]) m.box(0.3, 3.6, 0.3, Math.cos(a) * 2.3, 1.8, Math.sin(a) * 2.3, DARK); }),
     boat: make((m) => {
       m.add(loft([[-3.4, 1.05, 0.02, 0.95], [-1, 1.25, -0.05, 0.95], [1.6, 1.0, 0, 1.05], [3.4, 0.12, 0.5, 1.2]], 3.5, 14), 0xffffff, { tint: 1, gloss: 0.5 });
@@ -321,4 +323,19 @@ export const shadeMaterial = (): THREE.ShaderMaterial => new THREE.ShaderMateria
     #endif
     p = modelViewMatrix * p; vD = length(p.xyz); gl_Position = projectionMatrix * p; }`,
   fragmentShader: 'varying vec2 vQ; varying float vD; void main() { vec2 e = smoothstep(1.0, 0.55, abs(vQ)); gl_FragColor = vec4(0.0, 0.0, 0.0, 0.62 * e.x * e.y * smoothstep(130.0, 90.0, vD)); }',
+});
+
+/** Headlight beams of other cars, painted on the road in front of them. */
+export const beamGeometry = (): THREE.BufferGeometry => new THREE.PlaneGeometry(9, 22).rotateX(-Math.PI / 2).translate(0, 0.045, 11);
+export const beamMaterial = (): THREE.ShaderMaterial => new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, toneMapped: false, blending: THREE.AdditiveBlending, uniforms: { uLight: { value: 0 } },
+  vertexShader: `varying vec2 vQ; varying float vD; void main() { vQ = vec2(position.x, position.z); vec4 p = vec4(position, 1.0);
+    #ifdef USE_INSTANCING
+      p = instanceMatrix * p;
+    #endif
+    p = modelViewMatrix * p; vD = length(p.xyz); gl_Position = projectionMatrix * p; }`,
+  fragmentShader: `uniform float uLight; varying vec2 vQ; varying float vD; void main() {
+    float t = vQ.y / 22.0, wide = 0.9 + vQ.y * 0.16, side = (abs(vQ.x) - 0.3) / wide;
+    float a = exp(-max(side, 0.0) * max(side, 0.0) * 2.2) * smoothstep(0.0, 0.12, t) * pow(1.0 - t, 1.6) * smoothstep(4.5, 3.4, abs(vQ.x));
+    gl_FragColor = vec4(vec3(1.0, 0.92, 0.76) * a * 0.2 * uLight * smoothstep(260.0, 160.0, vD), 1.0); }`,
 });

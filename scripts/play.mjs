@@ -6,6 +6,7 @@
  */
 import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -37,6 +38,9 @@ if (!process.argv.includes('--no-open')) {
     ? [process.env['ProgramFiles(x86)'], process.env.ProgramFiles, process.env.LOCALAPPDATA].filter(Boolean).flatMap((d) => [join(d, 'Google/Chrome/Application/chrome.exe'), join(d, 'Microsoft/Edge/Application/msedge.exe')])
     : ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'];
   const browser = places.find((p) => existsSync(p));
-  if (browser) spawn(browser, [`--app=${url}`, '--start-maximized'], { detached: true, stdio: 'ignore' }).unref();
+  // Laptops with two graphics chips give browsers the slow one. This switch asks for the fast one. It only
+  // works in a browser that is not running yet, so the game has a browser profile of its own.
+  const profile = join(process.env.LOCALAPPDATA ?? homedir(), 'EndlessDrive', 'browser');
+  if (browser) spawn(browser, [`--app=${url}`, '--start-maximized', '--force_high_performance_gpu', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check'], { detached: true, stdio: 'ignore' }).unref();
   else console.log(`Open ${url} in Chrome or Edge.`);
 }

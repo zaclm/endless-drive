@@ -364,6 +364,6 @@ export const beamMaterial = (): THREE.ShaderMaterial => new THREE.ShaderMaterial
     p = modelViewMatrix * p; vD = length(p.xyz); gl_Position = projectionMatrix * p; }`,
   fragmentShader: `uniform float uLight; varying vec2 vQ; varying float vD; void main() {
     float t = vQ.y / 22.0, wide = 0.9 + vQ.y * 0.16, side = (abs(vQ.x) - 0.3) / wide;
-    float a = exp(-max(side, 0.0) * max(side, 0.0) * 2.2) * smoothstep(0.0, 0.12, t) * pow(1.0 - t, 1.6) * smoothstep(4.5, 3.4, abs(vQ.x));
+    float a = exp(-max(side, 0.0) * max(side, 0.0) * 2.2) * smoothstep(0.0, 0.12, t) * pow(max(1.0 - t, 0.0), 1.6) * smoothstep(4.5, 3.4, abs(vQ.x));
     gl_FragColor = vec4(vec3(1.0, 0.92, 0.76) * a * 0.2 * uLight * smoothstep(260.0, 160.0, vD), 1.0); }`,
 });

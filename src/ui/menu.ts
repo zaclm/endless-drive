@@ -24,6 +24,8 @@ export class PauseMenu {
   private current = '';
   private cleanup: (() => void) | void = undefined;
   private settings: SettingsRegistry;
+  /** Something to say above the generated rows of a group. */
+  readonly notes = new Map<string, () => (HTMLElement | null)[]>();
 
   constructor(ui: HTMLElement, settings: SettingsRegistry, more: { label: string; run: () => void }[] = []) {
     this.settings = settings;
@@ -70,7 +72,7 @@ export class PauseMenu {
       if (!defs.length || pages.some((p) => p.title === group)) continue;
       pages.push({
         title: group,
-        render: (body) => { body.append(...settingRows(this.settings, defs), resetButton(this.settings, group, () => this.show(group))); },
+        render: (body) => { body.append(...(this.notes.get(group)?.() ?? []).filter((n) => n !== null), ...settingRows(this.settings, defs), resetButton(this.settings, group, () => this.show(group))); },
       });
     }
     const place = (p: MenuPage) => { const k = ORDER.indexOf(p.title); return k < 0 ? ORDER.length : k; };

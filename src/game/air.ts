@@ -125,7 +125,7 @@ const WET_ROUGH = 'roughnessFactor = mix(roughnessFactor, mix(0.42, 0.08, gPuddl
 const WET_LIGHT = /* glsl */ `
   if (uWet > 0.0 && uMirrorOn > 0.0) {
     float dist = length(vFogView);
-    float slant = max(dot(normalize(-vFogView), normal), 0.0);
+    float slant = clamp(dot(normalize(-vFogView), normal), 0.0, 1.0);
     float shine = 0.035 + 0.965 * pow(1.0 - slant, 5.0);
     vec2 wave = (texture2D(uNoise, gWorld * (211.0 / 1024.0)).rg - 0.5) * mix(0.05, 0.012, gPuddle);
     if (uRain > 0.0 && dist < 30.0) wave += rings(gWorld) * 0.05 * uRain * (0.35 + 0.65 * gPuddle) * (1.0 - dist / 30.0);

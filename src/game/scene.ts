@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { gpuKind, gpuName, type GpuKind } from '../sim/core/gpu.ts';
 import type { SettingsRegistry } from '../sim/core/settings.ts';
 import { airUniforms, installHaze, patched } from './air.ts';
 import type { LampMap } from './lampMap.ts';
@@ -38,6 +39,8 @@ export class SceneView {
   /** How wet the road is, 0 when reflections are switched off. */
   wet = 0;
   readonly canvas: HTMLCanvasElement;
+  /** The graphics card the browser gave us. */
+  readonly gpu: { name: string; kind: GpuKind };
   private scale = 1;
   private auto = 1;
   private zoom = 1;
@@ -64,6 +67,8 @@ export class SceneView {
     this.canvas = canvas;
     installHaze();
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    const gl = this.renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info'), raw = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+    this.gpu = { name: gpuName(raw), kind: gpuKind(raw) };
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.shadowMap.enabled = true;
     // A picture takes several passes; count them together.

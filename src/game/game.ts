@@ -14,6 +14,7 @@ import { cityPage } from '../ui/cityPage.ts';
 import { controlsPage } from '../ui/controlsPage.ts';
 import { el } from '../ui/dom.ts';
 import { FpsCounter } from '../ui/fps.ts';
+import { gpuAdvice } from '../ui/gpuNotice.ts';
 import { garagePage } from '../ui/garagePage.ts';
 import { Hud } from '../ui/hud.ts';
 import { MainMenu } from '../ui/mainMenu.ts';
@@ -170,6 +171,9 @@ export class Game {
       city: () => this.seed,
       last: () => lastCity,
     });
+    const { gpu } = this.view;
+    this.menu.notes.set('Graphics', () => [el('p.status', {}, `Drawn by: ${gpu.name}`), gpuAdvice(gpu.kind, gpu.name)]);
+    this.title.note(gpuAdvice(gpu.kind, gpu.name));
     if (this.roads) this.menu.addPage(cityPage(() => this.seed, (s) => this.goToCity(s), randomSeed, this.settings));
     this.menu.addPage(garagePage(this.settings, () => { this.startDriving(); this.menu.toggle(false); this.tuning.toggle(true); }));
     this.menu.addPage(radioPage(this.radio, this.settings));

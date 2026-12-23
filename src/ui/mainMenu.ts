@@ -46,6 +46,9 @@ export class MainMenu {
     settings.bind('car.model', () => { const c = carById(settings.str('car.model')); this.car.textContent = c.name; this.about.textContent = c.about; });
   }
 
+  /** Something the player should know before driving off. */
+  note(what: HTMLElement | null): void { if (what) this.root.append(what); }
+
   get wanted(): boolean { return this.settings.bool('menu.start'); }
 
   /** Out of the way while the settings are open on top. */

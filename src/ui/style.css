@@ -127,3 +127,9 @@ select, input[type='text'], input[type='search'] { background: #1d232d; border: 
 .title .pick button { font-size: 1.4rem; line-height: 1; padding: 0.5rem 0.85rem; background: rgb(17 21 28 / 0.7); }
 .title .status { margin: 0; }
 @media (max-height: 620px) { .title h1 { margin-bottom: 1rem; } .title nav { grid-template-columns: 1fr 1fr; width: 420px; max-width: 100%; } .title .pick { margin: 1rem 0 0.5rem; } }
+
+.advice { border: 1px solid var(--accent); border-radius: 8px; padding: 0.7rem 1rem; margin-bottom: 1rem; font-size: 14px; background: rgb(255 180 84 / 0.08); }
+.advice p { margin: 0.3rem 0; }
+.advice ol { margin: 0.3rem 0 0; padding-left: 1.2rem; }
+.advice li { margin-top: 0.3rem; }
+.title .advice { position: absolute; right: 14px; top: 46px; width: min(400px, 40vw); margin: 0; background: var(--panel); }

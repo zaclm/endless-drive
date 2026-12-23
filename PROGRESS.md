@@ -1,6 +1,6 @@
 # Progress
 
-Next: Phase 4 (the city), after Zac has gone through NEEDS_ZAC.md. Work is on the branch `autopilot`.
+Next: Phase 5 (time and weather). Work is on the branch `autopilot`. Zac tried phases 0 to 3 on Dec 23 and said everything seems to work; the looks are weak and expected to improve from phase 4 on.
 
 | Phase | Status |
 | --- | --- |
@@ -8,7 +8,7 @@ Next: Phase 4 (the city), after Zac has gone through NEEDS_ZAC.md. Work is on th
 | 1 The car | Built and tested by simulation; feel, controller, wheel and sound wait for Zac |
 | 2 Endless roads | Built and tested (30 min, 91 km, no gaps); smoothness on the laptop waits for Zac |
 | 3 Radio | Built and tested with stand-in stations; live stations, own music folder and mix wait for Zac |
-| 4 The city | Not started |
+| 4 The city | Built and tested; 60 fps in downtown on the laptop waits for Zac |
 | 5 Time and weather | Not started |
 | 6 Traffic | Not started |
 | 7 Pedestrians | Not started |
@@ -24,12 +24,16 @@ Next: Phase 4 (the city), after Zac has gone through NEEDS_ZAC.md. Work is on th
 - Phase 2: endless seeded road network (streets, avenues, highways) with junctions, bends, lane paint, zebra crossings; chunk streaming one chunk per step with reused meshes; origin shift every 2 km; random city each launch, code shown and typed in the City menu page.
 - Phase 3: radio with 15 starter stations, backup addresses, dead-station skipping, static, favourites, station search and add (Radio Browser), My Music folder stations that join mid-song, display on screen and in the cockpit, volume mix. Keeps playing in the pause menu.
 
+- Phase 4: five districts from slow noise (downtown, mid-rise, residential, industrial, waterfront) plus parks; procedural buildings with per-pixel window patterns, shops and signs; kerbs and pavements that meet the tarmac exactly; street lights, traffic lights (standing still until phase 6), stop, speed and street-name signs, trees in three detail levels, parked cars; far skyline made of the real towers; solid buildings, trees and parked cars. Each city now starts on a downtown avenue.
+
 ## Key files
 
 - `src/sim/` pure rules with no rendering code (settings, clock, later world, traffic, radio)
 - `src/game/` rendering, physics, input: `game.ts` ties it together, `scene.ts` has the renderer and lights
 - `src/sim/car/spec.ts` handling numbers, `src/sim/car/drive.ts` gearbox and steering rules, `src/sim/input/bindings.ts` input rules
 - `src/sim/world/roads.ts` road rules, `roadMesh.ts` road triangles, `noise.ts` seeded noise; `src/game/roadWorld.ts` loads and reuses chunks
+- `src/sim/world/districts.ts` which area is what, `blocks.ts` outlines of blocks, `city.ts` everything standing on them, `blockMesh.ts` ground triangles and kerb shape for physics
+- `src/game/cityWorld.ts` loads, draws and collides the city; `instancePool.ts` one draw call per model; `cityMaterials.ts` window, ground, leaf and haze shading; `propModels.ts` shapes; `signs.ts` sign pictures; `textures.ts` painted textures
 - `src/sim/radio/` station list, tuner rules, on-air schedule, directory rules; `src/game/radio.ts` plays it, `musicFolders.ts` reads folders, `src/ui/radioPage.ts` the menu page
 - `src/game/vehicle.ts` physics car, `carModel.ts` its looks, `cameras.ts`, `carAudio.ts`, `input.ts`, `testPad.ts`
 - `src/ui/` HTML overlays: `menu.ts`, `fps.ts`
@@ -44,12 +48,16 @@ Next: Phase 4 (the city), after Zac has gone through NEEDS_ZAC.md. Work is on th
 | 1 | under 0.1 ms | 0.5 ms | 71 | 6,408 | 17 MB |
 | 2 | under 0.1 ms, worst 7.7 ms in 30 min | 0.7 ms | 111 | 28,290 | 37 to 42 MB, flat over 30 min |
 | 3 | under 0.1 ms | 0.6 ms | 112 | 30,464 | 40 MB, flat over 30 min |
+| 4 | 0.1 ms, 13 of 108,000 steps over 8 ms (worst 17 ms) with other tests running alongside | 1.4 ms | 240 | 1.3 million, shadows included | 89 to 95 MB, flat over 30 min |
 
 ## Known issues
 
 - The 15 starter addresses and the live directory search have never been reached from the build machine. Run `npm run radio:check`.
 - Internet stations show their genre, not the song, because browsers cannot read it.
 - Far lane paint can shimmer a little, because roads have no level of detail yet.
+- Shadows reach about 95 m around the street ahead; beyond that the ground is evenly lit.
+- Lamp posts and sign posts are not solid, on purpose.
+- Trees and small things change detail at set distances, which can be seen if you look for it.
 - Highway crossings are flat until phase 8.
 - Frame rate has only been seen on a software renderer. See NEEDS_ZAC.md.
 

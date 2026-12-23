@@ -42,3 +42,15 @@ Simplest option that fits PLAN.md, newest phase last. Change any of them.
 - **Keys:** Q and E change station, minus and equals change volume, F favourite, M on or off. Controller: D-pad left/right station, up/down volume, RB favourite, LB on or off. Wheel: the paddles change station.
 - **Station search sends your search words** to the public Radio Browser directory, and tells it when you add a station, which is how that directory ranks stations. Nothing else is sent.
 - **Radio Browser's documentation site was blocked** where this was built. The addresses and field names come from the published `radio-browser-api` package and web search results, so the live search needs your check.
+
+## Phase 4
+
+- **Buildings are boxes with windows worked out per pixel.** A tower costs about a dozen triangles, so thousands fit in a frame. No image files are used: signs, leaves and ground are painted by code at start-up.
+- **All shop and street names are made up.**
+- **Waterfront means harbour basins with quays,** because the land is flat until phase 8. Railings keep the car out of the water.
+- **Kerbs are a soft ramp for the physics** and 10 cm high to the eye, so clipping one does not upset the car.
+- **Buildings, parked cars, trees and benches are solid. Lamp and sign posts are not,** so brushing a corner does not end a relaxed drive.
+- **Traffic lights stand still** (one road green, the other red) until phase 6 makes them work.
+- **A new game starts on an avenue in the nearest downtown,** so the first view is the best one. The same code still gives the same city.
+- **Tests for phases 0 and 3 now run on the empty test area** (`?map=pad`), as phase 1 already did. The sky check needs open sky, and the radio tests count real seconds while this machine draws the city at one frame per second. What they check is unchanged.
+- **The 30-minute drive test draws less often and without shadows** to save time. Its checks are unchanged.

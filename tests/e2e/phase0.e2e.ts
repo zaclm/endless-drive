@@ -3,7 +3,7 @@ import test from 'node:test';
 import { openGame } from './helpers.ts';
 
 test('phase 0: opens to a lit ground, menu works, a setting survives a reload', async () => {
-  const g = await openGame();
+  const g = await openGame({ path: '?map=pad' }); // the open test area: in the city, towers may hide the sky
   try {
     // Read the drawn picture: sky at the top, lit (not black) ground at the bottom.
     const pixels = await g.page.evaluate(() => {

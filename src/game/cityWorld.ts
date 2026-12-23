@@ -1,0 +1,357 @@
+import RAPIER from '@dimforge/rapier3d-compat';
+import * as THREE from 'three';
+import type { SettingsRegistry } from '../sim/core/settings.ts';
+import { buildGroundMesh, GROUND_INDEX, GROUND_VERTS, GroundBuffer, kerbShape } from '../sim/world/blockMesh.ts';
+import { cityChunk, LOOKS, skylineChunk, type CityChunk, type Part, type PropKind, type SignalHead } from '../sim/world/city.ts';
+import { placeAt, type Place } from '../sim/world/districts.ts';
+import { hash } from '../sim/world/noise.ts';
+import { CHUNK, type RoadMap, type Vec } from '../sim/world/roads.ts';
+import { facadeMaterial, groundMaterial, leafMaterial, propMaterial, signMaterial } from './cityMaterials.ts';
+import { InstanceList, InstancePool, type Source } from './instancePool.ts';
+import { buildingShapes, carGeometry, furnitureModels, signalArm, signalHead, treeModels } from './propModels.ts';
+import { asFloor } from './scene.ts';
+import { signArea, signAtlas } from './signs.ts';
+import { leafTexture } from './textures.ts';
+
+/** Things of one sort in a chunk, and which pools draw them at which distances. */
+interface Layer { pool: string; from: number; to: number; list: string; group: Group }
+type Group = 'buildings' | 'trees' | 'furniture' | 'parked' | 'signs';
+type Ground = THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
+interface Live extends Vec { cx: number; cz: number; lists: Map<string, Source>; ground: Ground; solids: Float32Array; content: CityChunk }
+
+const TREES = ['tree', 'poplar', 'conifer', 'palm', 'bush'] as const;
+const CARS = ['sedan', 'suv', 'van', 'truck'] as const;
+const FAR = Infinity;
+/** How far the towers of the skyline are drawn. */
+const SKYLINE = 3200;
+/** The car's surroundings are re-sorted by distance after this many metres. */
+const RESORT = 22;
+const SOLID = 6;
+
+/** Buildings, street furniture, trees and parked cars around the car. Chunks come and go with the roads. */
+export class CityWorld {
+  readonly live = new Map<string, Live>();
+  readonly pools = new Map<string, InstancePool>();
+  created = 0;
+  private map!: RoadMap;
+  private origin = { x: 0, z: 0 };
+  private at = { x: Infinity, z: Infinity };
+  private layers: Layer[] = [];
+  private spare: Ground[] = [];
+  private group = new THREE.Group();
+  private groundMat: THREE.MeshStandardMaterial;
+  private buffer = new GroundBuffer();
+  private sky = new Map<string, Source | null>();
+  private skyAt = '';
+  private world: RAPIER.World;
+  private colliders = new Map<string, RAPIER.Collider>();
+  private on: Record<Group, boolean> = { buildings: true, trees: true, furniture: true, parked: true, signs: true };
+  private skyline = true;
+  private detail = 1;
+  private tick = 0;
+  private skyDue = false;
+
+  constructor(scene: THREE.Scene, settings: SettingsRegistry, world: RAPIER.World, anisotropy: number) {
+    this.world = world;
+    this.groundMat = groundMaterial(anisotropy);
+    scene.add(this.group);
+    this.makePools(anisotropy);
+
+    const toggle = (id: string, label: string, groups: Group[], hint?: string) => {
+      settings.register({ id, group: 'City', label, type: 'toggle', default: true, hint });
+      settings.bind(id, (v) => { for (const g of groups) this.on[g] = v as boolean; this.refresh(); });
+    };
+    toggle('city.buildings', 'Buildings', ['buildings', 'signs']);
+    toggle('city.trees', 'Trees', ['trees']);
+    toggle('city.furniture', 'Street lights, signs and benches', ['furniture']);
+    toggle('city.parked', 'Parked cars', ['parked']);
+    settings.register(
+      { id: 'city.skyline', group: 'City', label: 'Distant skyline', type: 'toggle', default: true },
+      { id: 'graphics.detail', group: 'Graphics', label: 'Detail distance', type: 'slider', default: 1, min: 0.4, max: 2, step: 0.1, unit: '×', hint: 'How far away trees, signs and small things are drawn in full.' },
+    );
+    settings.bind('city.skyline', (v) => { this.skyline = v as boolean; this.refresh(); });
+    settings.bind('graphics.detail', (v) => { this.detail = v as number; this.refresh(); });
+  }
+
+  private makePools(anisotropy: number): void {
+    const facade = facadeMaterial(), prop = propMaterial(), leaves = leafMaterial(leafTexture()), leavesFar = leafMaterial(null);
+    const pool = (id: string, g: THREE.BufferGeometry, m: THREE.Material, capacity: number, shadow: boolean) => {
+      const p = new InstancePool(g, m, capacity, shadow);
+      this.pools.set(id, p);
+      this.group.add(p.mesh);
+    };
+    const layer = (list: string, group: Group, poolId: string, from: number, to: number) => this.layers.push({ list, group, pool: poolId, from, to });
+
+    const shapes = buildingShapes(), room = { box: 26000, gable: 5000, wedge: 6000, cylinder: 1200 };
+    for (const s of ['box', 'gable', 'wedge', 'cylinder'] as const) {
+      pool(s, shapes[s], facade, room[s], true);
+      layer(s, 'buildings', s, 0, FAR);
+      layer(`${s}+`, 'buildings', s, 0, 260);
+    }
+    pool('skyline', buildingShapes().box, facade, 10000, false);
+    pool('skylineRound', buildingShapes().cylinder, facade, 1500, false);
+
+    const trees = treeModels();
+    for (const t of TREES) {
+      const near = t === 'bush' ? 70 : 105, far = t === 'bush' ? 260 : FAR;
+      pool(`${t}Wood`, trees[t].wood, t === 'conifer' || t === 'palm' ? leavesFar : prop, 1500, true);
+      layer(t, 'trees', `${t}Wood`, 0, near);
+      if (t !== 'conifer' && t !== 'palm') { pool(`${t}Leaves`, trees[t].leaves, leaves, 1500, true); layer(t, 'trees', `${t}Leaves`, 0, near); }
+      pool(`${t}Far`, trees[t].far, leavesFar, t === 'bush' ? 2500 : 7000, false);
+      // Three steps: leaves up close, lumps in the middle, a few triangles beyond.
+      const mid = t === 'bush' ? FAR : 330;
+      layer(t, 'trees', `${t}Far`, near, Math.min(mid, far));
+      if (t !== 'bush') { pool(`${t}Dot`, trees[t].dot, leavesFar, 6000, false); layer(t, 'trees', `${t}Dot`, mid, FAR); }
+    }
+    for (const c of CARS) {
+      pool(c, carGeometry(c, true), prop, 500, true);
+      pool(`${c}Far`, carGeometry(c, false), prop, 1500, false);
+      layer(c, 'parked', c, 0, 75);
+      layer(c, 'parked', `${c}Far`, 75, 360);
+    }
+    const reach: Partial<Record<PropKind, number>> = { lamp: 420, lampTall: 900, mast: FAR, crane: FAR, tank: 500, boat: 500, signal: 450 };
+    for (const [kind, g] of Object.entries(furnitureModels()) as [PropKind, THREE.BufferGeometry][]) {
+      pool(kind, g, prop, kind === 'lamp' ? 4000 : 1200, true);
+      const building = kind === 'mast' || kind === 'crane' || kind === 'tank' || kind === 'boat';
+      layer(kind, building ? 'buildings' : 'furniture', kind, 0, reach[kind] ?? 160);
+    }
+    pool('signalArm', signalArm(), prop, 1200, true);
+    layer('signalArm', 'furniture', 'signalArm', 0, 450);
+    pool('signalHead', signalHead(), prop, 1200, true);
+    layer('signalHead', 'furniture', 'signalHead', 0, 450);
+    const plate = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
+    pool('sign', plate, signMaterial(signAtlas(anisotropy)), 4000, false);
+    layer('sign', 'signs', 'sign', 0, 380);
+    layer('roadSign', 'furniture', 'sign', 0, 220);
+  }
+
+  // Chunks ---------------------------------------------------------------------------
+
+  reset(map: RoadMap): void {
+    this.map = map;
+    this.sky.clear();
+    this.skyAt = '';
+    this.clearColliders();
+    this.refresh();
+  }
+
+  load(key: string, cx: number, cz: number, at: Vec): void {
+    const content = cityChunk(this.map, cx, cz), lists = new Map<string, InstanceList>();
+    const list = (id: string) => { let l = lists.get(id); if (!l) lists.set(id, (l = new InstanceList())); return l; };
+    for (const p of content.parts) addPart(list(p.detail === 2 ? `${p.shape}+` : p.shape), p, at);
+    for (const p of content.props) {
+      const add = (id: string, w: number, h: number) => list(id).add(p.x - at.x, p.y, p.z - at.z, p.yaw, w, h, h, p.colour, [1, 0, 0, 0]);
+      // The scale of a signal is the length of its arm; the pole stays as it is.
+      if (p.kind === 'signal') { add('signal', 1, 1); add('signalArm', p.scale, 1); } else add(p.kind, p.scale, p.scale);
+    }
+    for (const s of content.signs) {
+      const l = list(s.set === 'road' || s.set === 'street' ? 'roadSign' : 'sign');
+      l.add(s.x - at.x, s.y - s.h / 2, s.z - at.z, s.yaw, s.w, s.h, 1, s.glow ? 0xff0000 : 0, signArea(s));
+    }
+    for (const s of content.signals) list('signalHead').add(s.x - at.x, s.y, s.z - at.z, s.yaw, 1, 1, 1, 0xffffff, [1, stillLight(this.map.seed, s), 0, 0]);
+
+    const solids = new Float32Array(content.solids.length * SOLID);
+    content.solids.forEach((s, i) => solids.set([s.x - at.x, s.z - at.z, s.yaw, s.hw, s.hd, s.h], i * SOLID));
+    const packed = new Map([...lists].map(([id, l]): [string, Source] => [id, { data: l.pack(), x: at.x, z: at.z }]));
+    const live: Live = { cx, cz, x: at.x, z: at.z, lists: packed, ground: this.ground(content, at), solids, content };
+    this.live.set(key, live);
+    this.place(live);
+    this.touch(packed.keys());
+  }
+
+  unload(key: string): void {
+    const c = this.live.get(key);
+    if (!c) return;
+    c.ground.visible = false;
+    this.spare.push(c.ground);
+    this.live.delete(key);
+    this.touch(c.lists.keys());
+  }
+
+  shift(x: number, z: number): void {
+    this.origin.x = x;
+    this.origin.z = z;
+    for (const c of this.live.values()) this.place(c);
+    for (const p of this.pools.values()) p.place(this.origin);
+    this.clearColliders();
+  }
+
+  /** The kind of area at plan coordinates (u, v). */
+  areaAt(u: number, v: number): Place { return placeAt(this.map.seed, u, v); }
+
+  /** Marks the pools these lists feed for refilling. */
+  private touch(lists: Iterable<string>): void {
+    const ids = new Set(lists);
+    for (const l of this.layers) if (ids.has(l.list)) this.pools.get(l.pool)!.dirty = true;
+    this.pools.get('skyline')!.dirty = this.pools.get('skylineRound')!.dirty = true;
+  }
+  private refresh(): void { for (const p of this.pools.values()) p.dirty = true; }
+
+  // Every step --------------------------------------------------------------------------
+
+  /** `budget` jobs are done per call (refilling one pool is a job), so no single step carries all the work. */
+  update(x: number, z: number, budget = 1): void {
+    if (Math.hypot(x - this.at.x, z - this.at.z) > RESORT) {
+      this.at.x = x;
+      this.at.z = z;
+      for (const l of this.layers) if (l.from > 0 || l.to < FAR) this.pools.get(l.pool)!.dirty = true;
+      this.skyDue = true;
+    }
+    if (budget > 0 && this.skyDue) {
+      this.skyDue = false;
+      if (this.updateSkyline(x, z)) budget--;
+    }
+    for (const [id, p] of this.pools) {
+      if (budget <= 0) break;
+      if (!p.dirty) continue;
+      this.fill(id, p);
+      // The towers and their skyline copies must change hands in the same picture.
+      if (id === 'box') this.fill('skyline', this.pools.get('skyline')!);
+      if (id === 'cylinder') this.fill('skylineRound', this.pools.get('skylineRound')!);
+      budget--;
+    }
+    if (this.tick++ % 6 === 0) this.updateColliders(x, z);
+  }
+
+  private fill(id: string, p: InstancePool): void {
+    p.begin(this.at.x, this.at.z);
+    if (id.startsWith('skyline')) {
+      const which = id === 'skyline' ? 'box' : 'cylinder';
+      if (this.on.buildings && this.skyline) for (const [key, s] of this.sky) if (s && !this.live.has(key.slice(which.length + 1)) && key.startsWith(which)) p.add(s, 0, FAR);
+    } else for (const l of this.layers) {
+      if (l.pool !== id || !this.on[l.group]) continue;
+      const from = l.from * this.detail, to = l.to * this.detail;
+      for (const c of this.live.values()) {
+        const list = c.lists.get(l.list);
+        if (!list) continue;
+        const d = Math.hypot(c.x - this.at.x, c.z - this.at.z);
+        if (d - 190 < to && d + 190 > from) p.add(list, from, to);
+      }
+    }
+    p.end(this.origin);
+  }
+
+  private updateSkyline(x: number, z: number): boolean {
+    const plan = this.map.unwarp(x, z), cx = Math.floor(plan.u / CHUNK), cz = Math.floor(plan.v / CHUNK), at = `${cx},${cz}`;
+    if (at === this.skyAt) return false;
+    this.skyAt = at;
+    const n = Math.ceil(SKYLINE / CHUNK), wanted = new Set<string>();
+    for (let a = -n; a <= n; a++) for (let b = -n; b <= n; b++) {
+      if (a * a + b * b > n * n) continue;
+      const key = `${cx + a},${cz + b}`;
+      wanted.add(key);
+      if (this.sky.has(`box:${key}`)) continue;
+      const parts = skylineChunk(this.map, cx + a, cz + b);
+      for (const shape of ['box', 'cylinder'] as const) {
+        const mine = parts.filter((p) => p.shape === shape), first = mine[0];
+        if (!first) { this.sky.set(`${shape}:${key}`, null); continue; }
+        const l = new InstanceList();
+        for (const p of mine) addPart(l, p, first);
+        this.sky.set(`${shape}:${key}`, { data: l.pack(), x: first.x, z: first.z });
+      }
+    }
+    for (const key of this.sky.keys()) if (!wanted.has(key.slice(key.indexOf(':') + 1))) this.sky.delete(key);
+    this.pools.get('skyline')!.dirty = this.pools.get('skylineRound')!.dirty = true;
+    return true;
+  }
+
+  // Things to bump into ---------------------------------------------------------------------
+
+  private updateColliders(x: number, z: number): void {
+    const wanted = new Set<string>();
+    for (const [key, c] of this.live) {
+      const far = Math.hypot(c.x - x, c.z - z);
+      if (far > 300) continue;
+      c.content.blocks.forEach(({ block }, i) => {
+        const id = `${key}/k${i}`;
+        wanted.add(id);
+        if (this.colliders.has(id)) return;
+        const s = kerbShape(block, this.origin);
+        this.colliders.set(id, this.world.createCollider(RAPIER.ColliderDesc.trimesh(s.vertices, s.indices).setFriction(1)));
+      });
+      const s = c.solids;
+      for (let i = 0; i < s.length; i += SOLID) {
+        const sx = s[i]! + c.x, sz = s[i + 1]! + c.z, id = `${key}/${i}`, size = Math.hypot(s[i + 3]!, s[i + 4]!);
+        const d = Math.hypot(sx - x, sz - z) - size;
+        if (d > (this.colliders.has(id) ? 75 : 50)) continue;
+        // Cars, trees and buildings that are switched off are not solid either.
+        if (!this.solidNow(s[i + 3]!, s[i + 5]!)) continue;
+        wanted.add(id);
+        if (this.colliders.has(id)) continue;
+        const h = s[i + 5]! / 2, a = s[i + 2]! / 2;
+        this.colliders.set(id, this.world.createCollider(RAPIER.ColliderDesc.cuboid(s[i + 3]!, h, s[i + 4]!)
+          .setTranslation(sx - this.origin.x, h, sz - this.origin.z).setRotation({ x: 0, y: Math.sin(a), z: 0, w: Math.cos(a) }).setFriction(0.3).setRestitution(0.1)));
+      }
+    }
+    for (const [id, col] of this.colliders) if (!wanted.has(id)) { this.world.removeCollider(col, false); this.colliders.delete(id); }
+  }
+  /** Solids are told apart by size: trunks are 0.2 m, cars about 1 m wide, buildings bigger. */
+  private solidNow(hw: number, h: number): boolean {
+    if (hw < 0.45) return this.on.trees || hw < 0.16;
+    if (hw < 1.3 && h < 3.5) return this.on.parked;
+    return this.on.buildings;
+  }
+  private clearColliders(): void {
+    for (const c of this.colliders.values()) this.world.removeCollider(c, false);
+    this.colliders.clear();
+    this.tick = 0;
+  }
+
+  // Ground -----------------------------------------------------------------------------------
+
+  private ground(content: CityChunk, at: Vec): Ground {
+    const b = this.buffer;
+    buildGroundMesh(content.blocks, at, b);
+    const mesh = this.spare.pop() ?? this.create(), g = mesh.geometry;
+    const put = (name: string, from: Float32Array | Uint8Array, size: number) => {
+      const attr = g.getAttribute(name) as THREE.BufferAttribute;
+      attr.array.set(from.subarray(0, b.verts * size));
+      attr.clearUpdateRanges();
+      attr.addUpdateRange(0, b.verts * size);
+      attr.needsUpdate = true;
+    };
+    put('position', b.pos, 3);
+    put('uv', b.uv, 2);
+    put('aKind', b.kind, 1);
+    const index = g.getIndex()!;
+    index.array.set(b.index.subarray(0, b.indices));
+    index.clearUpdateRanges();
+    index.addUpdateRange(0, b.indices);
+    index.needsUpdate = true;
+    g.setDrawRange(0, b.indices);
+    mesh.visible = true;
+    return mesh;
+  }
+  private create(): Ground {
+    this.created++;
+    const g = new THREE.BufferGeometry();
+    const attr = (array: Float32Array | Uint8Array, size: number) => new THREE.BufferAttribute(array, size).setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('position', attr(new Float32Array(GROUND_VERTS * 3), 3));
+    g.setAttribute('uv', attr(new Float32Array(GROUND_VERTS * 2), 2));
+    g.setAttribute('aKind', attr(new Uint8Array(GROUND_VERTS), 1));
+    g.setAttribute('normal', CityWorld.up);
+    g.setIndex(new THREE.BufferAttribute(new Uint16Array(GROUND_INDEX), 1).setUsage(THREE.DynamicDrawUsage));
+    // Blocks reach up to half a chunk past the chunk they belong to.
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 330);
+    const mesh = new THREE.Mesh(g, this.groundMat as THREE.Material);
+    mesh.receiveShadow = true;
+    mesh.matrixAutoUpdate = false;
+    asFloor(mesh, 2);
+    this.group.add(mesh);
+    return mesh;
+  }
+  private place(c: Live): void {
+    c.ground.position.set(c.x - this.origin.x, 0, c.z - this.origin.z);
+    c.ground.updateMatrix();
+  }
+  private static up = new THREE.BufferAttribute(new Int8Array(GROUND_VERTS * 4).map((_, i) => (i % 4 === 1 ? 127 : 0)), 4, true);
+}
+
+function addPart(l: InstanceList, p: Part, at: Vec): void {
+  l.add(p.x - at.x, p.y, p.z - at.z, p.yaw, p.w, p.h, p.d, p.colour, [LOOKS[p.look], p.seed, p.shop ? 1 : 0, p.shape === 'cylinder' ? 1 : 0]);
+}
+
+/** Until traffic arrives in phase 6 the lights stand still: green one way, red the other. */
+function stillLight(seed: number, s: SignalHead): number {
+  return (hash(seed, 51, s.i, s.j) & 1) === (s.dir & 1) ? 4 : 2;
+}

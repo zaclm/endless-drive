@@ -1,5 +1,7 @@
 # Checks only Zac can do
 
+> Dec 23, 2026: Zac tried phases 0 to 3 and said everything seems to work. The items below for those phases stay open only where you want to tune something.
+
 Start the game with `npm install` once, then `npm run dev`. Use Chrome or Edge.
 
 ## Phase 0
@@ -35,3 +37,9 @@ No radio host could be reached from the build machine. Everything below was test
 - [ ] **Station search.** Esc, Radio, type `hit radio` or `deep house`, press Search, click a result. It should play and stay in your list after a reload.
 - [ ] **The mix.** At 120 km/h, is the music clearly on top of the engine? If not, tell Claude the values you like from Esc, Radio (Radio volume) and Esc, Sound (Engine and tyre volume).
 - [ ] **Do you like the stations?** The list leans towards tasteful rather than chart music.
+
+## Phase 4
+
+1. **Frame rate in the densest place** (this decides if phase 4 is done). Start the game: it begins downtown. Drive around there for two minutes and watch the counter in the top right corner. It should stay at 60. If it does not, note the number, then try Esc, Graphics: Shadow sharpness "Soft and fast", then Detail distance 0.6, then Render scale 0.8, and tell me which one fixed it.
+2. **Districts.** In the City menu go to `ZAC` and drive out of downtown. Do the areas feel different enough?
+3. **Hitting things.** Drive into a building and a parked car at about 40 km/h. It should bump, not launch the car.

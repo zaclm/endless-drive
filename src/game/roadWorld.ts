@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import type { SettingsRegistry } from '../sim/core/settings.ts';
-import { mulberry32 } from '../sim/core/rng.ts';
 import { buildRoadMesh, MAX_INDEX, MAX_VERTS, MeshBuffer } from '../sim/world/roadMesh.ts';
 import { CHUNK, RoadMap, type ChunkRoads } from '../sim/world/roads.ts';
+import type { CityWorld } from './cityWorld.ts';
 import { asFloor } from './scene.ts';
+import { tarmacTexture } from './textures.ts';
 
 export interface LiveChunk { roads: ChunkRoads; mesh: THREE.Mesh<THREE.BufferGeometry, THREE.Material> }
 
@@ -19,6 +20,8 @@ export class RoadWorld {
   private buffer = new MeshBuffer();
   private material: THREE.MeshStandardMaterial;
   private group = new THREE.Group();
+  /** Told about every chunk that comes and goes, so buildings stay in step with the roads. */
+  city: CityWorld | null = null;
   private at = '';
   private radius = 900;
 
@@ -33,12 +36,14 @@ export class RoadWorld {
   reset(seed: number, x: number, z: number): void {
     this.map = new RoadMap(seed);
     for (const key of [...this.live.keys()]) this.unload(key);
+    this.city?.reset(this.map);
     this.at = '';
     this.update(x, z, Infinity);
   }
 
-  /** Call often with the car's world position. Builds at most `budget` chunks per call, nearest first. */
-  update(x: number, z: number, budget = 1): void {
+  /** Call often with the car's world position. Builds at most `budget` chunks per call, nearest first, and says if it built any. */
+  update(x: number, z: number, budget = 1): boolean {
+    let built = false;
     const plan = this.map.unwarp(x, z);
     const cx = Math.floor(plan.u / CHUNK), cz = Math.floor(plan.v / CHUNK);
     const at = `${cx},${cz}`;
@@ -48,9 +53,11 @@ export class RoadWorld {
     }
     while (budget-- > 0) {
       const next = this.queue.pop();
-      if (!next) return;
+      if (!next) break;
       this.load(next.cx, next.cz);
+      built = true;
     }
+    return built;
   }
 
   /** Moves the drawing origin. Chunks are placed from full-precision world positions, so nothing drifts. */
@@ -58,6 +65,7 @@ export class RoadWorld {
     this.origin.x = x;
     this.origin.z = z;
     for (const c of this.live.values()) this.place(c);
+    this.city?.shift(x, z);
   }
 
   get waiting(): number { return this.queue.length; }
@@ -104,6 +112,7 @@ export class RoadWorld {
     const chunk = { roads, mesh };
     this.live.set(`${cx},${cz}`, chunk);
     this.place(chunk);
+    this.city?.load(`${cx},${cz}`, cx, cz, roads.origin);
   }
 
   private unload(key: string): void {
@@ -111,6 +120,7 @@ export class RoadWorld {
     c.mesh.visible = false;
     this.spare.push(c.mesh);
     this.live.delete(key);
+    this.city?.unload(key);
   }
 
   private place(c: LiveChunk): void {
@@ -140,34 +150,3 @@ export class RoadWorld {
   }
   private static up = new THREE.BufferAttribute(new Int8Array(MAX_VERTS * 4).map((_, i) => (i % 4 === 1 ? 127 : 0)), 4, true);
 }
-
-/** Fine grain so speed can be felt on the road surface. Seeded, so it always looks the same. */
-export function grainTexture(size: number, low: number, spread: number, blotches: number, anisotropy: number): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const c = canvas.getContext('2d')!;
-  const rand = mulberry32(size + low);
-  const image = c.createImageData(size, size);
-  for (let i = 0; i < size * size; i++) {
-    const v = low + rand() * spread;
-    image.data.set([v, v, v, 255], i * 4);
-  }
-  c.putImageData(image, 0, 0);
-  for (let i = 0; i < blotches; i++) {
-    const r = size * (0.03 + rand() * 0.09), x = rand() * size, y = rand() * size;
-    // Drawn nine times so blotches wrap round the edges and the tile has no seam.
-    for (const ox of [-size, 0, size]) for (const oy of [-size, 0, size]) {
-      const g = c.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r);
-      g.addColorStop(0, i % 2 ? 'rgb(0 0 0 / 0.1)' : 'rgb(255 255 255 / 0.1)');
-      g.addColorStop(1, 'rgb(128 128 128 / 0)');
-      c.fillStyle = g;
-      c.fillRect(x + ox - r, y + oy - r, r * 2, r * 2);
-    }
-  }
-  const t = new THREE.CanvasTexture(canvas);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = anisotropy;
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-const tarmacTexture = (anisotropy: number) => grainTexture(256, 196, 58, 14, anisotropy);

@@ -255,10 +255,9 @@ export class RoadMap {
   }
 
   /** A good place to begin: the right-hand lane of the avenue nearest the middle of the map, between junctions. */
-  start(): Vec & { yaw: number; line: number; s: number } {
-    let line = 0;
+  start(line = 0, cross = 0): Vec & { yaw: number; line: number; s: number } {
     while (this.lineClass(0, line) !== 'avenue') line++;
-    const s = (this.lineAt(1, 0) + this.lineAt(1, 1)) / 2;
+    const s = (this.lineAt(1, cross) + this.lineAt(1, cross + 1)) / 2;
     const p = this.point(0, line, s);
     const side = laneOffset('avenue', 1);
     return { x: p.x - p.dz * side, z: p.z + p.dx * side, yaw: Math.atan2(p.dx, p.dz), line, s };

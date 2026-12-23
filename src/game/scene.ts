@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import type { SettingsRegistry } from '../sim/core/settings.ts';
-import { grainTexture } from './roadWorld.ts';
+import { installHaze } from './cityMaterials.ts';
+import { grainTexture } from './textures.ts';
 
 const SKY = 0x9fc4e4;
 const GROUND = 6000;
 const GROUND_TILES = 250;
+/** Half the width of the area with shadows, in metres. */
+const SHADOW = 95;
 
 /**
  * Ground, tarmac and paint are all flat and almost touching, which makes them flicker at a
@@ -27,24 +30,24 @@ export class SceneView {
 
   constructor(canvas: HTMLCanvasElement, settings: SettingsRegistry) {
     this.canvas = canvas;
+    installHaze();
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.shadowMap.enabled = true;
 
     this.scene.background = new THREE.Color(SKY);
-    const fog = new THREE.Fog(SKY, 200, 900);
+    const fog = new THREE.Fog(SKY, 1e5, 900);
     this.scene.fog = fog;
     this.scene.add(new THREE.HemisphereLight(0xcfe4ff, 0x5b5a4e, 1.6));
 
-    this.sun.position.set(60, 90, 40);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
     const cam = this.sun.shadow.camera;
-    cam.left = cam.bottom = -45;
-    cam.right = cam.top = 45;
+    cam.left = cam.bottom = -SHADOW;
+    cam.right = cam.top = SHADOW;
     cam.near = 10;
-    cam.far = 220;
-    this.sun.shadow.bias = -0.0004;
+    cam.far = 640;
+    this.sun.shadow.bias = -0.0003;
+    this.sun.shadow.normalBias = 0.06;
     this.scene.add(this.sun, this.sun.target);
 
     this.ground = new THREE.Mesh(
@@ -71,13 +74,18 @@ export class SceneView {
         default: 900, min: 400, max: 1600, step: 100, unit: ' m',
       },
       { id: 'graphics.shadows', group: 'Graphics', label: 'Shadows', type: 'toggle', default: true },
+      { id: 'graphics.shadowSize', group: 'Graphics', label: 'Shadow sharpness', type: 'choice', default: '2048', options: [
+        { value: '1024', label: 'Soft and fast' }, { value: '2048', label: 'Normal' }, { value: '4096', label: 'Sharp' }] },
     );
     settings.bind('graphics.scale', (v) => { this.scale = v as number; this.resize(); });
-    settings.bind('graphics.drawDistance', (v) => {
-      fog.far = v as number;
-      fog.near = fog.far * 0.25;
-    });
+    settings.bind('graphics.drawDistance', (v) => { fog.far = v as number; });
     settings.bind('graphics.shadows', (v) => { this.sun.castShadow = v as boolean; });
+    settings.bind('graphics.shadowSize', (v) => {
+      const { shadow } = this.sun;
+      shadow.mapSize.setScalar(Number(v));
+      shadow.map?.dispose();
+      shadow.map = null;
+    });
     addEventListener('resize', () => this.resize());
   }
 
@@ -90,13 +98,27 @@ export class SceneView {
     this.camera.updateProjectionMatrix();
   }
 
-  /** Keeps the shadow area around the car. Moves in whole shadow pixels so edges do not crawl. */
+  /** Direction towards the sun. */
+  readonly sunward = new THREE.Vector3(0.5, 0.78, 0.36).normalize();
+  private side = new THREE.Vector3();
+  private rise = new THREE.Vector3();
+  private look = new THREE.Vector3();
+
+  /**
+   * Keeps the shadow area on the street ahead. It moves in whole shadow pixels, measured
+   * the way the sun sees them, so shadow edges do not crawl.
+   */
   follow(p: THREE.Vector3, origin: { x: number; z: number }): void {
-    const snap = 90 / 2048;
-    const x = Math.round(p.x / snap) * snap;
-    const z = Math.round(p.z / snap) * snap;
-    this.sun.target.position.set(x, 0, z);
-    this.sun.position.set(x + 60, 90, z + 40);
+    const { side, rise, look, sunward: s } = this;
+    this.camera.getWorldDirection(look).setY(0).normalize();
+    side.set(0, 1, 0).cross(s).normalize();
+    rise.copy(s).cross(side);
+    look.multiplyScalar(SHADOW * 0.55).add(p);
+    const px = (SHADOW * 2) / this.sun.shadow.mapSize.x;
+    const a = Math.round(look.dot(side) / px) * px, b = Math.round(look.dot(rise) / px) * px, c = look.dot(s);
+    this.sun.target.position.set(0, 0, 0).addScaledVector(side, a).addScaledVector(rise, b).addScaledVector(s, c);
+    this.sun.position.copy(this.sun.target.position).addScaledVector(s, 420);
+    const { x, z } = p;
     this.ground.position.set(x, 0, z);
     // The plane travels with the car, so its texture slides the other way to look fixed to the world.
     const tile = GROUND / GROUND_TILES;

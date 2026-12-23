@@ -1,5 +1,5 @@
 /** Turns a chunk's roads into flat triangles: tarmac first, paint after, so later triangles cover earlier ones. */
-import { laneOffset, RoadMap, ROADS, type ChunkRoads, type Junction, type RoadClass, type Segment, type Vec } from './roads.ts';
+import { laneOffset, RoadMap, ROADS, type Arm, type ChunkRoads, type Junction, type RoadClass, type Segment, type Vec } from './roads.ts';
 
 export const MAX_VERTS = 6000;
 export const MAX_INDEX = 9000;
@@ -101,16 +101,28 @@ export function buildRoadMesh(map: RoadMap, chunk: ChunkRoads, out: MeshBuffer):
   }
 }
 
-/** Fills a junction: each arm's end, joined by rounded corners. */
-function junctionMesh(map: RoadMap, node: Junction, vert: (x: number, z: number, c: Rgb) => number, tri: (a: number, b: number, c: number) => void): void {
-  const ends = node.arms.map((arm) => {
+export interface ArmEnd { arm: Arm; dx: number; dz: number; mid: Vec; before: Vec; after: Vec }
+
+/** Where each road of a junction ends: `before` is the edge facing the previous arm in turning order, `after` the next one. */
+export function armEnds(map: RoadMap, node: Junction): ArmEnd[] {
+  return node.arms.map((arm) => {
     const p = map.point(arm.dir & 1 ? 0 : 1, arm.dir & 1 ? node.i : node.j, arm.s);
     const sign = arm.dir < 2 ? 1 : -1;
     const half = ROADS[arm.roadClass].half;
     const dx = p.dx * sign, dz = p.dz * sign;
-    // `before` faces the previous arm in turning order, `after` the next one.
-    return { arm, dx, dz, mid: p as Vec, before: { x: p.x + dz * half, z: p.z - dx * half }, after: { x: p.x - dz * half, z: p.z + dx * half } };
+    return { arm, dx, dz, mid: { x: p.x, z: p.z }, before: { x: p.x + dz * half, z: p.z - dx * half }, after: { x: p.x - dz * half, z: p.z + dx * half } };
   });
+}
+
+/** The rounded corner from one arm's `after` edge to the next arm's `before` edge, both ends included. */
+export function kerbCurve(from: ArmEnd, to: ArmEnd): Vec[] {
+  const c = meet(from.after, from, to.before, to);
+  return Array.from({ length: 7 }, (_, t) => bezier(from.after, c, to.before, t / 6));
+}
+
+/** Fills a junction: each arm's end, joined by rounded corners. */
+function junctionMesh(map: RoadMap, node: Junction, vert: (x: number, z: number, c: Rgb) => number, tri: (a: number, b: number, c: number) => void): void {
+  const ends = armEnds(map, node);
   const biggest = node.arms.some((a) => a.roadClass === 'highway') ? 'highway' : node.arms.some((a) => a.roadClass === 'avenue') ? 'avenue' : 'street';
   const colour = TARMAC[biggest];
   const middle = map.warp(map.lineAt(0, node.i), map.lineAt(1, node.j));
@@ -120,8 +132,8 @@ function junctionMesh(map: RoadMap, node: Junction, vert: (x: number, z: number,
     const next = ends[(k + 1) % ends.length]!;
     const turn = (next.arm.dir - e.arm.dir + 4) % 4;
     if (turn === 2) return; // straight across: the road edge simply carries on
-    const c = meet(e.after, e, next.before, next);
-    for (let t = 1; t < 6; t++) rim.push(bezier(e.after, c, next.before, t / 6));
+    const curve = kerbCurve(e, next);
+    for (let t = 1; t < 6; t++) rim.push(curve[t]!);
   });
   const centre = ends.length === 2 ? bezier(ends[0]!.mid, middle, ends[1]!.mid, 0.5) : middle;
   const hub = vert(centre.x, centre.z, colour);

@@ -10,6 +10,7 @@ test('phase 2: 30 minutes in one direction shows no gap, dead end, stutter or me
     const r = await g.page.evaluate(async () => {
       const w = window as any, G = w.__game;
       G.view.renderer.setAnimationLoop(null);
+      G.settings.set('graphics.shadows', false); // only slows the software renderer down
       const map = G.roads.map, V3 = G.view.camera.position.constructor;
       let line = 0;
       while (map.lineClass(0, line) !== 'highway') line++;
@@ -46,16 +47,15 @@ test('phase 2: 30 minutes in one direction shows no gap, dead end, stutter or me
       const mark = () => { w.gc(); return { heap: (performance as any).memory.usedJSHeapSize / 1e6, geometries: G.view.renderer.info.memory.geometries, textures: G.view.renderer.info.memory.textures, meshes: G.roads.created, live: G.roads.live.size }; };
       const times = new Float32Array(30 * 60 * 60);
       let gaps = 0, checks = 0, offRoad = 0, waitingMax = 0, slowest = 99, biggestJump = 0, early: any = null;
-      const before = new V3(), after = new V3();
+      const after = new V3();
       for (let i = 0; i < times.length; i++) {
         const shifts = G.shifts;
-        if (i % 60 === 0) { G.draw(1 / 60, i * 16.7); before.copy(G.view.camera.position); before.x += G.roads.origin.x; before.z += G.roads.origin.z; }
+        if (i % 240 === 0) G.draw(1 / 60, i * 16.7);
         const t = performance.now();
         G.step();
         times[i] = performance.now() - t;
         if (G.shifts !== shifts) {
           // Draw either side of an origin shift: the camera must not jump in the world.
-          before.copy(G.view.camera.position);
           G.draw(1 / 60, 0); after.copy(G.view.camera.position);
           biggestJump = Math.max(biggestJump, Math.abs(after.distanceTo(G.drawn.p) - 7));
         }

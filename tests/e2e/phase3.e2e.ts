@@ -13,6 +13,7 @@ const playing = (page: Page, id?: string, timeout?: number) => until(page, `(() 
 
 test('phase 3: five internet stations from the wheel, a dead one is skipped, favourites and last station are remembered', async () => {
   const g = await openGame({
+    path: '?map=pad', // the radio is timed in real seconds, and this machine draws the city at one frame per second
     before: (c) => c.route(/fiprock/, (r: any) => r.abort()),
   });
   try {
@@ -98,6 +99,7 @@ test('phase 3: real streams over the network: endless, silent, and dropping out'
   const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const own = ['endless', 'slow', 'silent', 'missing', 'drops'].map((k) => ({ id: k, name: k, genre: 'Test', colour: '#ffffff', source: { type: 'stream', urls: [`${at}/${k}`] } }));
   const g = await openGame({
+    path: '?map=pad', // the radio is timed in real seconds, and this machine draws the city at one frame per second
     before: (c) => c.addInitScript((s: string) => { if (!localStorage.length) localStorage.setItem('endless-drive.settings.v1', s); },
       JSON.stringify({ 'radio.stations': JSON.stringify(own), 'radio.last': 'endless' })),
   });
@@ -120,7 +122,7 @@ test('phase 3: real streams over the network: endless, silent, and dropping out'
 });
 
 test('phase 3: a station from your own folder joins mid-song, carries on while you are away, and is remembered', async () => {
-  const g = await openGame();
+  const g = await openGame({ path: '?map=pad' });
   try {
     await playing(g.page);
     // A real folder in the browser's private storage stands in for the one Zac picks.
@@ -180,6 +182,7 @@ test('phase 3: a station from your own folder joins mid-song, carries on while y
 test('phase 3: searching the directory survives a dead server, adds a station and keeps it', async () => {
   const asked: string[] = [];
   const g = await openGame({
+    path: '?map=pad', // the radio is timed in real seconds, and this machine draws the city at one frame per second
     before: async (c) => {
       const json = (r: any, body: unknown) => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) });
       await c.route('https://all.api.radio-browser.info/**', (r: any) => json(r, [{ name: 'dead1.api.radio-browser.info' }, { name: 'good1.api.radio-browser.info' }]));

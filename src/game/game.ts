@@ -4,6 +4,7 @@ import { SEDAN, type CarSpec } from '../sim/car/spec.ts';
 import type { DriveInput } from '../sim/car/drive.ts';
 import { FixedClock, FrameStats } from '../sim/core/clock.ts';
 import { SettingsRegistry } from '../sim/core/settings.ts';
+import { startPoint } from '../sim/world/city.ts';
 import { normaliseSeed, seedFromText } from '../sim/world/noise.ts';
 import { cityPage } from '../ui/cityPage.ts';
 import { controlsPage } from '../ui/controlsPage.ts';
@@ -16,6 +17,8 @@ import { TuningPanel } from '../ui/tuningPanel.ts';
 import { CameraRig } from './cameras.ts';
 import { AudioMix, CarAudio } from './carAudio.ts';
 import { CarModel } from './carModel.ts';
+import { cityUniforms } from './cityMaterials.ts';
+import { CityWorld } from './cityWorld.ts';
 import { Input } from './input.ts';
 import { Radio } from './radio.ts';
 import { RoadWorld } from './roadWorld.ts';
@@ -49,6 +52,7 @@ export class Game {
   frames = 0;
   /** Null on the test pad (?map=pad). */
   readonly roads: RoadWorld | null = null;
+  readonly city: CityWorld | null = null;
   seed = '';
   shifts = 0;
   private pad: TestPad | null = null;
@@ -84,6 +88,8 @@ export class Game {
     if (query.get('map') === 'pad') this.pad = new TestPad(this.view.scene, this.world, RAPIER);
     else {
       this.roads = new RoadWorld(this.view.scene, this.settings, 0, this.view.renderer.capabilities.getMaxAnisotropy());
+      this.city = new CityWorld(this.view.scene, this.settings, this.world, this.view.renderer.capabilities.getMaxAnisotropy());
+      this.roads.city = this.city;
       this.goToCity(normaliseSeed(query.get('seed') ?? '') || randomSeed());
     }
 
@@ -133,9 +139,10 @@ export class Game {
     if (!this.roads) return;
     this.seed = seed;
     this.roads.reset(seedFromText(seed), 0, 0);
-    const start = this.roads.map.start();
+    const start = startPoint(this.roads.map);
     this.roads.shift(start.x, start.z);
     this.roads.update(start.x, start.z, Infinity);
+    this.city?.update(start.x, start.z, Infinity);
     this.car.place(0, 0, start.yaw);
     this.settle();
   }
@@ -166,7 +173,9 @@ export class Game {
       this.shifts++;
     }
     const w = this.where;
-    roads.update(w.x, w.z);
+    // One heavy job per step at most: either a new chunk or a refill of what is drawn.
+    const built = roads.update(w.x, w.z);
+    this.city?.update(w.x, w.z, built ? 0 : 1);
   }
 
   /** One fixed simulation step. */
@@ -193,7 +202,8 @@ export class Game {
   }
 
   private frame(now: number): void {
-    const ms = now - this.last;
+    // The browser stamps the first frame before a slow start-up has finished, so time could seem to run backwards.
+    const ms = Math.max(0, now - this.last);
     this.last = now;
     this.stats.push(ms);
     const dt = Math.min(ms / 1000, 0.1);
@@ -217,6 +227,7 @@ export class Game {
     this.model.update(car, p, q, dt, car.drive.gear > 0 ? drive.brake : drive.throttle);
     this.pad?.update();
     this.cameras.update(this.view.camera, p, q, car.speed, this.input.look, dt);
+    cityUniforms.uTime.value = now / 1000 % 3600;
     this.view.follow(p, this.roads?.origin ?? ZERO);
     const rpm01 = car.drive.rpm / car.spec.redlineRpm;
     this.hud.update(car.speed, car.drive.gear, rpm01);

@@ -1,18 +1,22 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { SEDAN, type CarSpec } from '../sim/car/spec.ts';
+import { carById, PAINTS, GARAGE, rideHeight, type GarageCar } from '../sim/car/garage.ts';
+import { Cruise, Indicators } from '../sim/car/helpers.ts';
 import type { DriveInput } from '../sim/car/drive.ts';
 import { FixedClock, FrameStats } from '../sim/core/clock.ts';
 import { SettingsRegistry } from '../sim/core/settings.ts';
 import { startPoint } from '../sim/world/city.ts';
 import { lightAt } from '../sim/traffic/signals.ts';
+import { clockText } from '../sim/weather/sky.ts';
 import { wiperAngle } from '../sim/weather/weather.ts';
 import { normaliseSeed, seedFromText } from '../sim/world/noise.ts';
 import { cityPage } from '../ui/cityPage.ts';
 import { controlsPage } from '../ui/controlsPage.ts';
 import { el } from '../ui/dom.ts';
 import { FpsCounter } from '../ui/fps.ts';
+import { garagePage } from '../ui/garagePage.ts';
 import { Hud } from '../ui/hud.ts';
+import { MainMenu } from '../ui/mainMenu.ts';
 import { PauseMenu } from '../ui/menu.ts';
 import { radioPage } from '../ui/radioPage.ts';
 import { TuningPanel } from '../ui/tuningPanel.ts';
@@ -22,7 +26,10 @@ import { CarModel } from './carModel.ts';
 import { airUniforms } from './air.ts';
 import { Atmosphere } from './atmosphere.ts';
 import { CityWorld } from './cityWorld.ts';
+import { DIAL_LIGHTS, type CockpitState, type DialLight } from './cockpit.ts';
+import { Graphics, registerPresets } from './graphics.ts';
 import { Input } from './input.ts';
+import { PhotoMode } from './photoMode.ts';
 import { Radio } from './radio.ts';
 import { RainStreaks } from './rain.ts';
 import { RoadWorld } from './roadWorld.ts';
@@ -58,6 +65,11 @@ export class Game {
   readonly tuning: TuningPanel;
   readonly stats = new FrameStats();
   readonly hud: Hud;
+  readonly graphics: Graphics;
+  readonly photo: PhotoMode;
+  readonly title: MainMenu;
+  readonly cruise = new Cruise();
+  readonly indicators = new Indicators();
   /** Tests can take the wheel by setting this. */
   autopilot: ((game: Game) => Partial<DriveInput>) | null = null;
   frames = 0;
@@ -73,7 +85,11 @@ export class Game {
   private fps: FpsCounter;
   private last = 0;
   private bump = 0;
-  private dashLine = '';
+  private ui: HTMLElement;
+  private garage: GarageCar;
+  private titleTime = 0;
+  private blinkWas = false;
+  private dash: CockpitState = { speed: 0, rpm: 0, speedText: '0', unit: 'km/h', gear: 'P', clock: '', cruise: '', station: '', line: '', colour: '#fff', radioOn: false, left: false, right: false, lights: true, steer: 0, throttle: 0, brake: 0 };
   private prev = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
   private next = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
   private drawn = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
@@ -81,27 +97,49 @@ export class Game {
   private constructor(canvas: HTMLCanvasElement, ui: HTMLElement, world: RAPIER.World, floor: RAPIER.Collider) {
     this.world = world;
     this.floor = floor;
+    this.ui = ui;
+    registerPresets(this.settings);
+    this.settings.register(
+      { id: 'car.model', group: 'Car', label: 'Car', type: 'choice', default: GARAGE[0]!.id, options: GARAGE.map((c) => ({ value: c.id, label: c.name })) },
+      { id: 'car.paint', group: 'Car', label: 'Paint', type: 'choice', default: 'own', options: PAINTS.map(({ value, label }) => ({ value, label })) },
+      { id: 'car.headlights', group: 'Car', label: 'Headlights', type: 'toggle', default: true },
+      { id: 'car.cruise', group: 'Car', label: 'Cruise control', type: 'toggle', default: true, hint: 'Holds your speed at the press of a key. The brake switches it off.' },
+      { id: 'car.blinkers', group: 'Car', label: 'Indicators', type: 'toggle', default: true },
+      { id: 'cockpit.detail', group: 'Cockpit', label: 'Detailed interior', type: 'toggle', default: true, hint: 'Off: a plain dashboard with a small screen.' },
+      { id: 'cockpit.light', group: 'Cockpit', label: 'Instrument light', type: 'choice', default: 'amber', options: Object.keys(DIAL_LIGHTS).map((value) => ({ value, label: value[0]!.toUpperCase() + value.slice(1) })) },
+    );
+    this.garage = carById(this.settings.str('car.model'));
     this.view = new SceneView(canvas, this.settings);
     this.fps = new FpsCounter(ui, this.settings);
     this.hud = new Hud(ui, this.settings);
     this.input = new Input(this.settings);
     this.cameras = new CameraRig(canvas, this.settings);
     this.audio = new AudioMix(this.settings);
-    this.carAudio = new CarAudio(this.audio);
+    this.carAudio = new CarAudio(this.audio, this.settings, this.garage);
     this.weatherAudio = new WeatherAudio(this.audio, this.settings);
     this.radio = new Radio(this.settings, this.audio);
     this.air = new Atmosphere(this.settings);
     this.air.onStrike.push((s) => this.weatherAudio.thunder(s));
     this.rain = new RainStreaks(this.view.scene);
 
-    const spec: CarSpec = structuredClone(SEDAN);
+    const spec = structuredClone(this.garage.spec);
     this.tuning = new TuningPanel(ui, this.settings, spec, () => this.car.applyTuning());
+    this.tuning.allowed = () => !this.input.blocked;
+    this.tuning.fit(this.garage.id, spec);
     this.car = new Vehicle(this.world, spec);
-    this.model = new CarModel(this.view.scene);
-    this.settings.register({ id: 'car.headlights', group: 'Car', label: 'Headlights', type: 'toggle', default: true });
+    this.model = new CarModel(this.view.scene, this.garage);
+    this.placeCameras();
+    this.settings.bind('car.model', (v) => this.takeCar(v as string));
+    this.settings.bind('car.paint', () => this.paint());
+    this.settings.bind('car.cruise', (v) => { if (!v) this.cruise.off(); });
+    this.settings.bind('car.blinkers', (v) => { if (!v) this.indicators.off(); });
+    this.settings.bind('cockpit.detail', (v) => this.model.cockpit.detail(v as boolean));
+    this.settings.bind('cockpit.light', (v) => { this.model.cockpit.light = v as DialLight; });
     this.settings.bind('car.headlights', (v) => { this.model.headlightsOn = v as boolean; });
     this.settings.bind('camera.mode', (v) => this.model.setCockpit(v === 'cockpit'));
 
+    this.settings.register({ id: 'city.last', group: 'City', label: 'Last city', type: 'data', default: '' });
+    const lastCity = this.settings.str('city.last');
     const query = new URLSearchParams(location.search);
     if (query.get('map') === 'pad') this.pad = new TestPad(this.view.scene, this.world, RAPIER);
     else {
@@ -116,12 +154,39 @@ export class Game {
       this.settings.bind('country.on', () => this.switchCountry());
     }
 
-    this.menu = new PauseMenu(ui, this.settings);
-    if (this.roads) this.menu.addPage(cityPage(() => this.seed, (s) => this.goToCity(s), randomSeed));
+    this.photo = new PhotoMode(ui, canvas, this.view, this.settings);
+    this.photo.ground = (x, z) => this.ground(x, z);
+    this.photo.onToggle.push((open) => {
+      ui.classList.toggle('shooting', open);
+      if (open) this.model.setCockpit(false); else { this.model.setCockpit(this.cameras.mode === 'cockpit'); this.cameras.snap(); }
+      this.syncInput();
+    });
+    this.menu = new PauseMenu(ui, this.settings, [{ label: 'Photo mode', run: () => this.photo.toggle(true) }, ...(this.roads ? [{ label: 'Main menu', run: () => this.showTitle() }] : [])]);
+    this.title = new MainMenu(ui, this.settings, {
+      drive: () => this.startDriving(),
+      newCity: () => this.goToCity(randomSeed()),
+      lastCity: () => this.goToCity(lastCity),
+      settings: () => this.menu.toggle(true),
+      city: () => this.seed,
+      last: () => lastCity,
+    });
+    if (this.roads) this.menu.addPage(cityPage(() => this.seed, (s) => this.goToCity(s), randomSeed, this.settings));
+    this.menu.addPage(garagePage(this.settings, () => { this.startDriving(); this.menu.toggle(false); this.tuning.toggle(true); }));
     this.menu.addPage(radioPage(this.radio, this.settings));
     this.menu.addPage(controlsPage(this.input, this.settings));
-    this.menu.onToggle.push((open) => { this.input.blocked = open; });
-    this.input.on('pause', () => this.menu.toggle());
+    this.menu.onToggle.push((open) => {
+      const title = this.title.open;
+      this.menu.heading.textContent = title ? 'Settings' : 'Paused';
+      this.menu.resume.textContent = title ? 'Done' : 'Keep driving';
+      this.menu.extras.hidden = title;
+      this.title.cover(open);
+      this.syncInput();
+    });
+    this.input.on('pause', () => { if (this.photo.open) this.photo.toggle(false); else this.menu.toggle(); });
+    this.input.on('photo', () => this.photo.toggle(true));
+    this.input.on('cruise', () => { if (this.settings.bool('car.cruise')) this.cruise.toggle(this.car.speed); });
+    this.input.on('blinkLeft', () => { if (this.settings.bool('car.blinkers')) this.indicators.toggle(-1); });
+    this.input.on('blinkRight', () => { if (this.settings.bool('car.blinkers')) this.indicators.toggle(1); });
     this.input.on('camera', () => this.cameras.next());
     this.input.on('headlights', () => this.settings.set('car.headlights', !this.settings.bool('car.headlights')));
     this.input.on('reset', () => this.resetCar());
@@ -134,17 +199,62 @@ export class Game {
     const showRadio = () => {
       const d = this.radio.display();
       this.hud.showRadio(d);
-      this.dashLine = d.line && d.status !== 'off' ? `${d.name} · ${d.line}` : d.name;
+      Object.assign(this.dash, { station: d.name, line: d.line, colour: d.colour, radioOn: d.status !== 'off' });
     };
     this.radio.onChange.push(showRadio);
     showRadio();
+    this.graphics = new Graphics(this.view, this.settings);
     this.settle();
-    this.showHint(ui);
+    if (this.roads && this.title.wanted) this.showTitle(); else this.startDriving();
+  }
+
+  /** The menu with the car on its street behind it. The city goes on around it. */
+  private showTitle(): void {
+    this.tuning.toggle(false);
+    this.cruise.off();
+    this.title.toggle(true);
+    this.titleTime = 0;
+    this.ui.classList.add('titled');
+    this.model.setCockpit(false);
+    this.syncInput();
+  }
+  private startDriving(): void {
+    if (this.roads) this.settings.set('city.last', this.seed);
+    if (this.title.open) {
+      this.title.toggle(false);
+      this.ui.classList.remove('titled');
+      this.model.setCockpit(this.cameras.mode === 'cockpit');
+      this.cameras.snap();
+      this.syncInput();
+    }
+    this.showHint(this.ui);
+  }
+  private syncInput(): void { this.input.blocked = this.menu.open || this.photo.open || this.title.open; }
+
+  /** Changes to another car on the spot, also in the middle of a drive. */
+  private takeCar(id: string): void {
+    const next = carById(id);
+    if (next === this.garage) return;
+    this.garage = next;
+    const spec = structuredClone(next.spec), rise = rideHeight(spec) - rideHeight(this.car.spec);
+    this.tuning.fit(next.id, spec);
+    this.car.become(spec, rise);
+    for (const s of [this.prev, this.next]) s.p.y += rise;
+    this.model.build(next);
+    this.paint();
+    this.carAudio.fit(next);
+    this.placeCameras();
+  }
+  private paint(): void { this.model.colour = PAINTS.find((p) => p.value === this.settings.str('car.paint'))?.colour ?? this.garage.paint; }
+  private placeCameras(): void {
+    const { look, spec } = this.garage, ride = rideHeight(spec);
+    this.cameras.hood.set(0, look.hood[0] - ride, look.hood[1]);
+    this.cameras.eye.set(0.36, 1.163 + look.cabin[0] - ride, look.cabin[1] - 0.02);
   }
   readonly world: RAPIER.World;
   private floor: RAPIER.Collider;
 
-  get paused(): boolean { return this.menu.open; }
+  get paused(): boolean { return this.menu.open || this.photo.open; }
 
   start(): void {
     this.warmUp();
@@ -190,6 +300,8 @@ export class Game {
   goToCity(seed: string): void {
     if (!this.roads) return;
     this.seed = seed;
+    if (this.title && !this.title.open) this.settings.set('city.last', seed);
+    this.cruise.off();
     this.air.enter(seedFromText(seed));
     this.roads.reset(seedFromText(seed), 0, 0, this.settings.bool('country.on'));
     this.traffic?.reset(this.roads.map);
@@ -242,7 +354,10 @@ export class Game {
   /** One fixed simulation step. */
   step(): void {
     const own = this.input.drive;
-    const input = this.autopilot ? { ...own, directSteer: false, ...this.autopilot(this) } : own;
+    const wish = this.autopilot ? { ...own, directSteer: false, ...this.autopilot(this) } : this.title.open ? PARKED : own;
+    const input = this.cruise.steer(wish, this.car.speed, STEP);
+    this.indicators.step(input.steer, STEP);
+    this.pedals = input;
     this.air.step(STEP);
     this.car.grip = this.air.grip;
     this.car.update(input);
@@ -264,6 +379,8 @@ export class Game {
     this.people?.step(STEP, viewer, this.air.hour, this.air.weather.rain, this.traffic.time, this.traffic.on ? this.traffic.sim : null);
     this.city?.signals(this.traffic.time);
   }
+  /** What the car was last told to do, after cruise control. */
+  private pedals: DriveInput = PARKED;
   private viewer = { x: 0, z: 0, dx: 0, dz: 1, vx: 0, vz: 0 };
 
   /** Runs the simulation without drawing, for tests: many minutes of driving in seconds. */
@@ -281,44 +398,83 @@ export class Game {
     const ms = Math.max(0, now - this.last);
     this.last = now;
     this.stats.push(ms);
+    this.graphics.frame(ms);
     const dt = Math.min(ms / 1000, 0.1);
     this.input.update(dt);
     if (!this.paused) {
       const steps = this.clock.tick(ms / 1000);
       for (let i = 0; i < steps; i++) this.step();
     } else this.air.preview(dt);
-    this.draw(this.paused ? 0 : dt, now);
+    this.draw(this.paused ? 0 : dt, now, dt);
     this.fps.update(now, this.stats);
     this.frames++;
   }
 
-  private draw(dt: number, now: number): void {
+  private draw(dt: number, now: number, realDt = dt): void {
     const a = this.clock.alpha;
     const { p, q } = this.drawn;
     p.lerpVectors(this.prev.p, this.next.p, a);
     q.slerpQuaternions(this.prev.q, this.next.q, a);
     const { car } = this;
-    const drive = this.input.drive;
+    const drive = this.pedals, { indicators, model } = this, outside = this.photo.open || this.title.open;
+    model.blink.left = indicators.lit && indicators.side < 0;
+    model.blink.right = indicators.lit && indicators.side > 0;
     this.model.update(car, p, q, dt, car.drive.gear > 0 ? drive.brake : drive.throttle);
     this.pad?.update();
-    this.cameras.update(this.view.camera, p, q, car.speed, this.input.look, dt);
+    if (this.photo.open) this.photo.update(p, this.input.current(this.input.pads())?.pad ?? null, realDt);
+    else if (this.title.open) this.titleCamera(p, realDt);
+    else this.cameras.update(this.view.camera, p, q, car.speed, this.input.look, dt);
     // On a hillside the camera stays above the grass.
     const eye = this.view.camera.position;
     if (this.roads?.map.country) eye.y = Math.max(eye.y, this.ground(eye.x, eye.z) + 0.45);
     this.lookAround();
     airUniforms.uTime.value = now / 1000 % 3600;
     this.view.follow(p, this.roads?.origin ?? ZERO);
-    this.drawWeather(dt, now);
+    this.drawWeather(dt, now, this.cameras.mode === 'cockpit' && !outside);
     const origin = this.roads?.origin ?? ZERO;
     this.traffic?.draw(a, p.x + origin.x, p.z + origin.z, origin, this.air.sky.night);
     this.people?.draw(a, p.x + origin.x, p.z + origin.z, origin);
-    const rpm01 = car.drive.rpm / car.spec.redlineRpm;
-    this.hud.update(car.speed, car.drive.gear, rpm01);
-    this.model.dash.draw(this.hud.speedText(car.speed), this.hud.unit, Hud.gearName(car.drive.gear, car.speed), this.dashLine);
+    this.showNumbers();
+    if (indicators.lit !== this.blinkWas) { this.blinkWas = indicators.lit; if (!this.paused) this.carAudio.click(this.blinkWas); }
+    this.carAudio.horn(this.input.horn && !this.paused);
     this.carAudio.update(car.drive.rpm, car.load, car.speed, car.skid, this.bump, this.paused);
     if (!this.paused) this.input.rumble(car.skid, Math.min(1, Math.max(0, this.bump - 1) / 5), now);
     this.bump = 0;
     this.view.render(now);
+  }
+
+  /** Everything the driver can read: on the screen and on the dashboard. */
+  private showNumbers(): void {
+    const { car, hud, dash, model, cruise, pedals } = this, { cockpit } = model, unit = hud.unit, text = hud.speedText(car.speed);
+    const set = cruise.target === null ? '' : hud.speedText(cruise.target), clock = clockText(this.air.hour);
+    hud.update(car.speed, car.drive.gear, car.drive.rpm / car.spec.redlineRpm);
+    hud.extras(clock, model.blink.left, model.blink.right, set && `⏱ ${set}`, this.cameras.mode === 'cockpit');
+    if (this.cameras.mode !== 'cockpit') return;
+    dash.speed = (Math.abs(car.speed) * (unit === 'mph' ? 2.23694 : 3.6)) / cockpit.top(unit);
+    dash.rpm = car.drive.rpm / cockpit.topRpm;
+    dash.speedText = text;
+    dash.unit = unit;
+    dash.gear = Hud.gearName(car.drive.gear, car.speed);
+    dash.clock = clock;
+    dash.cruise = set && `SET ${set}`;
+    dash.left = model.blink.left;
+    dash.right = model.blink.right;
+    dash.lights = model.headlightsOn;
+    dash.steer = car.drive.steerAngle;
+    dash.throttle = pedals.throttle;
+    dash.brake = pedals.brake;
+    cockpit.update(dash, this.air.sky.night);
+  }
+
+  /** Behind the main menu the camera drifts slowly from side to side in front of the car. */
+  private titleCamera(p: THREE.Vector3, dt: number): void {
+    const { camera } = this.view, f = this.car.forward();
+    this.titleTime += dt;
+    const a = Math.atan2(f.x, f.z) - 0.62 + 0.3 * Math.sin(this.titleTime * 0.07), d = 6.6;
+    camera.position.set(p.x + Math.sin(a) * d, p.y + 0.55, p.z + Math.cos(a) * d);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(p.x, p.y + 0.35, p.z);
+    if (camera.fov !== 48) { camera.fov = 48; camera.updateProjectionMatrix(); }
   }
 
   /** Height of the land under a point in drawing coordinates. */
@@ -333,8 +489,8 @@ export class Game {
   }
 
   private carSpeed = new THREE.Vector3();
-  private drawWeather(dt: number, now: number): void {
-    const { air, view, model, car } = this, inside = this.cameras.mode === 'cockpit', w = air.weather;
+  private drawWeather(dt: number, now: number, inside: boolean): void {
+    const { air, view, model, car } = this, w = air.weather;
     air.apply(view, this.roads?.origin ?? ZERO, dt);
     model.dark = air.sky.night;
     model.windscreen.uniforms.uScene.value = view.post.small;
@@ -346,7 +502,7 @@ export class Game {
   }
 
   private showHint(ui: HTMLElement): void {
-    const hint = el('div.hint', {}, 'W A S D or arrows to drive · Space handbrake · C camera · Q and E change station · Esc menu');
+    const hint = el('div.hint', {}, 'W A S D or arrows to drive · Space handbrake · C camera · X cruise control · Q and E change station · P photo · Esc menu');
     ui.append(hint);
     setTimeout(() => { hint.style.opacity = '0'; }, 9000);
     setTimeout(() => hint.remove(), 10500);
@@ -354,6 +510,7 @@ export class Game {
 }
 
 const ZERO = { x: 0, z: 0 };
+const PARKED: DriveInput = { throttle: 0, brake: 0, handbrake: 1, steer: 0 };
 
 /** The one place chance enters: which city to visit. Letters that look alike are left out. */
 function randomSeed(): string {

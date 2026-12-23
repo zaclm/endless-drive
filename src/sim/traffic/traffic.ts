@@ -65,6 +65,8 @@ export const MAX_CARS = 240;
 /** Cars live inside this distance from the player. */
 const AHEAD = 520, BEHIND = 330;
 /** Stop line, metres before the end of a link. Matches the paint on the road. */
+/** After this many seconds at the front of the queue a driver is let in before those beside them. */
+const PATIENCE = 35;
 export const stopLine = (c: RoadClass): number => (c === 'highway' ? 1.5 : 5.2) + 0.7;
 
 /** Share of rush-hour traffic at each hour. */
@@ -364,10 +366,29 @@ export class Traffic {
     if (light?.light === 'green' && turn.way === 'left' && this.oncoming(c, turn)) return;
     if (!light && end.arms.length > 2 && this.earlier(c, turn)) return;
     if (!this.roomAfter(c, turn, holders)) return;
+    if (light && this.owed(c, turn, holders)) return;
     if (this.playerNear(turn)) return;
     if (this.walkers?.(end.i, end.j, c.link.arrive, 'in') || this.walkers?.(end.i, end.j, turn.to.dir, 'out')) return;
     c.granted = true;
     if (this.holders.has(end.key)) this.holders.get(end.key)!.push(c); else this.holders.set(end.key, [c]);
+  }
+  /**
+   * Somebody at the front of a lane beside this one, or across the junction, has already missed a
+   * green light and could go if this car did not cut across. A truck needs the space next to it to
+   * pull away, and a left turn needs a gap: without this rule either could wait for minutes.
+   */
+  private owed(c: TrafficCar, turn: Turn, holders: readonly TrafficCar[]): boolean {
+    if (this.owedOn(c.link, PATIENCE, c, turn, holders)) return true;
+    const e = c.link.end, across = e.arms.includes(c.link.dir) ? this.lanes.link(e.i, e.j, c.link.dir) : null, facing = across && this.lanes.reverse(across);
+    return !!facing && this.owedOn(facing, PATIENCE * 1.7, c, turn, holders);
+  }
+  private owedOn(l: Link, patience: number, c: TrafficCar, turn: Turn, holders: readonly TrafficCar[]): boolean {
+    for (const o of this.onLink.get(l.key) ?? []) {
+      if (o.still < patience || o.still <= c.still || (l === c.link && o.lane === c.lane) || o.granted || !o.next || o.next.fromLane !== o.lane) continue;
+      if (o.link.length - o.d - stopLine(o.link.roadClass) - o.length / 2 > 4) continue;
+      if (this.lanes.conflict(turn, o.next, c.kind === 'truck' || o.kind === 'truck') && this.roomAfter(o, o.next, holders)) return true;
+    }
+    return false;
   }
   /** How far before a stop line a driver starts to think about it. */
   private notice(c: TrafficCar): number { return 9 + c.v * 1.4 + (c.v * c.v) / 4; }

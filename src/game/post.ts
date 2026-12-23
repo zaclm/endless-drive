@@ -8,6 +8,9 @@ export class Post {
   bloom = true;
   strength = 1;
   readonly target: THREE.WebGLRenderTarget;
+  /** Brightness, colour and warmth, for photo mode. */
+  readonly grade = new THREE.Vector3(1, 1, 0);
+  set samples(n: number) { if (this.target.samples !== n) { this.target.samples = n; this.target.dispose(); } }
   /** Half-size copy of the last picture. Raindrops on the windscreen look through it. */
   get small(): THREE.Texture { return this.mips[0]!.texture; }
   private mips: THREE.WebGLRenderTarget[] = [];
@@ -32,10 +35,12 @@ export class Post {
       void main() { vec3 c = texture2D(tIn, vUv).rgb * 4.0;
         for (int i = 0; i < 4; i++) { vec2 o = vec2(i < 2 ? -1.0 : 1.0, i == 0 || i == 2 ? -1.0 : 1.0); c += texture2D(tIn, vUv + o * uPx).rgb; c += 2.0 * texture2D(tIn, vUv + vec2(i < 2 ? o.x : 0.0, i < 2 ? 0.0 : o.y) * uPx).rgb; }
         gl_FragColor = vec4(c / 16.0, 1.0); }`, { transparent: true, blending: THREE.AdditiveBlending });
-    this.out = make({ tIn: { value: null }, tGlow: { value: null }, uGlow: { value: 0 }, uSeed: { value: 0 } }, `varying vec2 vUv; uniform sampler2D tIn; uniform sampler2D tGlow; uniform float uGlow; uniform float uSeed;
+    this.out = make({ tIn: { value: null }, tGlow: { value: null }, uGlow: { value: 0 }, uSeed: { value: 0 }, uGrade: { value: this.grade } }, `varying vec2 vUv; uniform sampler2D tIn; uniform sampler2D tGlow; uniform float uGlow; uniform float uSeed; uniform vec3 uGrade;
       void main() { vec3 c = texture2D(tIn, vUv).rgb;
         if (uGlow > 0.0) c = mix(c, texture2D(tGlow, vUv).rgb / ${LEVELS - 1}.0, uGlow);
         vec2 q = vUv - 0.5; c *= 1.0 - dot(q, q) * 0.32;
+        c *= uGrade.x * vec3(1.0 + 0.22 * uGrade.z, 1.0, 1.0 - 0.25 * uGrade.z);
+        c = max(vec3(0.0), mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, uGrade.y));
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

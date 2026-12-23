@@ -6,7 +6,8 @@ Needs Node.js 22.18 or newer, and Chrome or Edge.
 
 ```
 npm install
-npm run dev        play
+npm run play       play, in a window of its own (on Windows: double-click "Endless Drive.cmd")
+npm run dev        play while working on the code
 npm run typecheck  type check
 npm test           fast rule tests
 npm run test:e2e   runs the real game in headless Chrome (needs: npm i -g playwright, npx playwright install chromium)

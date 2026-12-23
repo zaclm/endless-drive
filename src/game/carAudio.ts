@@ -1,5 +1,6 @@
 import { mulberry32 } from '../sim/core/rng.ts';
 import { clamp, lerp } from '../sim/core/maths.ts';
+import type { EngineSound, GarageCar } from '../sim/car/garage.ts';
 import type { SettingsRegistry } from '../sim/core/settings.ts';
 
 const LOOP_RPM = 2000;
@@ -16,6 +17,7 @@ export class AudioMix {
       { id: 'sound.master', group, label: 'Overall volume', type: 'slider', default: 0.8, min: 0, max: 1, step: 0.02 },
       { id: 'sound.carOn', group, label: 'Engine and tyre sound', type: 'toggle', default: true },
       { id: 'sound.car', group, label: 'Engine and tyre volume', type: 'slider', default: 0.5, min: 0, max: 1, step: 0.02 },
+      { id: 'sound.horn', group, label: 'Horn and indicator sound', type: 'toggle', default: true },
     );
     const limiter = this.ctx.createDynamicsCompressor();
     limiter.threshold.value = -6;
@@ -36,25 +38,27 @@ export class AudioMix {
   }
 }
 
-/** Engine loop: eight engine turns of a four-cylinder, each firing slightly different so it does not buzz. */
-function engineLoop(ctx: AudioContext): AudioBuffer {
+/** Engine loop: eight engine turns, each firing slightly different so it does not buzz. */
+function engineLoop(ctx: AudioContext, sound: EngineSound): AudioBuffer {
   const turns = 8;
   const length = Math.round((ctx.sampleRate * turns * 60) / LOOP_RPM);
   const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
   const out = buffer.getChannelData(0);
   const rand = mulberry32(7);
-  const fires = turns * 2;
+  const fires = turns * sound.fires, k = sound.note / 68;
   for (let n = 0; n < fires; n++) {
     const start = Math.round((n / fires) * length);
-    const cylinder = [1, 0.82, 0.93, 0.76][n % 4]! * (0.94 + rand() * 0.12);
+    const cylinder = (1 - sound.uneven * [0, 0.75, 0.29, 1][n % 4]!) * (0.94 + rand() * 0.12);
     const span = Math.round(ctx.sampleRate * 0.055);
     let rasp = 0;
     for (let i = 0; i < span; i++) {
       const t = i / ctx.sampleRate;
       rasp = rasp * 0.82 + (rand() * 2 - 1) * 0.18;
-      const body = Math.sin(2 * Math.PI * 68 * t) * Math.exp(-t * 42) + 0.55 * Math.sin(2 * Math.PI * 139 * t + 0.4) * Math.exp(-t * 60)
-        + 0.25 * Math.sin(2 * Math.PI * 310 * t) * Math.exp(-t * 95);
-      out[(start + i) % length]! += cylinder * (body + rasp * 0.5 * Math.exp(-t * 80));
+      const body = Math.sin(2 * Math.PI * 68 * k * t) * Math.exp(-t * 42 * k) + 0.55 * Math.sin(2 * Math.PI * 139 * k * t + 0.4) * Math.exp(-t * 60 * k)
+        + 0.25 * Math.sin(2 * Math.PI * 310 * k * t) * Math.exp(-t * 95 * k);
+      // The dry knock of a diesel.
+      const knock = sound.knock * 0.4 * Math.sin(2 * Math.PI * 1150 * t) * Math.exp(-t * 260);
+      out[(start + i) % length]! += cylinder * (body + knock + rasp * sound.rasp * Math.exp(-t * 80));
     }
   }
   let peak = 0;
@@ -82,8 +86,17 @@ export class CarAudio {
   private squeal: GainNode;
   private squealTone: BiquadFilterNode;
   private thud: GainNode;
+  private noises: GainNode;
+  private hornGain: GainNode;
+  private hornTones: OscillatorNode[];
+  private tick: GainNode;
+  private loops = new Map<string, AudioBuffer>();
+  private sound: EngineSound;
+  private redline: number;
 
-  constructor(mix: AudioMix) {
+  constructor(mix: AudioMix, settings: SettingsRegistry, car: GarageCar) {
+    this.sound = car.sound;
+    this.redline = car.spec.redlineRpm;
     this.mix = mix;
     const { ctx } = mix;
     const loop = (buffer: AudioBuffer) => {
@@ -96,10 +109,10 @@ export class CarAudio {
     const filter = (type: BiquadFilterType, freq: number, q: number) => new BiquadFilterNode(ctx, { type, frequency: freq, Q: q });
     const quiet = () => new GainNode(ctx, { gain: 0 });
 
-    this.engine = loop(engineLoop(ctx));
     this.engineTone = filter('lowpass', 500, 0.6);
     this.engineGain = quiet();
-    this.engine.connect(this.engineTone).connect(this.engineGain).connect(mix.car);
+    this.engineTone.connect(this.engineGain).connect(mix.car);
+    this.engine = this.startEngine(car);
 
     const noise = loop(noiseLoop(ctx));
     this.roadTone = filter('lowpass', 300, 0.3);
@@ -111,22 +124,62 @@ export class CarAudio {
     this.thud = quiet();
     noise.connect(filter('lowpass', 140, 1)).connect(this.thud).connect(mix.car);
 
+    // Horn and indicator have a switch of their own and are not part of the engine volume.
+    this.noises = quiet();
+    this.noises.connect(mix.master);
+    settings.bind('sound.horn', (v) => mix.fade(this.noises, v ? 0.5 : 0));
+    this.hornGain = quiet();
+    const hornTone = filter('lowpass', 1900, 0.8);
+    hornTone.connect(this.hornGain).connect(this.noises);
+    this.hornTones = car.sound.horn.map((frequency) => { const o = new OscillatorNode(ctx, { type: 'sawtooth', frequency }); o.connect(hornTone); o.start(); return o; });
+    this.tick = quiet();
+    noise.connect(filter('bandpass', 2100, 5)).connect(this.tick).connect(this.noises);
+
     this.meter = ctx.createAnalyser();
     mix.car.connect(this.meter);
   }
 
+  private startEngine(car: GarageCar): AudioBufferSourceNode {
+    let buffer = this.loops.get(car.id);
+    if (!buffer) this.loops.set(car.id, (buffer = engineLoop(this.mix.ctx, car.sound)));
+    const node = this.mix.ctx.createBufferSource();
+    node.buffer = buffer;
+    node.loop = true;
+    node.connect(this.engineTone);
+    node.start();
+    return node;
+  }
+  /** Another car, another engine and horn. */
+  fit(car: GarageCar): void {
+    this.engine.stop();
+    this.engine.disconnect();
+    this.sound = car.sound;
+    this.redline = car.spec.redlineRpm;
+    this.engine = this.startEngine(car);
+    this.hornTones.forEach((o, k) => { o.frequency.value = car.sound.horn[k]!; });
+  }
+
+  horn(on: boolean): void { this.mix.fade(this.hornGain, on ? 0.16 : 0, on ? 0.012 : 0.04); }
+  /** The relay of the indicators: a click each time the lamp goes on or off. */
+  click(on: boolean): void {
+    const now = this.mix.ctx.currentTime, { gain } = this.tick;
+    gain.cancelScheduledValues(now);
+    gain.setValueAtTime(on ? 0.55 : 0.35, now);
+    gain.setTargetAtTime(0, now + 0.002, 0.006);
+  }
+
   update(rpm: number, load: number, speed: number, skid: number, bump: number, paused: boolean): void {
     const now = this.mix.ctx.currentTime;
-    const to = (p: AudioParam, v: number, s = 0.04) => p.setTargetAtTime(v, now, s);
+    const to = (p: AudioParam, v: number, time = 0.04) => p.setTargetAtTime(v, now, time);
     if (paused) {
       for (const g of [this.engineGain, this.road, this.squeal]) to(g.gain, 0, 0.1);
       return;
     }
-    const r = clamp(rpm / 6500, 0, 1);
+    const r = clamp(rpm / this.redline, 0, 1), s = this.sound;
     const v = clamp(Math.abs(speed) / 60, 0, 1);
     to(this.engine.playbackRate, rpm / LOOP_RPM);
-    to(this.engineTone.frequency, lerp(260, 900, r) + load * lerp(500, 2600, r));
-    to(this.engineGain.gain, 0.16 + 0.2 * r + load * 0.3);
+    to(this.engineTone.frequency, lerp(s.dull, s.bright, r) + load * lerp(500, 2600, r) * (s.bright / 900));
+    to(this.engineGain.gain, (0.16 + 0.2 * r + load * 0.3) * s.gain);
     to(this.road.gain, v ** 1.3 * 0.5);
     to(this.roadTone.frequency, 160 + v * 900);
     to(this.squeal.gain, skid ** 1.5 * 0.9, 0.05);

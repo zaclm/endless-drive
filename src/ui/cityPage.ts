@@ -1,9 +1,10 @@
 import { normaliseSeed } from '../sim/world/noise.ts';
 import { el } from './dom.ts';
-import type { MenuPage } from './menu.ts';
+import type { SettingsRegistry } from '../sim/core/settings.ts';
+import { settingRows, type MenuPage } from './menu.ts';
 
 /** Shows this city's code, and goes to a typed or a random one. */
-export function cityPage(current: () => string, go: (seed: string) => void, random: () => string): MenuPage {
+export function cityPage(current: () => string, go: (seed: string) => void, random: () => string, settings: SettingsRegistry): MenuPage {
   return {
     title: 'City',
     render(body) {
@@ -29,6 +30,7 @@ export function cityPage(current: () => string, go: (seed: string) => void, rand
         el('p.status', {}, 'The same code always builds the same city. Keep it if you like this one.'),
         el('h2', {}, el('label', { for: 'seed-input' }, 'Go to a city')), form,
         el('h2', {}, 'Somewhere new'), el('button', { onclick: () => { go(random()); show(); } }, 'Surprise me'),
+        el('h2', {}, 'What stands in it'), ...settingRows(settings, (settings.groups().get('City') ?? []).filter((d) => d.type !== 'data')),
       );
     },
   };

@@ -11,6 +11,9 @@ const MODES: CameraMode[] = ['chase', 'hood', 'cockpit'];
  */
 export class CameraRig {
   mode: CameraMode = 'chase';
+  /** Where the hood camera and the driver's eyes are, from the middle of the car. */
+  readonly hood = new THREE.Vector3(0, 0.5, 0.75);
+  readonly eye = new THREE.Vector3(0.36, 0.45, -0.02);
   private yaw: number | null = null;
   private lookYaw = 0;
   private lookPitch = 0;
@@ -30,6 +33,7 @@ export class CameraRig {
       { id: 'camera.distance', group, label: 'Chase distance', type: 'slider', default: 6.2, min: 4, max: 12, step: 0.1, unit: ' m' },
       { id: 'camera.speedFov', group, label: 'Wider view at speed', type: 'toggle', default: true },
     );
+    settings.register({ id: 'cockpit.seat', group: 'Cockpit', label: 'Seat height', type: 'slider', default: 0, min: -8, max: 8, step: 1, unit: ' cm' });
     settings.bind('camera.mode', (v) => { this.mode = v as CameraMode; });
     canvas.addEventListener('pointerdown', (e) => { this.drag.on = true; canvas.setPointerCapture(e.pointerId); });
     canvas.addEventListener('pointerup', () => { this.drag.on = false; });
@@ -79,7 +83,7 @@ export class CameraRig {
       return;
     }
     this.yaw = null;
-    const eye = this.mode === 'hood' ? this.tmp.set(0, 0.5, 0.75) : this.tmp.set(0.36, 0.45, -0.02);
+    const eye = this.mode === 'hood' ? this.tmp.copy(this.hood) : this.tmp.copy(this.eye).setY(this.eye.y + this.settings.num('cockpit.seat') / 100);
     cam.position.copy(eye.applyQuaternion(quat).add(pos));
     cam.quaternion.copy(quat).multiply(this.turn.setFromEuler(this.euler.set(this.lookPitch - 0.035, Math.PI + this.lookYaw, 0, 'YXZ')));
   }

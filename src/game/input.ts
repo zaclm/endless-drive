@@ -6,7 +6,7 @@ import {
   type ActionId, type Bindings, type PadProfile, type PadState,
 } from '../sim/input/bindings.ts';
 
-const HELD: readonly ActionId[] = ['steerLeft', 'steerRight', 'throttle', 'brake', 'handbrake'];
+const HELD: readonly ActionId[] = ['steerLeft', 'steerRight', 'throttle', 'brake', 'handbrake', 'horn'];
 
 /** Reads keyboard, controller and wheel into one set of car controls. */
 export class Input {
@@ -17,6 +17,7 @@ export class Input {
   /** True while a menu is open: only the pause action works. */
   blocked = false;
   look = { x: 0, y: 0 };
+  horn = false;
   private keys = new Set<string>();
   private pressed: ActionId[] = [];
   private padWas = new Set<ActionId>();
@@ -121,7 +122,7 @@ export class Input {
     for (const id of this.pressed.splice(0)) if (!this.blocked || id === 'pause') this.handlers.get(id)?.();
 
     const d = this.drive;
-    if (this.blocked) { Object.assign(d, { throttle: 0, brake: 0, handbrake: 0, steer: 0 }); this.look = { x: 0, y: 0 }; return; }
+    if (this.blocked) { Object.assign(d, { throttle: 0, brake: 0, handbrake: 0, steer: 0 }); this.look = { x: 0, y: 0 }; this.horn = false; return; }
 
     const isWheel = using?.profile === 'wheel';
     const padSteer = using ? shapeSteer(pad('steerRight') - pad('steerLeft'), {
@@ -135,6 +136,7 @@ export class Input {
     d.throttle = pedal(d.throttle, key('throttle'), pad('throttle'), dt);
     d.brake = pedal(d.brake, key('brake'), pad('brake'), dt);
     d.handbrake = Math.max(key('handbrake'), pad('handbrake'));
+    this.horn = Math.max(key('horn'), pad('horn')) > 0.5;
 
     const rx = using?.profile === 'controller' ? using.pad.axes[2] ?? 0 : 0;
     const ry = using?.profile === 'controller' ? using.pad.axes[3] ?? 0 : 0;

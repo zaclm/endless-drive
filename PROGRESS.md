@@ -1,6 +1,8 @@
 # Progress
 
-Next: Phase 9 (polish and performance). Work is on the branch `autopilot`. Zac tried phases 0 to 3 on Dec 23 and said everything seems to work; the looks are weak and expected to improve from phase 4 on.
+Phases 0 to 9 are built: version 1 of the browser game is complete. Work is on the branch `autopilot`.
+
+Next: Zac plays it. Phase 10 (Godot) starts only after Zac says the game is fun to drive for an hour (PLAN.md, Stage B). Zac said on Dec 23 that everything seems to work and that the graphics are weak but fine for now.
 
 | Phase | Status |
 | --- | --- |
@@ -13,7 +15,7 @@ Next: Phase 9 (polish and performance). Work is on the branch `autopilot`. Zac t
 | 6 Traffic | Built and tested; feel and frame rate at rush hour wait for Zac |
 | 7 Pedestrians | Built and tested; looks and frame rate wait for Zac |
 | 8 Highways and countryside | Built and tested; looks and frame rate wait for Zac |
-| 9 Polish and performance | Not started |
+| 9 Polish and performance | Built and tested (two simulated hours, memory and speed flat); real frame rate, car feel and sounds wait for Zac |
 | 10 Godot rebuild | Not started |
 | 11 Unreal rebuild (optional) | Not started |
 
@@ -34,7 +36,14 @@ Next: Phase 9 (polish and performance). Work is on the branch `autopilot`. Zac t
 
 - Phase 8: cities now end. Four highways lead out of each one, over farmland, forest, hills, desert or along the sea, to the next city 30 km away. Real heights with slopes up to 5.5 percent, slip roads at city edges and towns, exits with ramps to petrol stations and rest stops, green signs with names and distances, one small town halfway. Seven looks for cities (heights, walls, trees, shop signs, lamp colour); neighbours always differ. Switch under Countryside for one city without end.
 
+- Phase 9: four cars (sedan, sports car, old taxi, 4x4) with their own handling, engine sound, horn, look and tuning, changed on the spot in the middle of a drive; paint colours; a detailed cockpit with working dials, pedals, clock and radio, or a plain one; cruise control (X), indicators (, and .), horn (H); main menu with the car on its street; photo mode (P) with free camera, colour sliders and pictures at double size; graphics presets and automatic resolution; more choices for what is on screen; `Endless Drive.cmd` starts the game in its own window.
+
 ## Key files
+
+- `src/sim/car/garage.ts` all cars as data: add an entry to add a car. `helpers.ts` cruise control and indicators
+- `src/game/cockpit.ts` the cabin and its dials, `merge.ts` joins car parts into few draw calls, `photoMode.ts`, `graphics.ts` presets and automatic resolution (rules in `src/sim/core/presets.ts`)
+- `src/ui/mainMenu.ts`, `garagePage.ts`
+- `scripts/play.mjs` and `Endless Drive.cmd` start the finished game like an app
 
 - `src/sim/` pure rules with no rendering code (settings, clock, later world, traffic, radio)
 - `src/game/` rendering, physics, input: `game.ts` ties it together, `scene.ts` has the renderer and lights
@@ -68,9 +77,13 @@ Next: Phase 9 (polish and performance). Work is on the branch `autopilot`. Zac t
 | 6 (rush hour) | 0.5 ms, 12 min drive: 0 of 42,600 steps over 8 ms (worst 7.5 ms) | 2.1 ms | 278 dry, up to 323 wet | 1.5 million dry, up to 2.2 million wet | 99 MB, flat |
 | 7 (rush hour, crowded) | 0.6 ms, 0.2 ms of it for 400 people | 2.3 ms | 315 | 1.9 million | 131 MB while measuring |
 | 8 (rush hour, crowded) | 0.6 ms; city to city: 1 in 1000 steps over 4.8 ms, worst 7.3 to 9 ms | 2.3 ms | 291 in the city, 260 in the country | 1.7 million in the city, under 0.3 million in the country | 104 MB, flat over 30 min |
+| 9 (rush hour, crowded) | 0.5 to 0.6 ms; two-hour drive: 1 in 1000 steps over 3.3 to 6.1 ms per ten minutes, worst 11.1 ms | 2.1 to 2.2 ms | 269 to 272 | 1.1 to 1.5 million (two runs) | 98 to 115 MB, flat over two hours |
 
 ## Known issues
 
+- Cars in the garage are simple shapes. They have no moving doors, and the mirrors show a plain sky colour, not the road behind.
+- The horn is only a sound. Other drivers and people do not react.
+- Automatic resolution was tested with made-up frame times only, never on a real graphics card.
 - The 15 starter addresses and the live directory search have never been reached from the build machine. Run `npm run radio:check`.
 - Internet stations show their genre, not the song, because browsers cannot read it.
 - Far lane paint can shimmer a little, because roads have no level of detail yet.

@@ -1,10 +1,16 @@
-/** Everything about how a car drives, as data. More cars are added in phase 9 by adding more of these. */
+/** Everything about how a car drives, as data. The cars themselves are in garage.ts. */
 export interface CarSpec {
   mass: number;
   /** Half the distance between front and rear axles, and between left and right wheels. */
   halfWheelbase: number;
   halfTrack: number;
   wheelRadius: number;
+  /** Length of a spring with no weight on it. */
+  rest: number;
+  /** Share of the engine's pull that goes to the front wheels. */
+  frontDrive: number;
+  /** The solid box around the car: half sizes, and how far its middle is above the centre of the body. */
+  shell: { halfWidth: number; halfHeight: number; halfLength: number; lift: number };
   gears: readonly number[];
   reverseGear: number;
   finalDrive: number;
@@ -59,6 +65,9 @@ export const SEDAN: CarSpec = {
   halfWheelbase: 1.38,
   halfTrack: 0.78,
   wheelRadius: 0.33,
+  rest: 0.34,
+  frontDrive: 0.5,
+  shell: { halfWidth: 0.8, halfHeight: 0.32, halfLength: 2.05, lift: 0.12 },
   gears: [3.6, 2.2, 1.52, 1.16, 0.92, 0.74],
   reverseGear: 3.4,
   finalDrive: 3.7,

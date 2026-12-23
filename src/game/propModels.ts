@@ -98,7 +98,8 @@ const CARS: Record<'sedan' | 'suv' | 'van', CarShape> = {
 };
 const GLASS = 0x10161d, RUBBER = 0x16181a;
 
-export function carGeometry(kind: 'sedan' | 'suv' | 'van' | 'truck', near: boolean): THREE.BufferGeometry {
+export function carGeometry(kind: 'sedan' | 'suv' | 'van' | 'truck', near: boolean, dot = false): THREE.BufferGeometry {
+  if (dot && kind !== 'truck') return carDot(CARS[kind]);
   const m = new ModelBuilder(), ring = near ? 18 : 8, seg = near ? 14 : 6;
   if (kind === 'truck') {
     m.box(2.35, 2.5, 5.3, 0, 2.15, -1.2, 0xffffff, { tint: 1 }).box(2.2, 0.3, 7.4, 0, 0.75, -0.1, 0x25282b);
@@ -117,6 +118,19 @@ export function carGeometry(kind: 'sedan' | 'suv' | 'van' | 'truck', near: boole
   if (near) {
     m.box(0.7, 0.1, 0.05, 0, c.lampY - 0.14, c.nose + 0.02, 0x0c0d0f).box(0.5, 0.11, 0.03, 0, c.lampY + 0.02, c.tail - 0.02, 0xd8d8d0);
     for (const x of [-1, 1]) m.box(0.16, 0.11, 0.1, x * (c.half + 0.18), c.lampY + (kind === 'sedan' ? 0.42 : 0.5), kind === 'van' ? 1.35 : 0.72, 0xffffff, { tint: 1, gloss: 0.5 });
+  }
+  return m.build();
+}
+/** A few pixels tall: the outline, the colours and the lights are all that is left. */
+function carDot(c: CarShape): THREE.BufferGeometry {
+  const m = new ModelBuilder(), inner = (s: Section[]) => s.slice(1, 3);
+  m.add(loft(c.body.filter((_, i) => i % 2 === 0), 5.5, 6), 0xffffff, { tint: 1, gloss: 0.75 });
+  m.add(loft(c.cabin, 7, 6), GLASS, { gloss: 1 });
+  m.add(loft(c.roof.length > 2 ? inner(c.roof) : c.roof, 4, 6), 0xffffff, { tint: 1, gloss: 0.75 });
+  for (const z of c.axles) m.box(c.half * 2 + 0.2, c.wheel * 1.8, c.wheel * 1.8, 0, c.wheel, z, RUBBER);
+  for (const s of [-1, 1]) {
+    m.box(0.4, 0.12, 0.1, s * 0.56, c.lampY, c.nose - 0.02, 0xfff3da, { glow: 1, gloss: 0.8 });
+    m.box(0.36, 0.13, 0.08, s * 0.6, c.lampY + 0.2, c.tail + 0.02, 0x9c1212, { glow: 0.6, gloss: 0.5 });
   }
   return m.build();
 }

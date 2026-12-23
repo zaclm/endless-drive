@@ -141,6 +141,9 @@ export class Windscreen {
     }
   }
 
+  /** The glass travels with the cabin; only the blades have to be told where it is. */
+  place(up: number, ahead: number): void { this.blades.position.set(0, LOW[1] + up, LOW[2] + ahead); }
+
   update(w: Wipers, wet: number, inside: boolean): void {
     const a = wiperAngle(w);
     this.arms.forEach((arm, i) => { arm.rotation.z = -(BLADES[i]![2] + BLADES[i]![3] * a); });

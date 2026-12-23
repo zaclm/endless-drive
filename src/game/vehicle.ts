@@ -4,7 +4,6 @@ import { airDrag, newDriveState, stepDrive, stepSteer, type DriveInput, type Dri
 import type { CarSpec } from '../sim/car/spec.ts';
 
 export const STEP = 1 / 60;
-const REST = 0.34;
 /** Height of the body centre above the wheels' mounting points. */
 const MOUNT = -0.12;
 
@@ -13,9 +12,9 @@ export interface WheelView { steer: number; spin: number; drop: number; slip: nu
 /** Forward is +Z, left is +X, up is +Y. Has no drawing code, so it also runs in the unit tests. */
 export class Vehicle {
   readonly body: RAPIER.RigidBody;
-  readonly collider: RAPIER.Collider;
-  readonly drive: DriveState;
-  readonly wheels: WheelView[] = [0, 1, 2, 3].map(() => ({ steer: 0, spin: 0, drop: REST, slip: 0, contact: false }));
+  collider!: RAPIER.Collider;
+  drive: DriveState;
+  readonly wheels: WheelView[] = [0, 1, 2, 3].map(() => ({ steer: 0, spin: 0, drop: 0.3, slip: 0, contact: false }));
   spec: CarSpec;
   /** Metres per second along the car, positive forwards. */
   speed = 0;
@@ -27,7 +26,7 @@ export class Vehicle {
   bump = 0;
   /** Road grip multiplier. Rain lowers it. */
   grip = 1;
-  private ctrl: RAPIER.DynamicRayCastVehicleController;
+  private ctrl!: RAPIER.DynamicRayCastVehicleController;
   private world: RAPIER.World;
   private lastVel = { x: 0, y: 0, z: 0 };
 
@@ -40,15 +39,30 @@ export class Vehicle {
       .setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) })
       .setCanSleep(false)
       .setCcdEnabled(true));
-    this.collider = world.createCollider(RAPIER.ColliderDesc.roundCuboid(0.8, 0.32, 2.05, 0.1)
-      .setTranslation(0, 0.12, 0).setDensity(0).setFriction(0.25).setRestitution(0.15), this.body);
+    this.assemble();
+  }
 
+  /** Turns this car into another one while it drives: same place, same speed. */
+  become(spec: CarSpec, rise: number): void {
+    this.world.removeVehicleController(this.ctrl);
+    this.world.removeCollider(this.collider, false);
+    this.spec = spec;
+    this.drive = { ...newDriveState(spec), steerAngle: this.drive.steerAngle };
+    const p = this.body.translation();
+    this.body.setTranslation({ x: p.x, y: p.y + rise, z: p.z }, true);
+    this.assemble();
+  }
+
+  private assemble(): void {
+    const { spec, world } = this, s = spec.shell;
+    this.collider = world.createCollider(RAPIER.ColliderDesc.roundCuboid(s.halfWidth, s.halfHeight, s.halfLength, 0.1)
+      .setTranslation(0, s.lift, 0).setDensity(0).setFriction(0.25).setRestitution(0.15), this.body);
     this.ctrl = world.createVehicleController(this.body);
     this.ctrl.indexUpAxis = 1;
     this.ctrl.setIndexForwardAxis = 2;
     for (const z of [spec.halfWheelbase, -spec.halfWheelbase]) {
       for (const x of [spec.halfTrack, -spec.halfTrack]) {
-        this.ctrl.addWheel({ x, y: MOUNT, z }, { x: 0, y: -1, z: 0 }, { x: -1, y: 0, z: 0 }, REST, spec.wheelRadius);
+        this.ctrl.addWheel({ x, y: MOUNT, z }, { x: 0, y: -1, z: 0 }, { x: -1, y: 0, z: 0 }, spec.rest, spec.wheelRadius);
       }
     }
     this.applyTuning();
@@ -97,7 +111,7 @@ export class Vehicle {
 
     // Rapier takes either drive or brake per wheel, so both pedals together become one net force.
     const net = Math.abs(out.engineForce) - out.brakeForce;
-    const drivePerWheel = net > 0 ? (net * Math.sign(out.engineForce)) / 4 : 0;
+    const drivePerWheel = net > 0 ? (net * Math.sign(out.engineForce)) / 2 : 0;
     // Rapier only limits braking by grip while the car slides sideways, so a wet road weakens the brakes here.
     const brakeTotal = net < 0 ? -net * Math.min(1, this.grip) : 0;
     const hand = input.handbrake;
@@ -105,7 +119,7 @@ export class Vehicle {
       const front = i < 2;
       this.ctrl.setWheelSteering(i, front ? -angle : 0);
       const locked = !front && hand > 0.1;
-      this.ctrl.setWheelEngineForce(i, locked ? 0 : drivePerWheel);
+      this.ctrl.setWheelEngineForce(i, locked ? 0 : drivePerWheel * (front ? this.spec.frontDrive : 1 - this.spec.frontDrive));
       const share = front ? 0.31 : 0.19;
       this.ctrl.setWheelBrake(i, (brakeTotal * share + (front ? 0 : hand * 4200)) * dt);
       const base = front ? t.gripFront : t.gripRear * (1 - hand * (1 - t.handbrakeGrip));
@@ -137,7 +151,7 @@ export class Vehicle {
     this.wheels.forEach((wheel, i) => {
       wheel.contact = this.ctrl.wheelIsInContact(i);
       wheel.steer = this.ctrl.wheelSteering(i) ?? 0;
-      wheel.drop = this.ctrl.wheelSuspensionLength(i) ?? REST;
+      wheel.drop = this.ctrl.wheelSuspensionLength(i) ?? this.spec.rest;
       const locked = i >= 2 && hand > 0.5;
       if (!locked) wheel.spin = (wheel.spin + (this.speed / this.spec.wheelRadius) * dt) % (Math.PI * 2);
       const load = (this.ctrl.wheelSuspensionForce(i) ?? 0) * dt;

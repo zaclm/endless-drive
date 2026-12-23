@@ -4,7 +4,7 @@ import { laneOffset, RoadMap } from '../../src/sim/world/roads.ts';
 import { hasSignals, startPoint } from '../../src/sim/world/city.ts';
 import { LaneMap, place } from '../../src/sim/traffic/lanes.ts';
 import { lightAt } from '../../src/sim/traffic/signals.ts';
-import { rush, Traffic, type Viewer } from '../../src/sim/traffic/traffic.ts';
+import { rush, stopLine, Traffic, type Viewer } from '../../src/sim/traffic/traffic.ts';
 import { run, touching } from './trafficRun.ts';
 
 const map = new RoadMap(77);
@@ -154,4 +154,22 @@ test('a slider change or an empty map never leaves cars behind', () => {
   const r = run(3, 0.2, 0, 0.3);
   r.traffic.clear();
   assert.equal(r.traffic.cars.length, 0);
+});
+
+for (const seed of [4, 5]) test(`rush hour at a highway junction (city ${seed}): nobody at the front of a queue is passed over for minutes`, () => {
+  const city = new RoadMap(seed), t = new Traffic(city);
+  let line = 0, j = 0;
+  while (city.lineClass(0, line) !== 'highway') line++;
+  while (!t.lanes.crossing(line, j)?.signals) j++;
+  // Standing next to the junction, not in the way.
+  const e = city.point(0, line, city.lineAt(1, j)), v: Viewer = { x: e.x + 40, z: e.z + 40, dx: 0, dz: 1, vx: 0, vz: 0 };
+  Object.assign(t, { density: 1, hour: 17 });
+  t.populate(v);
+  let longest = 0, who = '';
+  for (let k = 0; k < 40 * 3600; k++) {
+    t.step(1 / 60, v);
+    if (k % 30) continue;
+    for (const c of t.cars) if (c.link.end.signals && !c.turn && c.still > longest && c.link.length - c.d - stopLine(c.link.roadClass) - c.length / 2 < 3) { longest = c.still; who = `${c.kind}, ${c.next?.way}`; }
+  }
+  assert.ok(longest < 110, `${who} waited ${longest.toFixed(0)} s at the front`);
 });

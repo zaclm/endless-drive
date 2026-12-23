@@ -97,3 +97,22 @@ Simplest option that fits PLAN.md, newest phase last. Change any of them.
 - **The switch rebuilds the world on the spot.** Inside the first city the car stays where it is. Further out it goes back to the start.
 - **Cities look different now, so a code from before phase 8 gives the same streets but other houses.**
 - **Tests of phases 0 to 7 run with the country switched off,** because they are about one city without end.
+
+## Phase 9
+
+- **Cars are data only.** `garage.ts` holds handling, shape, sound, cabin and dials of each car. A fifth car is one more entry. Names are generic, no real brands.
+- **Changing cars keeps place and speed.** No loading, no garage building to drive to.
+- **Each car remembers its own tuning** from the T panel. Paint is shared by all of them.
+- **Cruise control brakes gently downhill** and lets go when you brake. The accelerator overrules it without ending it. It starts at 30 km/h.
+- **Indicators go out by themselves** after the turn. They do not change what other cars do.
+- **In the cockpit the numbers on screen are hidden,** because the dashboard shows them. Display, "Also in the cockpit view" brings them back.
+- **The game starts in a main menu.** It can be switched off under Display. Every start is a new city; one button goes back to the last one.
+- **Photo mode stays within 90 m of the car,** because beyond that the city is drawn with less detail.
+- **"Keep it smooth" is on.** When the game stays under about 54 frames per second it lowers the resolution in small steps, down to 60 percent, and gives up if that does not help. For an honest look at the frame rate switch it off first.
+- **Presets:** Low, Medium, High (the standard) and Ultra. Changing one thing makes it "My own mix".
+- **The app window needs no extra library.** `Endless Drive.cmd` serves the finished game on this computer only and opens Chrome or Edge without browser bars. A real .exe comes with Godot.
+- **Cars far away have a third, very simple model,** and the parts of the player's car are joined. That took 19 percent off the triangles and 10 percent off the draw calls.
+- **The City page now also shows its switches** (buildings, trees, parked cars, skyline). They existed since phase 4 but could not be reached in the menu.
+- **Browser tests start without the main menu and without automatic resolution,** except the ones that test them.
+- **Drivers let each other in.** The two-hour drive found a queue that stood for 168 seconds: a truck needs the space beside it to pull away, and turning cars kept taking it. Whoever has missed a green light at the front of a queue now goes before cars that would cut across. The longest wait in 40 minutes of rush hour fell from 235 to 96 seconds.
+- **The test driver now stops at red lights on highways.** It drove through one at 123 km/h and hit a truck. That was the test's fault, not the game's.

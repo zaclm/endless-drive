@@ -7,11 +7,17 @@ export interface MenuPage {
   render(body: HTMLElement): void | (() => void);
 }
 
+const ORDER = ['City', 'Car', 'Radio', 'Controls', 'Graphics', 'Display', 'Cockpit', 'Camera', 'Sound', 'Time and weather', 'Traffic', 'People', 'Countryside', 'Photo'];
+
 /** Pause menu shell. Settings pages are generated from the registry; features can add custom pages. */
 export class PauseMenu {
   open = false;
   onToggle: ((open: boolean) => void)[] = [];
   private root = el('div.menu', { role: 'dialog', 'aria-label': 'Pause menu', hidden: true });
+  /** What it says at the top: it is also the settings page of the main menu. */
+  readonly heading = el('h1', {}, 'Paused');
+  readonly resume = el('button.primary', { onclick: () => this.toggle(false) }, 'Keep driving');
+  readonly extras: HTMLElement;
   private tabs = el('nav.tabs', { 'aria-label': 'Menu pages' });
   private body = el('section.page');
   private pages: MenuPage[] = [];
@@ -19,10 +25,11 @@ export class PauseMenu {
   private cleanup: (() => void) | void = undefined;
   private settings: SettingsRegistry;
 
-  constructor(ui: HTMLElement, settings: SettingsRegistry) {
+  constructor(ui: HTMLElement, settings: SettingsRegistry, more: { label: string; run: () => void }[] = []) {
     this.settings = settings;
-    const resume = el('button.primary', { onclick: () => this.toggle(false) }, 'Keep driving');
-    this.root.append(el('div.panel', {}, el('header', {}, el('h1', {}, 'Paused'), resume), this.tabs, this.body));
+    const { resume } = this;
+    this.extras = el('div.inline', {}, ...more.map((m) => el('button', { onclick: () => { this.toggle(false); m.run(); } }, m.label)));
+    this.root.append(el('div.panel', {}, el('header', {}, this.heading, el('div.inline', {}, this.extras, resume)), this.tabs, this.body));
     ui.append(this.root);
   }
 
@@ -66,7 +73,8 @@ export class PauseMenu {
         render: (body) => { body.append(...settingRows(this.settings, defs), resetButton(this.settings, group, () => this.show(group))); },
       });
     }
-    return pages;
+    const place = (p: MenuPage) => { const k = ORDER.indexOf(p.title); return k < 0 ? ORDER.length : k; };
+    return pages.sort((a, b) => place(a) - place(b));
   }
 }
 

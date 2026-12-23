@@ -37,8 +37,10 @@ export class SceneView {
   lamps: LampMap | null = null;
   /** How wet the road is, 0 when reflections are switched off. */
   wet = 0;
-  private canvas: HTMLCanvasElement;
+  readonly canvas: HTMLCanvasElement;
   private scale = 1;
+  private auto = 1;
+  private zoom = 1;
   private reach = 900;
 
   /** The view opens up in the country: 0 in a city, 1 in the open. `height` is that of the ground at the car. */
@@ -46,6 +48,16 @@ export class SceneView {
     this.fog.far = this.reach * (1 + 0.9 * open);
     airUniforms.uTown.value = 1 - open;
     airUniforms.uBase.value = this.mirror.level = height;
+  }
+
+  /** Extra factor on the resolution from the automatic setting. */
+  set autoScale(v: number) { if (v !== this.auto) { this.auto = v; this.resize(); } }
+  get autoScale(): number { return this.auto; }
+  /** Draws larger than the screen for a saved picture. The largest size graphics cards take is the limit. */
+  zoomOutput(v: number): void {
+    const most = Math.min(this.renderer.capabilities.maxTextureSize, 8192) / Math.max(this.canvas.clientWidth, this.canvas.clientHeight, 1);
+    this.zoom = v === 1 ? 1 : Math.max(1, Math.min(v, most / this.scale));
+    this.resize();
   }
 
   constructor(canvas: HTMLCanvasElement, settings: SettingsRegistry) {
@@ -92,12 +104,14 @@ export class SceneView {
         id: 'graphics.drawDistance', group: 'Graphics', label: 'Draw distance', type: 'slider',
         default: 900, min: 400, max: 1600, step: 100, unit: ' m',
       },
+      { id: 'graphics.antialias', group: 'Graphics', label: 'Smooth edges', type: 'choice', default: '4', options: [{ value: '0', label: 'Off' }, { value: '2', label: 'Some' }, { value: '4', label: 'Best' }] },
       { id: 'graphics.shadows', group: 'Graphics', label: 'Shadows', type: 'toggle', default: true },
       { id: 'graphics.shadowSize', group: 'Graphics', label: 'Shadow sharpness', type: 'choice', default: '2048', options: [
         { value: '1024', label: 'Soft and fast' }, { value: '2048', label: 'Normal' }, { value: '4096', label: 'Sharp' }] },
       { id: 'graphics.bloom', group: 'Graphics', label: 'Glow around lights', type: 'toggle', default: true },
       { id: 'graphics.bloomStrength', group: 'Graphics', label: 'Glow strength', type: 'slider', default: 1, min: 0, max: 2, step: 0.1, unit: '×' },
     );
+    settings.bind('graphics.antialias', (v) => { this.post.samples = Number(v); });
     settings.bind('graphics.bloom', (v) => { this.post.bloom = v as boolean; });
     settings.bind('graphics.bloomStrength', (v) => { this.post.strength = v as number; });
     settings.bind('graphics.scale', (v) => { this.scale = v as number; this.resize(); });
@@ -115,7 +129,7 @@ export class SceneView {
   resize(): void {
     const w = this.canvas.clientWidth || innerWidth;
     const h = this.canvas.clientHeight || innerHeight;
-    this.renderer.setPixelRatio(this.scale);
+    this.renderer.setPixelRatio(this.scale * (this.zoom > 1 ? this.zoom : this.auto));
     this.renderer.setSize(w, h, false);
     const size = this.renderer.getDrawingBufferSize(this.size);
     this.post.setSize(size.x, size.y);

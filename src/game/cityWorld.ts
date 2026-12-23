@@ -119,7 +119,9 @@ export class CityWorld {
       pool(c, carGeometry(c, true), prop, 500, true);
       pool(`${c}Far`, carGeometry(c, false), prop, 1500, false);
       layer(c, 'parked', c, 0, 75);
-      layer(c, 'parked', `${c}Far`, 75, 360);
+      pool(`${c}Dot`, carGeometry(c, false, true), prop, 1500, false);
+      layer(c, 'parked', `${c}Far`, 75, 170);
+      layer(c, 'parked', `${c}Dot`, 170, 360);
       // Soft dark under the car, so it stands on the road on grey days too.
       pool(`${c}Shade`, shadeGeometry(c), shade, 700, false);
       layer(c, 'parked', `${c}Shade`, 0, 130);

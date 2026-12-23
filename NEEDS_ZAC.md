@@ -73,3 +73,17 @@ No radio host could be reached from the build machine. Everything below was test
 3. **Stop for petrol.** Follow a "FUEL" sign, take the exit, park, go back on the road. Is the ramp comfortable?
 4. **Leave the road** in the hills or the desert. The car should bounce around but never fall through the ground.
 5. **Night drive.** Country roads have no lamps. Are your headlights enough?
+
+## Phase 9
+
+Start it the new way: double-click `Endless Drive.cmd` in the project folder. The first start takes a minute.
+
+1. **Does the app start work?** It was written for Windows but only tested on Linux. A black window opens, then the game in its own window. Settings from `npm run dev` do not carry over, because the address is different.
+2. **Real frame rate, the most important check.** Esc, Graphics: switch "Keep it smooth" off, Quality "High". Drive downtown at 17:00 with traffic and people to the far right, once dry and once in a storm at night. Tell me the lowest number each time. If it is under 60, try Medium and tell me that number too.
+3. **Keep it smooth.** Switch it on again with the same settings. Does the game stay smooth, and can you see the picture getting softer?
+4. **One hour of driving.** This decides if version 1 is done and if we go on to Godot. Two hours were only simulated. Is it fun? What made you stop?
+5. **The four cars.** Esc, Car. Drive each for five minutes. Sports car: too nervous? Taxi: too slow? 4x4: good in the hills? Press T to change a car, then "Copy my changes" and paste it to me.
+6. **Engine sounds, horn and indicator click.** Does each car sound like itself? Which one gets annoying after ten minutes?
+7. **Cockpit.** C twice. Can you read the dials? Is the seat at the right height (Esc, Cockpit)?
+8. **Controller.** B is cruise control, pressing the left stick is the horn, pressing the right stick is photo mode.
+9. **Photo mode.** P. Take a picture and check it is in your downloads.

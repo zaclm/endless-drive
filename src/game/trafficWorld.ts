@@ -14,7 +14,7 @@ const HEIGHT: Record<CarKind, number> = { sedan: 1.4, suv: 1.7, van: 2.2, truck:
 /** Other cars become solid inside this distance from the player. */
 const SOLID = 40, BODIES = 24;
 /** Full models up to here, then simple ones. */
-const NEAR = 80, FAR = 650, BEAMS = 260;
+const NEAR = 80, MIDDLE = 170, FAR = 650, BEAMS = 260;
 const ROOM = 256;
 
 interface Body { body: RAPIER.RigidBody; collider: RAPIER.Collider; car: TrafficCar | null }
@@ -51,6 +51,7 @@ export class TrafficWorld {
     for (const k of KINDS) {
       pool(k, carGeometry(k, true), paint, true, true);
       pool(`${k}Far`, carGeometry(k, false), paint, false, true);
+      if (k !== 'truck') pool(`${k}Dot`, carGeometry(k, false, true), paint, false, true);
       pool(`${k}Shade`, shadeGeometry(k), shade, false, false);
     }
     pool('beam', beamGeometry(), beam, false, false);
@@ -158,7 +159,7 @@ export class TrafficWorld {
       row[0] = px - x; row[1] = up.y; row[2] = pz - z; row[3] = cos; row[4] = -sin; row[5] = sin; row[6] = cos; row[7] = 1;
       row[8] = colour.r; row[9] = colour.g; row[10] = colour.b;
       row[11] = 1; row[12] = blinking ? (c.blink < 0 ? 5 : 6) : 0; row[13] = c.brake ? 1 : 0; row[14] = 0;
-      this.pools.get(d < NEAR ? c.kind : FAR_OF[c.kind])!.add(source, 0, FAR, tilt);
+      this.pools.get(d < NEAR ? c.kind : d < MIDDLE ? FAR_OF[c.kind] : DOT_OF[c.kind])!.add(source, 0, FAR, tilt);
       if (d < 130) this.pools.get(SHADE_OF[c.kind])!.add(source, 0, FAR, tilt);
       if (night > 0.02 && d < BEAMS) {
         // The beam starts at the front bumper.
@@ -172,5 +173,6 @@ export class TrafficWorld {
     for (const p of this.pools.values()) p.end(origin);
   }
 }
+const DOT_OF = { sedan: 'sedanDot', suv: 'suvDot', van: 'vanDot', truck: 'truckFar' } as const;
 const FAR_OF = { sedan: 'sedanFar', suv: 'suvFar', van: 'vanFar', truck: 'truckFar' } as const;
 const SHADE_OF = { sedan: 'sedanShade', suv: 'suvShade', van: 'vanShade', truck: 'truckShade' } as const;

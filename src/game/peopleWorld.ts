@@ -5,9 +5,10 @@ import { People } from '../sim/people/people.ts';
 import type { Traffic, Viewer } from '../sim/traffic/traffic.ts';
 import { KERB } from '../sim/world/blocks.ts';
 import type { RoadMap } from '../sim/world/roads.ts';
+import { setPersonStride } from './casters.ts';
 import { InstancePool, STRIDE } from './instancePool.ts';
 import { NOT_MIRRORED } from './mirror.ts';
-import { COATS, personGeometry, personMaterial, personShadow } from './personModel.ts';
+import { ATTRIBUTES, COATS, personGeometry, personMaterial, STEP } from './personModel.ts';
 import { shadeMaterial } from './propModels.ts';
 
 const NEAR = 34, FAR = 260, ROOM = 440;
@@ -24,10 +25,10 @@ export class PeopleWorld {
   private coats = COATS.map((c) => new THREE.Color(c));
 
   constructor(scene: THREE.Scene, settings: SettingsRegistry) {
-    const material = personMaterial(), shadow = personShadow();
+    const material = personMaterial();
+    setPersonStride(ATTRIBUTES, STEP);
     const pool = (id: string, g: THREE.BufferGeometry, m: THREE.Material, casts: boolean) => {
-      const p = new InstancePool(g, m, ROOM, casts);
-      if (casts) p.mesh.customDepthMaterial = shadow;
+      const p = new InstancePool(g, m, ROOM, casts ? 'person' : null);
       this.pools.set(id, p);
       scene.add(p.mesh);
       return p;

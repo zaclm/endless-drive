@@ -32,9 +32,9 @@ export class LandWorld {
   /** Height and colour of the coarse points, kept while they are near. */
   private points = new Map<string, Float32Array>();
 
-  constructor(scene: THREE.Scene, world: RAPIER.World, anisotropy: number) {
+  constructor(scene: THREE.Scene, world: RAPIER.World) {
     this.world = world;
-    this.material = landMaterial(anisotropy);
+    this.material = landMaterial();
     this.far = new THREE.Mesh(geometry(SIDE * SIDE, (SIDE - 1) ** 2 * 6), this.material);
     this.far.frustumCulled = false;
     // One invisible triangle at first, so the shader is ready before the first hill comes into view.
@@ -43,7 +43,6 @@ export class LandWorld {
     scene.add(this.group);
   }
   private dress(m: LandMesh): void {
-    m.receiveShadow = true;
     m.matrixAutoUpdate = false;
     m.layers.set(NOT_MIRRORED);
     this.group.add(m);

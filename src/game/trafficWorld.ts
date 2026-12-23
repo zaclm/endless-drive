@@ -43,7 +43,7 @@ export class TrafficWorld {
     const paint = propMaterial(), shade = shadeMaterial(), beam = beamMaterial();
     this.beam = beam.uniforms.uLight as { value: number };
     const pool = (id: string, g: THREE.BufferGeometry, m: THREE.Material, shadow: boolean, mirrored: boolean) => {
-      const p = new InstancePool(g, m, ROOM, shadow);
+      const p = new InstancePool(g, m, ROOM, shadow ? 'solid' : null);
       if (!mirrored) p.mesh.layers.set(NOT_MIRRORED);
       this.pools.set(id, p);
       scene.add(p.mesh);
@@ -55,7 +55,6 @@ export class TrafficWorld {
       pool(`${k}Shade`, shadeGeometry(k), shade, false, false);
     }
     pool('beam', beamGeometry(), beam, false, false);
-    this.pools.get('beam')!.mesh.renderOrder = -40; // on the ground, before everything that stands on it
 
     settings.register(
       { id: 'traffic.on', group: 'Traffic', label: 'Other cars', type: 'toggle', default: true },

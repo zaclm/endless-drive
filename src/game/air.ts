@@ -1,5 +1,6 @@
 /** Values and shader code shared by everything that stands outside: haze, lamp light, wet ground. */
 import * as THREE from 'three';
+import { CITY_PARS, SUN_PARS } from './shading.ts';
 import { noiseTexture } from './textures.ts';
 
 export const airUniforms = {
@@ -28,6 +29,34 @@ export const airUniforms = {
   uMirror: { value: null as THREE.Texture | null },
   uMirrorMatrix: { value: new THREE.Matrix4() },
   uMirrorOn: { value: 0 },
+  /** Shadows of the sun: three zones in one picture, the way into each, the size of a shadow pixel in each, and the pixels across one zone. */
+  uSunMap: { value: null as THREE.Texture | null },
+  uSunMatrix: { value: [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()] },
+  uSunTexel: { value: new THREE.Vector4(1, 1, 1, 1) },
+  uSunOn: { value: 0 },
+  /** Stacks of surface pictures (colour, and slope with roughness and cracks), and of rooms behind windows. */
+  uGround: { value: null as THREE.Texture | null },
+  uGroundN: { value: null as THREE.Texture | null },
+  uWall: { value: null as THREE.Texture | null },
+  uWallN: { value: null as THREE.Texture | null },
+  uRooms: { value: null as THREE.Texture | null },
+  /** 1: the softest shadow edges. */
+  uSoft: { value: 1 },
+  /** How much detail surfaces get: 0 plain, 1 bumps and rooms behind windows, 2 everything. */
+  uFine: { value: 2 },
+  /** The city from above, and the square it covers: centre x, z and size. */
+  uCity: { value: null as THREE.Texture | null },
+  uCityArea: { value: new THREE.Vector3(0, 0, 1) },
+  /** Light that comes back from walls and streets, and how bright walls look in a mirror: in the shade, and in the sun on top of that. */
+  uBounce: { value: new THREE.Color() },
+  uWallLight: { value: new THREE.Color() },
+  uWallSun: { value: new THREE.Color() },
+  /** Towards the light that throws the shadows, sun or moon. */
+  uSunward: { value: new THREE.Vector3(0, 1, 0) },
+  /** The player's headlights: place and power, direction, and the direction to their right. */
+  uHeadAt: { value: new THREE.Vector4() },
+  uHeadDir: { value: new THREE.Vector3(0, 0, 1) },
+  uHeadSide: { value: new THREE.Vector3(1, 0, 0) },
 };
 
 /**
@@ -83,22 +112,114 @@ export const LAMP_AT = /* glsl */ `
     return mix(vec3(0.17, 0.1, 0.05) * uTown, texture2D(uLamps, uv).rgb, smoothstep(0.0, 0.07, min(e.x, e.y)));
   }`;
 
+/** Everything a surface needs to know about where it stands and what shines on it. */
 const PARS = /* glsl */ `
+  #define HAS_NIGHT
   uniform float uNight; uniform float uLit; uniform float uWet; uniform float uRain; uniform float uTime; uniform vec2 uOrigin; uniform sampler2D uNoise;
+  uniform vec4 uHeadAt; uniform vec3 uHeadDir; uniform vec3 uHeadSide;
   ${LAMP_AT}
-  ${NOISE}`;
+  ${NOISE}
+  ${SUN_PARS}
+  ${CITY_PARS}
+  /** Place in drawing coordinates, share of the sky it sees, and the dark in the cracks of its own surface. */
+  vec3 gSpot; float gSeen = 1.0; float gCavity = 1.0;
+  /** Share of the sun that reaches the bottom of a hollow, such as a window set back in its wall. */
+  float gSunGate = 1.0;
+  /** Bends the surface by a slope measured along a texture that lies on it. */
+  vec3 bumped(vec3 n, vec3 p, vec2 uv, vec2 slope) {
+    vec3 a = cross(dFdy(p), n), b = cross(n, dFdx(p)); vec2 dx = dFdx(uv), dy = dFdy(uv);
+    vec3 t = a * dx.x + b * dy.x, w = a * dx.y + b * dy.y; float k = 1.0 / sqrt(max(max(dot(t, t), dot(w, w)), 1e-24));
+    return normalize(n + (t * slope.x + w * slope.y) * k);
+  }
+  /** Light of the car's own low beams: wide, brightest just below a sharp upper edge that rises to the right. */
+  float headlight(vec3 at, out vec3 to) {
+    vec3 d = uHeadAt.xyz - at; to = d;
+    float along = -dot(d, uHeadDir);
+    if (along < 0.15) return 0.0;
+    float side = -dot(d, uHeadSide), up = -d.y + uHeadDir.y * -along, sum = 0.0;
+    for (int k = 0; k < 2; k++) {
+      float ax = (side - (k == 0 ? 0.62 : -0.62)) / along, ay = up / along;
+      float edge = -0.006 + 0.2 * clamp(ax - 0.02, 0.0, 0.16);
+      float spot = exp(-ax * ax * 9.0) * (0.55 + 1.6 * exp(-pow(max(edge - ay, 0.0) * 11.0, 2.0))) + 0.22 * exp(-ax * ax * 1.6);
+      sum += spot * (1.0 - smoothstep(edge - 0.012, edge + 0.022, ay)) + 0.012 * exp(-ax * ax * 3.0) * step(ay, 0.6);
+    }
+    return sum / (dot(d, d) + 5.0);
+  }`;
+
+const BEGIN = 'gSpot = vFogView * mat3(viewMatrix) + cameraPosition;\n';
+
+/** Replaces the light loops of three.js: one sun with its own shadows, one pair of headlights, and nothing that is not there. */
+const LIGHTS = /* glsl */ `
+  vec3 geometryPosition = -vViewPosition, geometryNormal = normal, geometryViewDir = normalize(vViewPosition), geometryClearcoatNormal = vec3(0.0);
+  #ifdef USE_CLEARCOAT
+    geometryClearcoatNormal = clearcoatNormal;
+  #endif
+  vec3 worldNormal = normal * mat3(viewMatrix);
+  material.dfg = textureLod(dfgLUT, vec2(material.roughness, saturate(dot(geometryNormal, geometryViewDir))), 0.0).rg;
+  material.multiScatteringCompensation = 1.0 + material.specularColorBlended * (1.0 / (material.dfg.x + material.dfg.y) - 1.0);
+  gSeen = skySeen(gSpot, worldNormal);
+  IncidentLight directLight;
+  directLight.visible = true;
+  #if NUM_DIR_LIGHTS > 0
+    directLight.direction = directionalLights[0].direction;
+    directLight.color = directionalLights[0].color;
+    float facing = dot(geometryNormal, directLight.direction);
+    #ifdef THIN
+      // Leaves let some of the light through.
+      { float lit = sunAt(gSpot, worldNormal * 0.4);
+        reflectedLight.directDiffuse += directLight.color * lit * BRDF_Lambert(material.diffuseColor) * (max(facing * 0.7 + 0.3, 0.0) + THIN * pow(saturate(dot(-directLight.direction, geometryViewDir)), 3.0) * 2.2 * vec3(1.0, 1.05, 0.45)); }
+    #else
+      if (facing > 0.0 && directLight.color.g > 0.0) {
+        directLight.color *= sunAt(gSpot, worldNormal) * gSunGate;
+        RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+      }
+    #endif
+  #endif
+  if (uHeadAt.w > 0.0) {
+    vec3 to; float beam = headlight(gSpot, to);
+    if (beam > 0.00002) {
+      directLight.direction = normalize((viewMatrix * vec4(to, 0.0)).xyz);
+      directLight.color = vec3(1.0, 0.94, 0.84) * beam * uHeadAt.w;
+      RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+    }
+  }
+  vec3 irradiance = vec3(0.0), radiance = vec3(0.0), clearcoatRadiance = vec3(0.0);
+  #if NUM_HEMI_LIGHTS > 0
+    irradiance += getHemisphereLightIrradiance(hemisphereLights[0], geometryNormal);
+  #endif`;
+
+const REFLECTED = /* glsl */ `
+  #ifdef USE_ENVMAP
+    irradiance += getIBLIrradiance(geometryNormal);
+    {
+      vec3 view = -geometryViewDir, way = reflect(view, geometryNormal) * mat3(viewMatrix);
+      radiance += getIBLRadiance(geometryViewDir, geometryNormal, material.roughness);
+      #ifdef USE_CLEARCOAT
+        vec3 way2 = reflect(view, geometryClearcoatNormal) * mat3(viewMatrix);
+        clearcoatRadiance += getIBLRadiance(geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness);
+        vec4 town2 = cityMirror(gSpot + worldNormal * 0.3, way2, 0.05);
+        clearcoatRadiance = mix(clearcoatRadiance, town2.rgb, town2.a);
+        radiance = mix(radiance, town2.rgb, town2.a);
+      #else
+        if (material.roughness < 0.45) { vec4 town = cityMirror(gSpot + worldNormal * 0.6, way, material.roughness); radiance = mix(radiance, town.rgb, town.a); }
+        else radiance *= mix(0.25, 1.0, gSeen);
+      #endif
+    }
+  #endif
+  // What the sky does not reach is lit a little by the walls and streets around it.
+  irradiance = irradiance * gSeen * gCavity + uBounce * (1.0 - gSeen) * (0.55 + 0.45 * gCavity);
+  radiance *= mix(gCavity, 1.0, 0.3);`;
 
 /** Street lamps light everything below them; walls get less than the ground. */
 const LAMPLIGHT = /* glsl */ `
   if (uNight > 0.0) {
-    vec3 lampSpot = vFogView * mat3(viewMatrix) + cameraPosition;
-    float lampFace = 0.32 + 0.68 * max((normal * mat3(viewMatrix)).y, 0.0);
-    reflectedLight.directDiffuse += lampAt(lampSpot) * uNight * lampFace * (1.0 - smoothstep(4.5, 12.0, vFogHeight)) * diffuseColor.rgb;
+    float lampFace = 0.32 + 0.68 * max(worldNormal.y, 0.0);
+    reflectedLight.directDiffuse += lampAt(gSpot) * uNight * lampFace * gCavity * (1.0 - smoothstep(4.5, 12.0, vFogHeight)) * diffuseColor.rgb;
   }`;
 
 const WET_PARS = /* glsl */ `
   uniform sampler2D uMirror; uniform mat4 uMirrorMatrix; uniform float uMirrorOn;
-  float gPuddle = 0.0; vec3 gSpot; vec2 gWorld;
+  float gPuddle = 0.0; vec2 gWorld;
   // Rings where raindrops land.
   vec2 rings(vec2 p) {
     vec2 sum = vec2(0.0);
@@ -113,7 +234,6 @@ const WET_PARS = /* glsl */ `
   }`;
 /** Darkens soaked ground and finds the puddles. Runs right after the surface colour is known. */
 const WET_COLOUR = /* glsl */ `
-  gSpot = vFogView * mat3(viewMatrix) + cameraPosition;
   gWorld = gSpot.xz + uOrigin;
   if (uWet > 0.0) {
     float low = texture2D(uNoise, gWorld / 64.0).r * 0.7 + texture2D(uNoise, gWorld * (73.0 / 1024.0)).g * 0.3;
@@ -143,7 +263,7 @@ const WET_LIGHT = /* glsl */ `
     reflectedLight.directDiffuse *= 1.0 - amount * 0.7; reflectedLight.indirectDiffuse *= 1.0 - amount * 0.7;
   }`;
 
-export interface Patch { vertexPars?: string; /** Moves `transformed` before it is placed. */ shape?: string; vertex?: string; pars?: string; colour?: string; rough?: string; metal?: string; normal?: string; emissive?: string }
+export interface Patch { /** How much light shines through, for leaves. */ thin?: number; vertexPars?: string; /** Moves `transformed` before it is placed. */ shape?: string; vertex?: string; pars?: string; colour?: string; rough?: string; metal?: string; normal?: string; emissive?: string }
 
 /** Adds our own shading to a standard material without copying three's shaders. `floor` materials get wet. */
 export function patched<M extends THREE.MeshStandardMaterial>(material: M, key: string, p: Patch = {}, floor = false): M {
@@ -151,11 +271,12 @@ export function patched<M extends THREE.MeshStandardMaterial>(material: M, key: 
     Object.assign(s.uniforms, airUniforms);
     const put = (code: string, after: string, extra?: string) => (extra ? code.replace(`#include <${after}>`, `#include <${after}>\n${extra}`) : code);
     s.vertexShader = put(put(put(s.vertexShader, 'common', p.vertexPars), 'begin_vertex', p.shape), 'project_vertex', p.vertex);
-    let f = put(s.fragmentShader, 'common', `${PARS}\n${floor ? WET_PARS : ''}\n${p.pars ?? ''}`);
-    f = put(f, 'color_fragment', (p.colour ?? '') + (floor ? WET_COLOUR : ''));
+    let f = put(s.fragmentShader, 'common', `${p.thin ? `#define THIN ${p.thin.toFixed(2)}` : ''}\n${PARS}\n${floor ? WET_PARS : ''}\n${p.pars ?? ''}`);
+    f = put(f, 'color_fragment', BEGIN + (p.colour ?? '') + (floor ? WET_COLOUR : ''));
     f = put(f, 'roughnessmap_fragment', (p.rough ?? '') + (floor ? WET_ROUGH : ''));
     f = put(f, 'metalnessmap_fragment', p.metal);
     f = put(f, 'normal_fragment_maps', p.normal);
+    f = f.replace('#include <lights_fragment_begin>', LIGHTS).replace('#include <lights_fragment_maps>', REFLECTED);
     f = put(f, 'lights_fragment_end', LAMPLIGHT + (floor ? WET_LIGHT : ''));
     s.fragmentShader = put(f, 'emissivemap_fragment', p.emissive);
   };

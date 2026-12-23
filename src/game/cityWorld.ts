@@ -7,12 +7,13 @@ import type { Place } from '../sim/world/districts.ts';
 import { lightAt, LENS } from '../sim/traffic/signals.ts';
 import { CHUNK, type RoadMap, type Vec } from '../sim/world/roads.ts';
 import { facadeMaterial, groundMaterial, leafMaterial, propMaterial, signMaterial } from './cityMaterials.ts';
+import type { CasterKind } from './casters.ts';
 import { InstanceList, InstancePool, STRIDE, type Source } from './instancePool.ts';
 import { buildingShapes, carGeometry, furnitureModels, lampDot, shadeGeometry, shadeMaterial, signalArm, signalHead, treeModels } from './propModels.ts';
 import { LandWorld } from './landWorld.ts';
 import { GLOW_STRIDE, LampMap } from './lampMap.ts';
 import { NOT_MIRRORED } from './mirror.ts';
-import { asFloor } from './scene.ts';
+import { asFloor, lastFirst } from './floors.ts';
 import { signArea, signAtlas } from './signs.ts';
 import { leafTexture } from './textures.ts';
 
@@ -63,8 +64,8 @@ export class CityWorld {
 
   constructor(scene: THREE.Scene, settings: SettingsRegistry, world: RAPIER.World, anisotropy: number) {
     this.world = world;
-    this.land = new LandWorld(scene, world, anisotropy);
-    this.groundMat = groundMaterial(anisotropy);
+    this.land = new LandWorld(scene, world);
+    this.groundMat = groundMaterial();
     scene.add(this.group);
     this.makePools(anisotropy);
 
@@ -86,8 +87,8 @@ export class CityWorld {
 
   private makePools(anisotropy: number): void {
     const facade = facadeMaterial(), prop = propMaterial(), leaves = leafMaterial(leafTexture()), leavesFar = leafMaterial(null), shade = shadeMaterial();
-    const pool = (id: string, g: THREE.BufferGeometry, m: THREE.Material, capacity: number, shadow: boolean) => {
-      const p = new InstancePool(g, m, capacity, shadow);
+    const pool = (id: string, g: THREE.BufferGeometry, m: THREE.Material, capacity: number, shadow: CasterKind | false) => {
+      const p = new InstancePool(g, m, capacity, shadow || null);
       this.pools.set(id, p);
       this.group.add(p.mesh);
     };
@@ -95,7 +96,7 @@ export class CityWorld {
 
     const shapes = buildingShapes(), room = { box: 26000, gable: 5000, wedge: 6000, cylinder: 1200 };
     for (const s of ['box', 'gable', 'wedge', 'cylinder'] as const) {
-      pool(s, shapes[s], facade, room[s], true);
+      pool(s, shapes[s], facade, room[s], 'building');
       layer(s, 'buildings', s, 0, FAR);
       layer(`${s}+`, 'buildings', s, 0, 260);
     }
@@ -105,10 +106,10 @@ export class CityWorld {
     const trees = treeModels();
     for (const t of TREES) {
       const near = t === 'bush' ? 70 : 105, far = t === 'bush' ? 260 : FAR;
-      pool(`${t}Wood`, trees[t].wood, t === 'conifer' || t === 'palm' ? leavesFar : prop, 1500, true);
+      pool(`${t}Wood`, trees[t].wood, t === 'conifer' || t === 'palm' ? leavesFar : prop, 1500, 'solid');
       layer(t, 'trees', `${t}Wood`, 0, near);
       for (const near of [`${t}Wood`, `${t}Leaves`]) this.pools.get(near)?.mesh.layers.set(NOT_MIRRORED);
-      if (t !== 'conifer' && t !== 'palm') { pool(`${t}Leaves`, trees[t].leaves, leaves, 1500, true); layer(t, 'trees', `${t}Leaves`, 0, near); }
+      if (t !== 'conifer' && t !== 'palm') { pool(`${t}Leaves`, trees[t].leaves, leaves, 1500, 'leaf'); layer(t, 'trees', `${t}Leaves`, 0, near); }
       pool(`${t}Far`, trees[t].far, leavesFar, t === 'bush' ? 2500 : 7000, false);
       // Three steps: leaves up close, lumps in the middle, a few triangles beyond.
       const mid = t === 'bush' ? FAR : 330;
@@ -116,7 +117,7 @@ export class CityWorld {
       if (t !== 'bush') { pool(`${t}Dot`, trees[t].dot, leavesFar, t === 'conifer' ? 20000 : 8000, false); layer(t, 'trees', `${t}Dot`, mid, FAR); }
     }
     for (const c of CARS) {
-      pool(c, carGeometry(c, true), prop, 500, true);
+      pool(c, carGeometry(c, true), prop, 500, 'solid');
       pool(`${c}Far`, carGeometry(c, false), prop, 1500, false);
       layer(c, 'parked', c, 0, 75);
       pool(`${c}Dot`, carGeometry(c, false, true), prop, 1500, false);
@@ -129,16 +130,16 @@ export class CityWorld {
     }
     const reach: Partial<Record<PropKind, number>> = { lamp: 420, lampTall: 900, mast: FAR, crane: FAR, tank: 500, boat: 500, signal: 450, cactus: 420, rock: 600, bale: 500 };
     for (const [kind, g] of Object.entries(furnitureModels()) as [PropKind, THREE.BufferGeometry][]) {
-      pool(kind, g, prop, kind === 'lamp' ? 4000 : 1200, true);
+      pool(kind, g, prop, kind === 'lamp' ? 4000 : 1200, 'solid');
       const building = kind === 'mast' || kind === 'crane' || kind === 'tank' || kind === 'boat';
       const grown = kind === 'cactus' || kind === 'rock' || kind === 'bale';
       layer(kind, building ? 'buildings' : grown ? 'trees' : 'furniture', kind, 0, reach[kind] ?? 160);
     }
     // Beyond their poles, lamps go on as points of light down the road.
     for (const kind of ['lamp', 'lampTall'] as const) { pool(`${kind}Dot`, lampDot(kind), prop, 5000, false); layer(kind, 'furniture', `${kind}Dot`, reach[kind]!, FAR); }
-    pool('signalArm', signalArm(), prop, 1200, true);
+    pool('signalArm', signalArm(), prop, 1200, 'solid');
     layer('signalArm', 'furniture', 'signalArm', 0, 450);
-    pool('signalHead', signalHead(), prop, 1200, true);
+    pool('signalHead', signalHead(), prop, 1200, 'solid');
     layer('signalHead', 'furniture', 'signalHead', 0, 450);
     const plate = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
     pool('sign', plate, signMaterial(signAtlas(anisotropy)), 4000, false);
@@ -183,6 +184,7 @@ export class CityWorld {
     const packed = new Map([...lists].map(([id, l]): [string, Source] => [id, { data: l.pack(), x: at.x, z: at.z }]));
     const live: Live = { cx, cz, x: at.x, z: at.z, lists: packed, ground: this.ground(content, at), solids, glows: new Float32Array(glows), content };
     this.live.set(key, live);
+    this.loads++;
     this.land.load(key, cx, cz, at, content.wild);
     this.place(live);
     this.lampsDue = true;
@@ -260,18 +262,29 @@ export class CityWorld {
     if (id.startsWith('skyline')) {
       const which = id === 'skyline' ? 'box' : 'cylinder';
       if (this.on.buildings && this.skyline) for (const [key, s] of this.sky) if (s && !this.live.has(key.slice(which.length + 1)) && key.startsWith(which)) p.add(s, 0, FAR);
-    } else for (const l of this.layers) {
+    } else { const near = this.nearest(); for (const l of this.layers) {
       if (l.pool !== id || !this.on[l.group]) continue;
       const from = l.from * this.detail, to = l.to * this.detail;
-      for (const c of this.live.values()) {
+      // Nearest chunks first, so what they hide need not be painted.
+      for (const c of near) {
         const list = c.lists.get(l.list);
         if (!list) continue;
         const d = Math.hypot(c.x - this.at.x, c.z - this.at.z);
         if (d - 190 < to && d + 190 > from) p.add(list, from, to);
       }
-    }
+    } }
     p.end(this.origin);
+    if (id === 'box') this.changed = true;
   }
+  /** Buildings came or went since the last time somebody asked. */
+  changed = true;
+  private near: { at: string; list: Live[] } = { at: '', list: [] };
+  private nearest(): Live[] {
+    const at = `${this.at.x},${this.at.z},${this.live.size},${this.loads}`;
+    if (this.near.at !== at) this.near = { at, list: [...this.live.values()].sort((a, b) => Math.hypot(a.x - this.at.x, a.z - this.at.z) - Math.hypot(b.x - this.at.x, b.z - this.at.z)) };
+    return this.near.list;
+  }
+  private loads = 0;
 
   /** The pools of light under the lamps near the car. */
   private fillLamps(): void {
@@ -381,7 +394,7 @@ export class CityWorld {
     put('uv', b.uv, 2);
     put('aKind', b.kind, 1);
     const index = g.getIndex()!;
-    index.array.set(b.index.subarray(0, b.indices));
+    lastFirst(b.index, b.indices, index.array);
     index.clearUpdateRanges();
     index.addUpdateRange(0, b.indices);
     index.needsUpdate = true;
@@ -401,7 +414,6 @@ export class CityWorld {
     // Blocks reach up to half a chunk past the chunk they belong to.
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 330);
     const mesh = new THREE.Mesh(g, this.groundMat as THREE.Material);
-    mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
     asFloor(mesh, 2);
     this.group.add(mesh);

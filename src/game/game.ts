@@ -35,6 +35,7 @@ import { Radio } from './radio.ts';
 import { RainStreaks } from './rain.ts';
 import { RoadWorld } from './roadWorld.ts';
 import { SceneView } from './scene.ts';
+import { loadSurfaces } from './surfaces.ts';
 import { TestPad } from './testPad.ts';
 import { TrafficWorld } from './trafficWorld.ts';
 import { PeopleWorld } from './peopleWorld.ts';
@@ -45,9 +46,10 @@ import { createPhysics, STEP, Vehicle } from './vehicle.ts';
 const SHIFT_AT = 2000;
 
 export class Game {
-  static async create(canvas: HTMLCanvasElement, ui: HTMLElement): Promise<Game> {
-    const { world, ground } = await createPhysics();
-    return new Game(canvas, ui, world, ground);
+  static async create(canvas: HTMLCanvasElement, ui: HTMLElement, progress: (share: number) => void = () => {}): Promise<Game> {
+    const { world, ground } = await createPhysics(), game = new Game(canvas, ui, world, ground);
+    await loadSurfaces(game.view.renderer, progress);
+    return game;
   }
 
   readonly settings = new SettingsRegistry(safeStorage());
@@ -144,7 +146,7 @@ export class Game {
     const query = new URLSearchParams(location.search);
     if (query.get('map') === 'pad') this.pad = new TestPad(this.view.scene, this.world, RAPIER);
     else {
-      this.roads = new RoadWorld(this.view.scene, this.settings, 0, this.view.renderer.capabilities.getMaxAnisotropy());
+      this.roads = new RoadWorld(this.view.scene, this.settings, 0);
       this.city = new CityWorld(this.view.scene, this.settings, this.world, this.view.renderer.capabilities.getMaxAnisotropy());
       this.roads.city = this.city;
       this.traffic = new TrafficWorld(this.view.scene, this.settings, this.world);
@@ -260,8 +262,21 @@ export class Game {
 
   get paused(): boolean { return this.menu.open || this.photo.open; }
 
-  start(): void {
+  /** Gets every shader ready before the first picture, without freezing the page. */
+  async prepare(progress: (share: number) => void): Promise<void> {
+    const { view, air } = this, { renderer, scene, camera, post } = view;
+    air.apply(view, this.roads?.origin ?? ZERO, 0);
+    this.model.showAll();
+    renderer.setRenderTarget(post.target);
+    let turning = true;
+    const from = performance.now(), tick = () => { if (!turning) return; progress(1 - Math.exp(-(performance.now() - from) / 6000)); setTimeout(tick, 100); };
+    tick();
+    try { await renderer.compileAsync(scene, camera); } finally { turning = false; renderer.setRenderTarget(null); }
     this.warmUp();
+    progress(1);
+  }
+
+  start(): void {
     this.last = performance.now();
     this.view.renderer.setAnimationLoop((now) => this.frame(now));
   }
@@ -316,6 +331,7 @@ export class Game {
     this.city?.update(start.x, start.z, Infinity);
     this.car.place(0, 0, start.yaw);
     this.settle();
+    this.view.refresh();
   }
 
   /** What the traffic light shows for north-south traffic at a junction, for tests. */
@@ -345,6 +361,7 @@ export class Game {
       this.traffic?.shift(roads.origin);
       // Both drawing positions move by the same amount, so the picture does not change at all.
       for (const s of [this.prev, this.next]) { s.p.x -= x; s.p.z -= z; }
+      this.view.shifted(x, z);
       this.shifts++;
     }
     const w = this.where;
@@ -444,7 +461,10 @@ export class Game {
     this.carAudio.update(car.drive.rpm, car.load, car.speed, car.skid, this.bump, this.paused);
     if (!this.paused) this.input.rumble(car.skid, Math.min(1, Math.max(0, this.bump - 1) / 5), now);
     this.bump = 0;
-    this.view.render(now);
+    model.settle(true);
+    this.view.carMatrix.compose(p, q, ONE);
+    if (this.city?.changed) { this.city.changed = false; this.view.city.dirty = true; }
+    this.view.render(now, dt);
   }
 
   /** Everything the driver can read: on the screen and on the dashboard. */
@@ -513,7 +533,7 @@ export class Game {
   }
 }
 
-const ZERO = { x: 0, z: 0 };
+const ZERO = { x: 0, z: 0 }, ONE = new THREE.Vector3(1, 1, 1);
 const PARKED: DriveInput = { throttle: 0, brake: 0, handbrake: 1, steer: 0 };
 
 /** The one place chance enters: which city to visit. Letters that look alike are left out. */

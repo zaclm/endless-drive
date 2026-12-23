@@ -31,7 +31,6 @@ export function grainTexture(size: number, low: number, spread: number, blotches
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
-export const tarmacTexture = (anisotropy: number) => grainTexture(256, 196, 58, 14, anisotropy);
 
 /** A clump of leaves with see-through gaps. Grey-white, so each tree can have its own green. */
 export function leafTexture(): THREE.CanvasTexture {

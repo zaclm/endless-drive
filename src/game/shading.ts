@@ -1,0 +1,73 @@
+/** Shader code shared by all surfaces: shadows of the sun, and what the city around a place hides and reflects. */
+export const SUN_PARS = /* glsl */ `
+  uniform highp sampler2DShadow uSunMap; uniform mat4 uSunMatrix[3]; uniform vec4 uSunTexel; uniform float uSunOn; uniform float uSoft;
+  float sunLook(vec2 at, float z, float k) { vec2 q = clamp(at / uSunTexel.w, 0.002, 0.998); return texture(uSunMap, vec3((q.x + k) / 3.0, q.y, z)); }
+  // A soft edge from a few look-ups placed so that the hardware averages four pixels each time.
+  float sunSoft(vec3 q, float k, bool wide) {
+    vec2 uv = q.xy * uSunTexel.w, base = floor(uv + 0.5), f = uv + 0.5 - base; base -= 0.5;
+    if (!wide) {
+      vec2 w0 = 3.0 - 2.0 * f, w1 = 1.0 + 2.0 * f, o0 = (2.0 - f) / w0 - 1.0, o1 = f / w1 + 1.0;
+      return (w0.x * w0.y * sunLook(base + o0, q.z, k) + w1.x * w0.y * sunLook(base + vec2(o1.x, o0.y), q.z, k)
+        + w0.x * w1.y * sunLook(base + vec2(o0.x, o1.y), q.z, k) + w1.x * w1.y * sunLook(base + o1, q.z, k)) / 16.0;
+    }
+    vec3 wx = vec3(4.0 - 3.0 * f.x, 7.0, 1.0 + 3.0 * f.x), wy = vec3(4.0 - 3.0 * f.y, 7.0, 1.0 + 3.0 * f.y);
+    vec3 ox = vec3((3.0 - 2.0 * f.x) / wx.x - 2.0, (3.0 + f.x) / 7.0, f.x / wx.z + 2.0), oy = vec3((3.0 - 2.0 * f.y) / wy.x - 2.0, (3.0 + f.y) / 7.0, f.y / wy.z + 2.0);
+    float sum = 0.0;
+    for (int a = 0; a < 3; a++) for (int b = 0; b < 3; b++) sum += wx[a] * wy[b] * sunLook(base + vec2(ox[a], oy[b]), q.z, k);
+    return sum / 144.0;
+  }
+  /** How much sun reaches a place: 0 in shadow, 1 in the light. */
+  float sunAt(vec3 at, vec3 n) {
+    if (uSunOn < 0.5) return 1.0;
+    float light = 1.0;
+    for (int k = 0; k < 3; k++) {
+      vec3 q = (uSunMatrix[k] * vec4(at + n * uSunTexel[k] * 1.9, 1.0)).xyz;
+      vec2 e = abs(q.xy - 0.5); float edge = max(e.x, e.y);
+      if (edge > 0.492) continue;
+      light = sunSoft(q, float(k), k == 0 && uSoft > 0.5);
+      return k == 2 ? mix(light, 1.0, smoothstep(0.42, 0.492, edge)) : light;
+    }
+    return light;
+  }`;
+
+export const CITY_PARS = /* glsl */ `
+  uniform sampler2D uCity; uniform vec3 uCityArea; uniform vec3 uBounce; uniform float uFine; uniform vec3 uWallLight; uniform vec3 uWallSun; uniform vec3 uSunward;
+  vec4 cityOver(vec2 xz, float lod) {
+    // Seen from above with north up: z runs downwards in the picture.
+    vec2 q = (xz - uCityArea.xy) / uCityArea.z; vec2 e = 0.5 - abs(q);
+    return textureLod(uCity, vec2(q.x, -q.y) + 0.5, lod) * smoothstep(0.0, 0.03, min(e.x, e.y));
+  }
+  /** Share of the sky a surface sees between the buildings around it: 1 in the open, near 0 in a narrow alley. */
+  float skySeen(vec3 at, vec3 n) {
+    float hidden = 0.0; vec2 out2 = n.xz;
+    for (int k = 0; k < 3; k++) {
+      float r = k == 0 ? 7.0 : k == 1 ? 18.0 : 46.0;
+      float h = max(cityOver(at.xz + out2 * r * 0.95, k == 0 ? 1.6 : k == 1 ? 3.0 : 4.3).a - at.y, 0.0) / (r * 1.5);
+      float o = h * h / (1.0 + h * h);
+      hidden = 1.0 - (1.0 - hidden) * (1.0 - o * (k == 0 ? 0.55 : k == 1 ? 0.6 : 0.5));
+    }
+    return 1.0 - hidden;
+  }
+  /** What a mirror at this place shows of the buildings: their colour, and in the last number how much of the sky they hide. */
+  vec4 cityMirror(vec3 at, vec3 r, float rough) {
+    float flatR = length(r.xz);
+    if (uFine < 0.5 || flatR < 0.05) return vec4(0.0);
+    vec2 way = r.xz / flatR; float slope = r.y / flatR, hit = 0.0, d = 5.0, last = 0.0; vec4 got = vec4(0.0);
+    for (int k = 0; k < 9; k++) {
+      vec4 c = cityOver(at.xz + way * d, clamp(log2(d * (0.03 + rough * 0.5)), 0.0, 5.0));
+      float y = at.y + slope * d, in1 = smoothstep(-0.6 - d * 0.02, 0.6 + d * 0.02, c.a - y) * step(0.5, c.a);
+      if (in1 > hit) { got = vec4(c.rgb, y); hit = in1; last = d; }
+      if (hit > 0.98) break;
+      d *= 1.62;
+    }
+    if (hit <= 0.0) return vec4(0.0);
+    // Storeys and windows, so it reads as a house front and not as a slab.
+    vec2 w = at.xz + way * last; float along = dot(w, vec2(-way.y, way.x)), fine = 1.0 - smoothstep(60.0, 220.0, last) - rough * 1.5;
+    float pane = span(fract(got.a / 3.4), 0.28, 0.82, 0.12) * span(fract(along / 3.1), 0.2, 0.8, 0.12);
+    vec3 wall = got.rgb * (uWallLight + uWallSun * max(dot(-way, uSunward.xz), 0.0));
+    vec3 glass = uWallLight * 0.35;
+    #ifdef HAS_NIGHT
+      glass += vec3(1.0, 0.7, 0.4) * uNight * step(hash1(vec2(floor(got.a / 3.4), floor(along / 3.1))), 0.35 * uLit) * 0.9;
+    #endif
+    return vec4(mix(wall, glass, mix(0.42, pane, clamp(fine, 0.0, 1.0))), hit);
+  }`;

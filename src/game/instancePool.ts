@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { casterFor, casters, CASTER_LAYER, HEIGHT_LAYER, type CasterKind } from './casters.ts';
 
 /** Numbers kept per instance: position, scale and turn as a 2x2 floor matrix, height scale, colour, look. */
 export const STRIDE = 15;
@@ -17,33 +18,103 @@ export class InstanceList {
 
 export interface Source { data: Float32Array; x: number; z: number }
 
+/** What the camera can see right now, in drawing coordinates. Four sides are enough: nothing is beyond the far end. */
+export class ViewCone {
+  readonly planes = new Float32Array(16);
+  private last = { x: Infinity, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 0, fov: 0, aspect: 0, high: false };
+  /** Counts up whenever the view has moved enough to look again. */
+  turn = 0;
+  /** Extra metres and degrees on every side, so the choice stays right for a few pictures. */
+  private readonly slack = 5;
+  private p = new THREE.Vector3();
+  private v = new THREE.Vector3();
+
+  /** `high` keeps everything above the picture as well, for wet roads that mirror it. */
+  update(camera: THREE.PerspectiveCamera, high = false): void {
+    camera.updateMatrixWorld();
+    const { last: l, p } = this, q = camera.quaternion;
+    p.setFromMatrixPosition(camera.matrixWorld);
+    const moved = Math.hypot(p.x - l.x, p.y - l.y, p.z - l.z), turned = 1 - Math.abs(q.x * l.qx + q.y * l.qy + q.z * l.qz + q.w * l.qw);
+    // 1 - cos(half angle): three degrees.
+    if (moved < this.slack * 0.5 && turned < 0.00034 && Math.abs(camera.fov - l.fov) < 2 && camera.aspect === l.aspect && high === l.high) return;
+    Object.assign(l, { x: p.x, y: p.y, z: p.z, qx: q.x, qy: q.y, qz: q.z, qw: q.w, fov: camera.fov, aspect: camera.aspect, high });
+    this.turn++;
+    const more = (4 * Math.PI) / 180, up = Math.min(1.5, (camera.fov * Math.PI) / 360 + more), wide = Math.min(1.5, Math.atan(Math.tan((camera.fov * Math.PI) / 360) * camera.aspect) + more);
+    const sides = [[Math.cos(wide), 0, -Math.sin(wide)], [-Math.cos(wide), 0, -Math.sin(wide)], [0, Math.cos(up), -Math.sin(up)], [0, -Math.cos(up), -Math.sin(up)]] as const;
+    sides.forEach(([x, y, z], k) => {
+      const n = this.v.set(x, y, z).applyQuaternion(q);
+      this.planes.set([n.x, n.y, n.z, this.slack - n.dot(p)], k * 4);
+      if (high && k === 3) this.planes.set([0, 0, 0, 1], k * 4);
+    });
+  }
+  /** Forget the last look, for example when the drawing origin moves. */
+  reset(): void { this.last.x = Infinity; }
+}
+
+/** Every pool there is. Before a picture is drawn each one picks what can be seen. */
+export const pools = new Set<InstancePool>();
+
+/** How big a model is around its own origin, for one instance with scale 1. */
+interface Reach { flat: number; low: number; high: number }
+
 /**
- * One model drawn many times in a single draw call. The list is refilled whenever the
- * world around the car changes; the buffers themselves are made once and kept.
+ * One model drawn many times in a single draw call. The full list is refilled whenever the
+ * world around the car changes. Of that list only what the camera can see goes to the graphics
+ * card, nearest first. A second, smaller list holds what is close enough to throw a shadow.
  */
 export class InstancePool {
   readonly mesh: THREE.InstancedMesh<THREE.BufferGeometry, THREE.Material>;
+  /** The same model for the shadow pass. */
+  readonly caster: THREE.InstancedMesh<THREE.BufferGeometry, THREE.Material> | null = null;
   readonly base = { x: 0, z: 0 };
   count = 0;
+  /** Instances sent to the graphics card for this view. */
+  shown = 0;
   /** Instances that did not fit. Must stay 0; the tests check it. */
   lost = 0;
   dirty = true;
+  /** Shadows are thrown up to this far from the base point, in metres. */
+  shadowReach = 130;
   private look: THREE.InstancedBufferAttribute;
+  private all: { matrix: Float32Array; colour: Float32Array; look: Float32Array };
+  private casterLook: THREE.InstancedBufferAttribute | null = null;
   private capacity: number;
+  private reach: Reach;
+  private seen = -1;
+  private room: number;
 
-  constructor(geometry: THREE.BufferGeometry, material: THREE.Material, capacity: number, shadow: boolean) {
+  constructor(geometry: THREE.BufferGeometry, material: THREE.Material, capacity: number, shadow: CasterKind | null) {
     this.capacity = capacity;
+    this.all = { matrix: new Float32Array(capacity * 16), colour: new Float32Array(capacity * 3), look: new Float32Array(capacity * 4) };
     this.mesh = new THREE.InstancedMesh(geometry, material, capacity);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3).setUsage(THREE.DynamicDrawUsage);
     this.look = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage);
     geometry.setAttribute('aLook', this.look);
-    // Instances surround the camera, so testing the whole pool against the view is pointless.
+    // Single instances are tested against the view below, so the pool as a whole never is.
     this.mesh.frustumCulled = false;
-    this.mesh.castShadow = shadow;
-    this.mesh.receiveShadow = true;
     this.mesh.matrixAutoUpdate = false;
     this.mesh.count = 0;
+    geometry.computeBoundingBox();
+    const b = geometry.boundingBox!;
+    this.reach = { flat: Math.hypot(Math.max(-b.min.x, b.max.x), Math.max(-b.min.z, b.max.z)) || 0, low: Number.isFinite(b.min.y) ? b.min.y : 0, high: Number.isFinite(b.max.y) ? b.max.y : 0 };
+    pools.add(this);
+    this.room = shadow ? Math.min(capacity, shadow === 'building' ? capacity : 1500) : 0;
+    if (!shadow) return;
+    const twin = new THREE.BufferGeometry();
+    for (const [name, a] of Object.entries(geometry.attributes)) if (name !== 'aLook') twin.setAttribute(name, a);
+    twin.setIndex(geometry.getIndex());
+    this.casterLook = new THREE.InstancedBufferAttribute(new Float32Array(this.room * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    twin.setAttribute('aLook', this.casterLook);
+    const c = (this.caster = new THREE.InstancedMesh(twin, casterFor(shadow, material), this.room));
+    c.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    if (shadow === 'building') c.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.room * 3), 3).setUsage(THREE.DynamicDrawUsage);
+    c.frustumCulled = false;
+    c.matrixAutoUpdate = false;
+    c.layers.set(CASTER_LAYER);
+    if (shadow === 'building') { c.layers.enable(HEIGHT_LAYER); this.shadowReach = Infinity; }
+    c.count = 0;
+    casters.add(c);
   }
 
   begin(x: number, z: number): void {
@@ -56,7 +127,7 @@ export class InstancePool {
   /** `tilt` is how far their front rises per metre, for cars on a hill. */
   add(from: Source, near: number, far: number, tilt = 0): void {
     const { data } = from, ox = from.x - this.base.x, oz = from.z - this.base.z;
-    const m = this.mesh.instanceMatrix.array, c = this.mesh.instanceColor!.array, l = this.look.array;
+    const m = this.all.matrix, c = this.all.colour, l = this.all.look;
     const n2 = near * near, f2 = far * far;
     for (let i = 0; i < data.length; i += STRIDE) {
       const x = data[i]! + ox, z = data[i + 2]! + oz, d = x * x + z * z;
@@ -72,21 +143,80 @@ export class InstancePool {
     }
   }
   end(origin: { x: number; z: number }): void {
-    // An empty pool draws one invisible instance, so its buffers reach the graphics card at
-    // the start of the game and not in the middle of a drive.
-    if (!this.count) this.mesh.instanceMatrix.array.fill(0, 0, 16);
-    this.mesh.count = Math.max(1, this.count);
-    for (const [attr, size] of [[this.mesh.instanceMatrix, 16], [this.mesh.instanceColor!, 3], [this.look, 4]] as const) {
-      attr.clearUpdateRanges();
-      attr.addUpdateRange(0, this.mesh.count * size);
-      attr.needsUpdate = true;
-    }
+    this.seen = -1;
     this.dirty = false;
+    this.fillCaster();
     this.place(origin);
   }
+
+  private fillCaster(): void {
+    const { caster: c, all, casterLook: look } = this;
+    if (!c || !look) return;
+    const m = c.instanceMatrix.array, to = c.instanceColor?.array, r2 = this.shadowReach ** 2;
+    let n = 0;
+    for (let k = 0; k < this.count && n < this.room; k++) {
+      const a = k * 16, x = all.matrix[a + 12]!, z = all.matrix[a + 14]!;
+      if (x * x + z * z > r2) continue;
+      for (let q = 0; q < 16; q++) m[n * 16 + q] = all.matrix[a + q]!;
+      for (let q = 0; q < 4; q++) look.array[n * 4 + q] = all.look[k * 4 + q]!;
+      if (to) for (let q = 0; q < 3; q++) to[n * 3 + q] = all.colour[k * 3 + q]!;
+      n++;
+    }
+    c.count = Math.max(1, n);
+    if (!n) m.fill(0, 0, 16);
+    send(c.instanceMatrix, c.count * 16);
+    send(look, c.count * 4);
+    if (c.instanceColor) send(c.instanceColor, c.count * 3);
+  }
+
+  /** Sends what the camera sees to the graphics card, if the view or the list has changed. */
+  show(view: ViewCone): void {
+    if (this.seen === view.turn) return;
+    this.seen = view.turn;
+    const { all, planes = view.planes, reach } = { all: this.all, reach: this.reach, planes: view.planes };
+    const m = this.mesh.instanceMatrix.array, c = this.mesh.instanceColor!.array, l = this.look.array, from = all.matrix;
+    const ox = this.mesh.position.x, oz = this.mesh.position.z;
+    let n = 0;
+    for (let k = 0; k < this.count; k++) {
+      const a = k * 16, sx = Math.max(Math.abs(from[a]!) + Math.abs(from[a + 2]!), Math.abs(from[a + 8]!) + Math.abs(from[a + 10]!)), sy = from[a + 5]!;
+      const x = from[a + 12]! + ox, z = from[a + 14]! + oz, half = ((reach.high - reach.low) / 2) * sy, y = from[a + 13]! + reach.low * sy + half, flat = reach.flat * sx;
+      let out = false;
+      for (let p = 0; p < 16; p += 4) {
+        const nx = planes[p]!, ny = planes[p + 1]!, nz = planes[p + 2]!;
+        // A standing cylinder against the plane: how far its nearest point reaches over.
+        if (nx * x + ny * y + nz * z + planes[p + 3]! + Math.abs(ny) * half + Math.sqrt(1 - ny * ny) * flat < 0) { out = true; break; }
+      }
+      if (out) continue;
+      const b = n * 16;
+      m[b] = from[a]!; m[b + 2] = from[a + 2]!; m[b + 5] = sy; m[b + 8] = from[a + 8]!; m[b + 9] = from[a + 9]!; m[b + 10] = from[a + 10]!; m[b + 12] = from[a + 12]!; m[b + 13] = from[a + 13]!; m[b + 14] = from[a + 14]!; m[b + 15] = 1;
+      c[n * 3] = all.colour[k * 3]!; c[n * 3 + 1] = all.colour[k * 3 + 1]!; c[n * 3 + 2] = all.colour[k * 3 + 2]!;
+      const e = n * 4, g = k * 4;
+      l[e] = all.look[g]!; l[e + 1] = all.look[g + 1]!; l[e + 2] = all.look[g + 2]!; l[e + 3] = all.look[g + 3]!;
+      n++;
+    }
+    this.shown = n;
+    // An empty pool draws one invisible instance, so its buffers and shader reach the graphics
+    // card at the start of the game and not in the middle of a drive.
+    if (!n) m.fill(0, 0, 16);
+    this.mesh.count = Math.max(1, n);
+    send(this.mesh.instanceMatrix, this.mesh.count * 16);
+    send(this.mesh.instanceColor!, this.mesh.count * 3);
+    send(this.look, this.mesh.count * 4);
+  }
+
   /** Follows a moved drawing origin without touching the instances. */
   place(origin: { x: number; z: number }): void {
-    this.mesh.position.set(this.base.x - origin.x, 0, this.base.z - origin.z);
-    this.mesh.updateMatrix();
+    for (const m of [this.mesh, this.caster]) {
+      if (!m) continue;
+      m.position.set(this.base.x - origin.x, 0, this.base.z - origin.z);
+      m.updateMatrix();
+      m.matrixWorldNeedsUpdate = true;
+    }
   }
+}
+
+function send(a: THREE.BufferAttribute, n: number): void {
+  a.clearUpdateRanges();
+  a.addUpdateRange(0, n);
+  a.needsUpdate = true;
 }

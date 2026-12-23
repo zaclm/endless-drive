@@ -56,12 +56,12 @@ export function personGeometry(kind: 'a' | 'b', near: boolean): THREE.BufferGeom
   return g;
 }
 
-const ATTRIBUTES = 'attribute vec4 aPaint; attribute vec3 aLimb; attribute vec4 aLook;';
+export const ATTRIBUTES = 'attribute vec4 aPaint; attribute vec3 aLimb; attribute vec4 aLook;';
 /**
  * aLook: x is the step (a full circle is two steps), y how big the steps are, z and w choose
  * the colours. A foot swings forward with a bent knee and is planted with a straight one.
  */
-const STRIDE = /* glsl */ `
+export const STEP = /* glsl */ `
   { float swing = sin(aLook.x), big = aLook.y, side = sign(aLimb.z);
     if (side != 0.0) {
       bool arm = abs(aLimb.z) > 1.5;
@@ -79,7 +79,7 @@ const STRIDE = /* glsl */ `
 export function personMaterial(): THREE.MeshStandardMaterial {
   return patched(new THREE.MeshStandardMaterial({ roughness: 0.88 }), 'person', {
     vertexPars: `${ATTRIBUTES} varying vec4 vPart; varying vec2 vWho;`,
-    shape: STRIDE,
+    shape: STEP,
     vertex: 'vPart = aPaint; vWho = aLook.zw;',
     pars: `varying vec4 vPart; varying vec2 vWho;
       vec3 pickOne(float h, vec3 a, vec3 b, vec3 c, vec3 d) { return h < 0.35 ? a : h < 0.6 ? b : h < 0.8 ? c : d; }`,
@@ -89,13 +89,5 @@ export function personMaterial(): THREE.MeshStandardMaterial {
       else if (zone > 2.5) diffuseColor.rgb = mix(vec3(0.6, 0.36, 0.25), vec3(0.1, 0.05, 0.032), pow(fract(vWho.y * 7.3), 1.5));
       else if (zone > 1.5) diffuseColor.rgb = pickOne(vWho.x, vec3(0.02, 0.032, 0.07), vec3(0.018, 0.018, 0.02), vec3(0.24, 0.18, 0.11), vec3(0.09, 0.09, 0.1)); }`,
   });
-}
-/** The same steps for the shadow. */
-export function personShadow(): THREE.MeshDepthMaterial {
-  const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
-  m.onBeforeCompile = (s) => {
-    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${ATTRIBUTES}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${STRIDE}`);
-  };
-  return m;
 }
 export const COATS: readonly number[] = [0x2b2f36, 0x3d4a5c, 0x7a2f2c, 0xc9c3b6, 0x55624a, 0x8a6a45, 0x1f2d4a, 0xb8443a, 0xe0dcd2, 0x6b7f8f, 0xd2a23c, 0x7f5a7a, 0x2f5a52, 0x4a4540];

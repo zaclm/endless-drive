@@ -133,3 +133,9 @@ select, input[type='text'], input[type='search'] { background: #1d232d; border: 
 .advice ol { margin: 0.3rem 0 0; padding-left: 1.2rem; }
 .advice li { margin-top: 0.3rem; }
 .title .advice { position: absolute; right: 14px; top: 46px; width: min(400px, 40vw); margin: 0; background: var(--panel); }
+
+.loading { position: fixed; inset: 0; z-index: 30; display: grid; place-content: center; gap: 1rem; background: #0d1117; }
+.loading b { font-size: clamp(2.2rem, 6vw, 4rem); letter-spacing: -0.03em; line-height: 1; }
+.loading div { height: 3px; border-radius: 2px; background: rgb(255 255 255 / 0.12); overflow: hidden; }
+.loading i { display: block; height: 100%; width: 4%; background: var(--accent); transition: width 0.25s ease-out; }
+.loading span { color: var(--dim); font-size: 14px; }

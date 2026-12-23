@@ -1,0 +1,92 @@
+import * as THREE from 'three';
+import { airUniforms } from './air.ts';
+
+/** Surfaces made by art/textures.py. Their place in the list is their number in the shaders. */
+export const GROUNDS = ['asphalt', 'asphalt_old', 'pavement', 'granite', 'concrete', 'grass', 'gravel'] as const;
+export const WALLS = ['plaster', 'brick', 'stone', 'panel', 'corrugated', 'boards', 'shingles', 'roofing', 'marble'] as const;
+/** Metres covered by one tile. */
+const TILE: Record<(typeof GROUNDS)[number] | (typeof WALLS)[number], number> = {
+  asphalt: 3, asphalt_old: 5, pavement: 3, granite: 2.4, concrete: 4, grass: 2, gravel: 2.5,
+  plaster: 3, brick: 2.08, stone: 3.2, panel: 3, corrugated: 2, boards: 2.4, shingles: 2, roofing: 4, marble: 2.4,
+};
+/** Rooms seen through windows, made by art/rooms.py. The first eight are homes and offices, the others shops. */
+export const ROOMS = 16;
+
+const glslList = (name: string, v: readonly number[]) => `const float ${name}[${v.length}] = float[${v.length}](${v.map((x) => x.toFixed(3)).join(', ')});`;
+const sampler = (name: string) => `uniform sampler2DArray ${name};`;
+/** Colours are stored as square roots, which keeps dark tones fine and is quick to undo. */
+export const WALL_PARS = `${sampler('uWall')} ${sampler('uWallN')} ${sampler('uRooms')} ${glslList('WALL_TILE', WALLS.map((w) => TILE[w]))}`;
+export const GROUND_PARS = `${sampler('uGround')} ${sampler('uGroundN')} ${glslList('GROUND_TILE', GROUNDS.map((g) => TILE[g]))}
+  const float GROUND_MEAN[${GROUNDS.length}] = float[${GROUNDS.length}](0.043, 0.07, 0.319, 0.294, 0.317, 0.058, 0.2);`;
+
+const image = async (name: string, side?: number): Promise<ImageBitmap> => {
+  const answer = await fetch(`./tex/${name}.webp`);
+  if (!answer.ok) throw new Error(`Picture ${name} is missing`);
+  return createImageBitmap(await answer.blob(), { imageOrientation: 'flipY', colorSpaceConversion: 'none', premultiplyAlpha: 'none', ...(side ? { resizeWidth: side, resizeHeight: side, resizeQuality: 'high' as const } : {}) });
+};
+
+/** Loads all surface pictures and sorts them into stacks on the graphics card, so one draw call can use any of them. */
+export async function loadSurfaces(renderer: THREE.WebGLRenderer, progress: (share: number) => void): Promise<void> {
+  const small = Math.min(renderer.capabilities.maxTextureSize, 8192) < 4096;
+  const stacks: [names: readonly string[], size: number, into: 'uGround' | 'uWall'][] = [[GROUNDS, small ? 512 : 1024, 'uGround'], [WALLS, 512, 'uWall']];
+  const total = (GROUNDS.length + WALLS.length) * 2 + ROOMS;
+  let done = 0;
+  const step = <T>(p: Promise<T>): Promise<T> => p.then((v) => { progress(++done / total); return v; });
+  const painter = new Painter(renderer);
+  const jobs: Promise<void>[] = [];
+  for (const [names, size, into] of stacks) {
+    const colour = stack(size, names.length, renderer), data = stack(size, names.length, renderer);
+    airUniforms[into].value = colour.texture;
+    airUniforms[`${into}N`].value = data.texture;
+    names.forEach((n, k) => {
+      jobs.push(step(image(n, size)).then((b) => painter.colour(b, colour, k)), step(image(`${n}.n`, size * 2)).then((b) => painter.data(b, data, k)));
+    });
+  }
+  const rooms = stack(512, ROOMS, renderer);
+  airUniforms.uRooms.value = rooms.texture;
+  for (let k = 0; k < ROOMS; k++) jobs.push(step(image(`rooms/${String(k).padStart(2, '0')}`)).then((b) => painter.colour(b, rooms, k)));
+  await Promise.all(jobs);
+  painter.dispose();
+}
+
+function stack(size: number, layers: number, renderer: THREE.WebGLRenderer): THREE.WebGLArrayRenderTarget {
+  const t = new THREE.WebGLArrayRenderTarget(size, size, layers, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()) });
+  return t;
+}
+
+/** Copies a loaded picture into one layer of a stack. */
+class Painter {
+  private scene = new THREE.Scene();
+  private camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private quad: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  private renderer: THREE.WebGLRenderer;
+  private one: THREE.ShaderMaterial;
+  private four: THREE.ShaderMaterial;
+  constructor(renderer: THREE.WebGLRenderer) {
+    this.renderer = renderer;
+    const make = (body: string) => new THREE.ShaderMaterial({ uniforms: { tIn: { value: null } }, depthTest: false, depthWrite: false, toneMapped: false, vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: `varying vec2 vUv; uniform sampler2D tIn; void main() { ${body} }` });
+    this.one = make('vec3 c = texture2D(tIn, vUv).rgb; c = mix(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, vec3(lessThan(c, vec3(0.04045)))); gl_FragColor = vec4(sqrt(c), 1.0);');
+    // Four grey pictures side by side become the four channels of one.
+    this.four = make('vec2 q = vUv * 0.5; gl_FragColor = vec4(texture2D(tIn, q + vec2(0.0, 0.5)).g, texture2D(tIn, q + 0.5).g, texture2D(tIn, q).g, texture2D(tIn, q + vec2(0.5, 0.0)).g);');
+    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.one);
+    this.quad.frustumCulled = false;
+    this.scene.add(this.quad);
+  }
+  colour(b: ImageBitmap, to: THREE.WebGLArrayRenderTarget, layer: number): void { this.paint(this.one, b, to, layer); }
+  data(b: ImageBitmap, to: THREE.WebGLArrayRenderTarget, layer: number): void { this.paint(this.four, b, to, layer); }
+  private paint(m: THREE.ShaderMaterial, b: ImageBitmap, to: THREE.WebGLArrayRenderTarget, layer: number): void {
+    const t = new THREE.Texture(b);
+    t.flipY = false;
+    t.generateMipmaps = false;
+    t.minFilter = t.magFilter = THREE.NearestFilter;
+    t.needsUpdate = true;
+    m.uniforms.tIn!.value = t;
+    this.quad.material = m;
+    this.renderer.setRenderTarget(to, layer);
+    this.renderer.render(this.scene, this.camera);
+    this.renderer.setRenderTarget(null);
+    t.dispose();
+    b.close();
+  }
+  dispose(): void { this.one.dispose(); this.four.dispose(); this.quad.geometry.dispose(); }
+}

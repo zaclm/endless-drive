@@ -31,6 +31,7 @@ export class Atmosphere {
   private hurry = 1;
   private saving = false;
   private light = new THREE.Color();
+  private tint = new THREE.Color();
   private rainLight = new THREE.Color();
 
   constructor(settings: SettingsRegistry) {
@@ -111,14 +112,18 @@ export class Atmosphere {
     view.sunward.normalize();
     view.sun.color.copy(this.light);
     view.sun.intensity = s.lightPower;
-    view.sun.shadow.autoUpdate = s.lightPower > 0.02;
     view.ambient.color.setRGB(...s.ambientSky);
     view.ambient.groundColor.setRGB(...s.ambientGround);
     view.ambient.intensity = 1.6 + this.flash * 3.5 * (0.3 + s.night);
     const lit = this.flash * 0.22;
     view.fog.color.setRGB(s.horizon[0] + lit * 0.85, s.horizon[1] + lit * 0.92, s.horizon[2] + lit);
     view.fog.near = visibility(fog);
-    view.renderer.toneMappingExposure = lerp(1.5, 1.3, s.night);
+    view.post.exposure = lerp(1.35, 1.15, s.night);
+    view.sun.intensity = s.lightPower * 1.45;
+    const power = s.lightPower * Math.max(0, view.sunward.y * 0.5 + 0.3);
+    u.uBounce.value.setRGB(...s.ambientGround).multiplyScalar(0.9).add(this.tint.setRGB(...s.ambientSky).multiplyScalar(0.3)).add(this.tint.copy(this.light).multiplyScalar(power * 0.16));
+    u.uWallLight.value.setRGB(...s.ambientSky).multiplyScalar(0.55).add(this.tint.setRGB(...s.horizon).multiplyScalar(0.35));
+    u.uWallSun.value.copy(this.light).multiplyScalar(s.lightPower * 0.3);
 
     u.uNight.value = night;
     u.uLit.value = windowsLit(this.hour);

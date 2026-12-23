@@ -8,6 +8,7 @@ export const MAX_INDEX = 9000;
 /** Reusable buffers. One of these is filled again and again instead of creating garbage. */
 export class MeshBuffer {
   readonly pos = new Float32Array(MAX_VERTS * 3);
+  /** Metres across the road from its middle, plus 100 times the class of road (see LANES), and metres along it. */
   readonly uv = new Float32Array(MAX_VERTS * 2);
   readonly colour = new Uint8Array(MAX_VERTS * 4);
   readonly index = new Uint16Array(MAX_INDEX);
@@ -21,6 +22,7 @@ type Rgb = readonly [number, number, number];
 /** Colours are picked by eye (sRGB) but lighting needs them linear. */
 const rgb = (...c: Rgb): Rgb => c.map((v) => Math.round(255 * (v / 255) ** 2.2)) as unknown as Rgb;
 const TARMAC: Record<RoadClass, Rgb> = { street: rgb(92, 94, 98), avenue: rgb(80, 82, 86), highway: rgb(104, 105, 108) };
+const PLAIN: ReadonlySet<Rgb> = new Set(Object.values(TARMAC));
 const WHITE = rgb(235, 235, 228);
 const YELLOW = rgb(236, 178, 48);
 const MEDIAN = rgb(110, 122, 88), DUST = rgb(196, 160, 116);
@@ -31,6 +33,10 @@ function verge(map: RoadMap, seg: Segment): Rgb {
   const v = c.mix(c.on(seg.axis, seg.line, s), s)[3]! * Math.min(1, c.roadHeight(seg.axis, seg.line, s) / 2);
   return [0, 1, 2].map((k) => MEDIAN[k]! * (1 - v) + DUST[k]! * v) as unknown as Rgb;
 }
+/** Classes of road surface, for the renderer: where wheels run and patches lie. `plain` has no lanes. */
+export const LANES = { street: 0, avenue: 1, highway: 2, plain: 3 } as const;
+/** What a vertex belongs to, in the last byte of its colour. */
+export const SURFACE = { tarmac: 0, median: 128, paint: 255 } as const;
 const STEP = 10;
 const DASH = 4, GAP = 8;
 const ease = (t: number): number => { const k = Math.min(1, Math.max(0, t)); return k * k * (3 - 2 * k); };
@@ -39,16 +45,15 @@ export function buildRoadMesh(map: RoadMap, chunk: ChunkRoads, out: MeshBuffer):
   out.verts = 0;
   out.indices = 0;
   const o = chunk.origin;
-  const vert = (x: number, z: number, c: Rgb, y = 0): number => {
+  const vert = (x: number, z: number, c: Rgb, y = 0, across = LANES.plain * 100, along = 0): number => {
     const n = out.verts++;
     out.pos[n * 3] = x - o.x;
     out.pos[n * 3 + 1] = y;
     out.pos[n * 3 + 2] = z - o.z;
-    // Texture position in world metres, wrapped so it stays precise far from the start.
-    out.uv[n * 2] = (x - Math.floor(o.x / 1024) * 1024) / 8;
-    out.uv[n * 2 + 1] = (z - Math.floor(o.z / 1024) * 1024) / 8;
+    out.uv[n * 2] = across;
+    out.uv[n * 2 + 1] = along;
     out.colour.set(c, n * 4);
-    out.colour[n * 4 + 3] = 255;
+    out.colour[n * 4 + 3] = c === WHITE || c === YELLOW ? SURFACE.paint : PLAIN.has(c) ? SURFACE.tarmac : SURFACE.median;
     return n;
   };
   const tri = (a: number, b: number, c: number): void => {
@@ -58,15 +63,17 @@ export function buildRoadMesh(map: RoadMap, chunk: ChunkRoads, out: MeshBuffer):
   };
 
   /** A ribbon following the road from s0 to s1, between two sideways offsets (positive is right of travel). */
-  const ribbon = (seg: Segment, s0: number, s1: number, a: number | ((s: number) => number), b: number | ((s: number) => number), c: Rgb, step = STEP): void => {
+  const ribbon = (seg: Segment, s0: number, s1: number, a: number | ((s: number) => number), b: number | ((s: number) => number), c: Rgb, step = STEP, lanes: number = LANES[seg.roadClass]): void => {
     if (s1 <= s0) return;
+    // Counted from a round number near this piece, so it stays precise far from the start.
+    const zero = Math.floor(seg.from / 1000) * 1000;
     const n = Math.max(1, Math.ceil((s1 - s0) / step));
     let last = -1;
     for (let k = 0; k <= n; k++) {
       const s = k === n ? s1 : s0 + ((s1 - s0) * k) / n, p = map.point(seg.axis, seg.line, s), y = map.heightOn(seg.axis, seg.line, s);
       const l = typeof a === 'number' ? a : a(s), h = typeof b === 'number' ? b : b(s);
-      const left = vert(p.x - p.dz * l, p.z + p.dx * l, c, y);
-      vert(p.x - p.dz * h, p.z + p.dx * h, c, y);
+      const left = vert(p.x - p.dz * l, p.z + p.dx * l, c, y, lanes * 100 + l, s - zero);
+      vert(p.x - p.dz * h, p.z + p.dx * h, c, y, lanes * 100 + h, s - zero);
       if (last >= 0) { tri(last, last + 1, left); tri(last + 1, left + 1, left); }
       last = left;
     }
@@ -89,7 +96,7 @@ export function buildRoadMesh(map: RoadMap, chunk: ChunkRoads, out: MeshBuffer):
         const t = (s: number) => Math.abs(s - p.s), lo = Math.max(seg.from, p.s + from), hi = Math.min(seg.to, p.s + to);
         // Travelling in direction 1 the right-hand side is the positive one.
         const f = (g: (t: number) => number) => (s: number) => p.sign * g(t(s));
-        if (p.sign > 0) ribbon(seg, lo, hi, f(a), f(b), c, 6); else ribbon(seg, lo, hi, f(b), f(a), c, 6);
+        if (p.sign > 0) ribbon(seg, lo, hi, f(a), f(b), c, 6, LANES.plain); else ribbon(seg, lo, hi, f(b), f(a), c, 6, LANES.plain);
       };
       const middle = (t: number) => 13 + 20 * (1 - ease((t - 72) / 118)), taper = (t: number) => ROADS.highway.half + 1.3 * Math.min(1, (STOP_LENGTH - t) / 40);
       if (!paint) {

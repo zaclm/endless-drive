@@ -76,13 +76,14 @@ export class SkyDome {
     this.renderer = renderer;
     this.pmrem = new THREE.PMREMGenerator(renderer);
     const material = new THREE.ShaderMaterial({
-      uniforms: this.uniforms, fragmentShader: FRAGMENT, side: THREE.DoubleSide, depthTest: false, depthWrite: false, toneMapped: false,
-      vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); }',
+      uniforms: this.uniforms, fragmentShader: FRAGMENT, side: THREE.DoubleSide, depthWrite: false, toneMapped: false,
+      vertexShader: 'varying vec3 vDir; void main() { vDir = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); gl_Position = p.xyww; }',
     });
     const dome = new THREE.BoxGeometry(2, 2, 2);
     this.mesh = new THREE.Mesh(dome, material);
     this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = -1000;
+    // Last of all solid things, at the far end: only what nothing covers is painted.
+    this.mesh.renderOrder = 200;
     const copy = new THREE.Mesh(dome, material);
     copy.frustumCulled = false;
     this.room.add(copy);
@@ -105,6 +106,9 @@ export class SkyDome {
     u.uCloudDark.value.setRGB(s.horizon[0] * 0.62 + s.zenith[0] * 0.2, s.horizon[1] * 0.62 + s.zenith[1] * 0.2, s.horizon[2] * 0.64 + s.zenith[2] * 0.2);
     u.uFloor.value.setRGB(s.ambientGround[0] * 0.2, s.ambientGround[1] * 0.2, s.ambientGround[2] * 0.2);
   }
+
+  /** The graphics card lost the blurred copy. */
+  forget(): void { this.soft = null; }
 
   /** Refreshes the blurred copy when the sky has changed enough to notice, at most every other second. */
   reflections(dt: number): THREE.Texture | null {

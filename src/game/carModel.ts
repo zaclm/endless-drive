@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { rideHeight, standing, type Block, type CarLook, type GarageCar, type Section } from '../sim/car/garage.ts';
 import { clamp, ease, lerp } from '../sim/core/maths.ts';
-import { patched } from './air.ts';
+import { airUniforms, patched } from './air.ts';
+import { Follower } from './casters.ts';
 import { Cockpit } from './cockpit.ts';
 import { loft } from './loft.ts';
 import { joinMeshes } from './merge.ts';
@@ -34,7 +35,7 @@ export class CarModel {
   private interior = new THREE.Group();
   private built: THREE.Object3D[] = [];
   private wheels: THREE.Group[] = [];
-  private beams: THREE.SpotLight[] = [];
+  private followers: { shadow: Follower; group: THREE.Object3D }[] = [];
   private shade: THREE.Mesh;
   private paint = new THREE.MeshPhysicalMaterial({ color: 0x9c1f24, metalness: 0.35, roughness: 0.38, clearcoat: 1, clearcoatRoughness: 0.06 });
   private glass = new THREE.MeshPhysicalMaterial({ color: 0x0b1016, metalness: 0, roughness: 0.05, clearcoat: 1 });
@@ -64,16 +65,12 @@ export class CarModel {
     this.interior.add(this.cockpit.root);
     this.shell.add(this.windscreen.blades);
     this.cockpit.root.add(this.windscreen.glass);
-    for (let k = 0; k < 2; k++) {
-      const beam = new THREE.SpotLight(0xfff0d8, 0, 90, 0.5, 0.65, 1.6);
-      this.root.add(beam, beam.target);
-      this.beams.push(beam);
-    }
     this.shade = new THREE.Mesh(shadeGeometry('sedan'), shadeMaterial());
     this.shade.layers.set(NOT_MIRRORED);
     scene.add(this.root, this.shade);
     // The car takes the light of street lamps like everything else outside.
     for (const m of [this.paint, this.glass]) patched(m, 'carPhysical');
+    this.root.traverse((o) => { o.renderOrder = -20; });
     for (const m of [...Object.values(this.mats), ...this.cockpit.lit]) patched(m, 'car');
     this.windscreen.blades.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) patched(m as THREE.MeshStandardMaterial, 'car'); });
     this.build(car);
@@ -168,16 +165,29 @@ export class CarModel {
     // Wheels keep turning as one piece; the body becomes one piece per material.
     for (const group of [this.shell, this.outside, this.interior, ...this.wheels.map((w) => w.children[0]!)]) this.built.push(...joinMeshes(group));
 
-    this.beams.forEach((beam, k) => {
-      const x = look.head[3] * (k ? -1 : 1);
-      beam.position.set(x, look.head[4] + 0.1, look.head[5] + 0.07);
-      beam.target.position.set(x * 1.6, -0.4, 20);
-    });
+    this.lampAt.set(0, look.head[4] + 0.05, look.head[5] + 0.05);
+    this.castShadows();
     this.shade.geometry.dispose();
     this.shade.geometry = shadeGeometry(look.shade);
     this.windscreen.place(look.cabin[0], look.cabin[1]);
     this.cockpit.build(look, car.dial, spec.redlineRpm);
   }
+
+  /** Gives every solid part of the outside a shadow. It stays the shadow of the whole car when you sit inside. */
+  private castShadows(): void {
+    for (const f of this.followers) f.shadow.remove();
+    this.followers = [];
+    const take = (group: THREE.Object3D) => group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.castShadow) this.followers.push({ shadow: new Follower(m), group }); });
+    take(this.outside);
+    for (const w of this.wheels) take(w);
+    for (const o of this.shell.children) if ((o as THREE.Mesh).isMesh) take(o);
+  }
+  /** After everything has moved: the shadows go where the parts are. */
+  settle(shown: boolean): void {
+    this.root.updateMatrixWorld(true);
+    for (const f of this.followers) f.shadow.follow(shown);
+  }
+  private lampAt = new THREE.Vector3(0, 0.6, 2.2);
 
   showAll(): void { this.interior.visible = this.outside.visible = true; }
   setCockpit(inside: boolean): void {
@@ -214,8 +224,10 @@ export class CarModel {
     mats.left.emissiveIntensity = this.blink.left ? 5 : 0;
     mats.right.emissiveIntensity = this.blink.right ? 5 : 0;
     this.sign.color.setScalar(0.75 + 0.6 * this.dark);
-    for (const b of this.beams) b.intensity = on ? 40 + 210 * this.dark : 0;
-    this.beamAt.set(0, 0.7, 2.2).applyQuaternion(quat).add(this.root.position);
+    const u = airUniforms, at = this.beamAt.copy(this.lampAt).applyQuaternion(quat).add(this.root.position);
+    u.uHeadAt.value.set(at.x, at.y, at.z, on ? 60 + 440 * this.dark : 0);
+    u.uHeadDir.value.set(0, 0, 1).applyQuaternion(quat);
+    u.uHeadSide.value.set(-1, 0, 0).applyQuaternion(quat);
     this.beamDir.set(0, -0.04, 1).normalize().applyQuaternion(quat);
     // The soft shadow under the car lies on the road, whatever its slope.
     this.shade.position.copy(this.root.position);

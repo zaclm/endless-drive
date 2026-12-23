@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
-import { asFloor } from './scene.ts';
+import { patched } from './air.ts';
+import { asFloor } from './floors.ts';
 import type { RigidBody, World } from '@dimforge/rapier3d-compat';
 
 export const PAD_RADIUS = 34;
@@ -15,19 +16,17 @@ export class TestPad {
   private q = new THREE.Quaternion();
 
   constructor(scene: THREE.Scene, world: World, rapier: typeof RAPIER) {
-    const tarmac = new THREE.Mesh(new THREE.PlaneGeometry(500, 500).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x3d4045, roughness: 0.92 }));
+    const tarmac = new THREE.Mesh(new THREE.PlaneGeometry(500, 500).rotateX(-Math.PI / 2), patched(new THREE.MeshStandardMaterial({ color: 0x3d4045, roughness: 0.92 }), 'plain'));
     tarmac.position.y = 0.01;
-    tarmac.receiveShadow = true;
     asFloor(tarmac, 1);
     scene.add(tarmac);
 
-    const paint = new THREE.MeshStandardMaterial({ color: 0xd9d9d2, roughness: 0.8 });
-    const faint = new THREE.MeshStandardMaterial({ color: 0x575b61, roughness: 0.9 });
+    const paint = patched(new THREE.MeshStandardMaterial({ color: 0xd9d9d2, roughness: 0.8 }), 'plain');
+    const faint = patched(new THREE.MeshStandardMaterial({ color: 0x575b61, roughness: 0.9 }), 'plain');
     for (const x of [-PAD_RADIUS, PAD_RADIUS]) {
       for (const r of [PAD_RADIUS - 5, PAD_RADIUS + 5]) {
         const ring = new THREE.Mesh(new THREE.RingGeometry(r - 0.09, r + 0.09, 96).rotateX(-Math.PI / 2), paint);
         ring.position.set(x, 0.03, 0);
-        ring.receiveShadow = true;
         asFloor(ring, 3);
         scene.add(ring);
       }
@@ -39,7 +38,6 @@ export class TestPad {
       this.matrix.makeRotationY(Math.PI / 2).setPosition((i - 12) * 20, 0.021, 0);
       strip.setMatrixAt(25 + i, this.matrix);
     }
-    strip.receiveShadow = true;
     asFloor(strip, 2);
     strip.frustumCulled = false;
     scene.add(strip);
@@ -51,8 +49,7 @@ export class TestPad {
         spots.push(new THREE.Vector3(x + Math.cos(a) * (PAD_RADIUS - 7), 0.35, Math.sin(a) * (PAD_RADIUS - 7)));
       }
     }
-    this.mesh = new THREE.InstancedMesh(new THREE.ConeGeometry(0.2, 0.7, 12), new THREE.MeshStandardMaterial({ color: 0xff6a1f, roughness: 0.6 }), spots.length);
-    this.mesh.castShadow = true;
+    this.mesh = new THREE.InstancedMesh(new THREE.ConeGeometry(0.2, 0.7, 12), patched(new THREE.MeshStandardMaterial({ color: 0xff6a1f, roughness: 0.6 }), 'plain'), spots.length);
     this.mesh.frustumCulled = false;
     scene.add(this.mesh);
     for (const home of spots) {

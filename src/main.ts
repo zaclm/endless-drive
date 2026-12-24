@@ -24,5 +24,5 @@ try {
 } catch (error) {
   console.error(error);
   loading.remove();
-  ui.innerHTML = '<div class="fatal">The game could not start. It needs WebGL 2: try Chrome or Edge with hardware acceleration switched on.</div>';
+  ui.innerHTML = '<div class="fatal">The game could not start. ' + (window.desktop ? 'Please update the driver of your graphics card and try again.' : 'It needs WebGL 2: try Chrome or Edge with hardware acceleration switched on.') + '</div>';
 }

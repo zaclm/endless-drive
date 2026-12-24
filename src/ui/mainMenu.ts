@@ -7,6 +7,8 @@ export interface MainMenuActions {
   newCity(): void;
   lastCity(): void;
   settings(): void;
+  /** Only where the game is a program that can be closed. */
+  quit?(): void;
   /** Code of the city around the car, and of the one from the last visit, if any. */
   city(): string;
   last(): string;
@@ -38,7 +40,8 @@ export class MainMenu {
       el('h1', {}, 'Endless Drive'),
       el('nav', {}, this.go, this.back,
         el('button', { onclick: () => { actions.newCity(); this.refresh(); } }, 'Another city'),
-        el('button', { onclick: () => actions.settings() }, 'Settings')),
+        el('button', { onclick: () => actions.settings() }, 'Settings'),
+        actions.quit ? el('button', { onclick: () => actions.quit!() }, 'Quit') : null),
       el('div.pick', {}, el('button', { onclick: () => step(-1), 'aria-label': 'Previous car' }, '‹'), el('div', { 'aria-live': 'polite' }, this.car, this.about), el('button', { onclick: () => step(1), 'aria-label': 'Next car' }, '›')),
       this.where,
     );

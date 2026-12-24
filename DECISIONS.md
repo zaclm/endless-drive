@@ -130,3 +130,13 @@ Simplest option that fits PLAN.md, newest phase last. Change any of them.
 - **If the graphics card resets, the game goes on** one preset lower and loads its surfaces again.
 - **Shadow lists are sorted by distance.** Each shadow zone draws only what can reach it. A test compares it with drawing everything: not one pixel differs.
 - **The people test of phase 7 now compares one and the same spot.** Things out of view are no longer drawn at all, so two streets have different numbers. The limit of 12 draw calls stayed; people take 10.
+
+## Windows program (asked for by Zac)
+
+- **Electron.** Plan and rule 9 allow the optional wrapper of phase 9, and Zac asked for an .exe. It brings its own graphics engine, so no browser is involved. The two packages it needs live in `desktop/` and not in the game. Price: the installer is 130 MB.
+- **The installer sets one Windows option:** Settings, System, Display, Graphics, "High performance", for this game only. Laptops otherwise give programs the slow chip. An own choice there is kept, and uninstalling removes it.
+- **Full screen is a setting** (Display), on at the start.
+- **The game may only load itself and internet sound.** It cannot open other pages or read files, except a music folder you choose.
+- **No automatic updates,** no accounts, nothing is sent anywhere.
+- **Tested with Microsoft's own shader compiler.** The program ships it, and it ran here in Wine: all shaders compile without errors or warnings, and the pictures match. This was the largest unknown of the new look.
+- **The base ground lies half a metre under the city now.** At road level a green rim showed under the tyres.

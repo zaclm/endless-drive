@@ -220,3 +220,44 @@ test('graphics: every shader stays inside what any graphics card with WebGL 2 mu
     assert.ok(r.textures <= 16 && r.uniforms <= 224 && r.attributes <= 16);
   } finally { await g.close(); }
 });
+
+test('graphics: no base ground shows under the tyres, from the very first pictures on', { timeout: 150000 }, async () => {
+  // In the second picture after a start the wheels are still pressed 5 cm into the road: the worst moment there is.
+  const g = await openGame({ path: '?seed=6H8DPQ', viewport: { width: 1280, height: 720 }, traffic: true, country: true, asPlayer: true, before: async (context) => {
+    await context.addInitScript(() => {
+      let game: any;
+      Object.defineProperty(window, '__game', { configurable: true, get: () => game, set: (G) => {
+        game = G;
+        const start = G.start.bind(G);
+        G.start = () => {
+          const v = G.view, gl = v.renderer.getContext(), out: number[] = [];
+          const picture = () => { v.render(1000, 0); const px = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4); gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, px); return px; };
+          let t = performance.now();
+          G.last = t;
+          for (let k = 0; k < 4; k++) {
+            G.frame((t += 16));
+            picture();
+            const a = picture(), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+            v.ground.visible = false;
+            picture();
+            const b = picture();
+            v.ground.visible = true;
+            // Around the car, below the middle of the picture.
+            let n = 0;
+            for (let y = 0; y < h * 0.45; y++) for (let x = Math.floor(w * 0.33); x < w * 0.8; x++) { const i = (y * w + x) * 4; if (Math.abs(a[i]! - b[i]!) + Math.abs(a[i + 1]! - b[i + 1]!) + Math.abs(a[i + 2]! - b[i + 2]!) > 30) n++; }
+            out.push(n);
+          }
+          (window as any).__seen = out;
+          start();
+        };
+      } });
+    });
+  } });
+  try {
+    const seen = await g.page.evaluate(() => (window as any).__seen);
+    console.log('   ', `pixels of base ground around the car in the first four pictures: ${seen.join(', ')}`);
+    // It used to be 146 to 488. A single pixel can be a hairline seam between two pieces of road.
+    assert.equal(seen.length, 4);
+    assert.ok(Math.max(...seen) <= 4);
+  } finally { await g.close(); }
+});

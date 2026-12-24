@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite --open",
     "play": "node scripts/play.mjs",
+    "app": "vite build && npm --prefix desktop install && npm --prefix desktop run dist",
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",

@@ -1,20 +1,23 @@
 /** Shader code shared by all surfaces: shadows of the sun, and what the city around a place hides and reflects. */
 export const SUN_PARS = /* glsl */ `
   uniform highp sampler2DShadow uSunMap; uniform mat4 uSunMatrix[3]; uniform vec4 uSunTexel; uniform float uSunOn; uniform float uSoft;
-  float sunLook(vec2 at, float z, float k) { vec2 q = clamp(at / uSunTexel.w, 0.002, 0.998); return textureLod(uSunMap, vec3((q.x + k) / 3.0, q.y, z), 0.0); }
+  // The shadow map has one level only. Saying so with zero slopes is the form that DirectX accepts inside loops.
+  float sunLook(vec2 at, float z, float k) { vec2 q = clamp(at / uSunTexel.w, 0.002, 0.998); return textureGrad(uSunMap, vec3((q.x + k) / 3.0, q.y, z), vec2(0.0), vec2(0.0)); }
   // A soft edge from a few look-ups placed so that the hardware averages four pixels each time.
   float sunSoft(vec3 q, float k, bool wide) {
     vec2 uv = q.xy * uSunTexel.w, base = floor(uv + 0.5), f = uv + 0.5 - base; base -= 0.5;
+    float sum = 0.0;
     if (!wide) {
       vec2 w0 = 3.0 - 2.0 * f, w1 = 1.0 + 2.0 * f, o0 = (2.0 - f) / w0 - 1.0, o1 = f / w1 + 1.0;
-      return (w0.x * w0.y * sunLook(base + o0, q.z, k) + w1.x * w0.y * sunLook(base + vec2(o1.x, o0.y), q.z, k)
+      sum = (w0.x * w0.y * sunLook(base + o0, q.z, k) + w1.x * w0.y * sunLook(base + vec2(o1.x, o0.y), q.z, k)
         + w0.x * w1.y * sunLook(base + vec2(o0.x, o1.y), q.z, k) + w1.x * w1.y * sunLook(base + o1, q.z, k)) / 16.0;
+    } else {
+      vec3 wx = vec3(4.0 - 3.0 * f.x, 7.0, 1.0 + 3.0 * f.x), wy = vec3(4.0 - 3.0 * f.y, 7.0, 1.0 + 3.0 * f.y);
+      vec3 ox = vec3((3.0 - 2.0 * f.x) / wx.x - 2.0, (3.0 + f.x) / 7.0, f.x / wx.z + 2.0), oy = vec3((3.0 - 2.0 * f.y) / wy.x - 2.0, (3.0 + f.y) / 7.0, f.y / wy.z + 2.0);
+      for (int a = 0; a < 3; a++) for (int b = 0; b < 3; b++) sum += wx[a] * wy[b] * sunLook(base + vec2(ox[a], oy[b]), q.z, k);
+      sum /= 144.0;
     }
-    vec3 wx = vec3(4.0 - 3.0 * f.x, 7.0, 1.0 + 3.0 * f.x), wy = vec3(4.0 - 3.0 * f.y, 7.0, 1.0 + 3.0 * f.y);
-    vec3 ox = vec3((3.0 - 2.0 * f.x) / wx.x - 2.0, (3.0 + f.x) / 7.0, f.x / wx.z + 2.0), oy = vec3((3.0 - 2.0 * f.y) / wy.x - 2.0, (3.0 + f.y) / 7.0, f.y / wy.z + 2.0);
-    float sum = 0.0;
-    for (int a = 0; a < 3; a++) for (int b = 0; b < 3; b++) sum += wx[a] * wy[b] * sunLook(base + vec2(ox[a], oy[b]), q.z, k);
-    return sum / 144.0;
+    return sum;
   }
   /** How much sun reaches a place: 0 in shadow, 1 in the light. */
   float sunAt(vec3 at, vec3 n) {

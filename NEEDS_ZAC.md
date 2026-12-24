@@ -4,8 +4,10 @@
 
 The game was rebuilt to look much better, but no graphics card has ever run it here. These five checks decide what comes next.
 
-1. **Make sure the NVIDIA card is used.** This matters more than any setting. Easiest: start with `Endless Drive.cmd` instead of `npm run dev`; it asks Windows for the fast card. If you prefer `npm run dev`: Windows Settings, System, Display, Graphics, add your browser (`msedge.exe`), Options, High performance, then close the browser completely and open it again. Esc, Graphics tells you when the game runs on the slow chip.
-   The very first start can stay on the loading screen for a minute while Windows prepares the shaders. Later starts are quick. Tell me if it takes longer or stops with an error.
+1. **Install it.** Double-click `Endless-Drive-Setup.exe`. Windows may say "Windows protected your PC": click More info, then Run anyway. It says that about every program without a paid certificate. The game starts by itself and has an icon on the desktop.
+   - The very first start can stay on the loading screen for a minute while the graphics card gets ready. Later starts are quick.
+   - Esc, Graphics shows "Drawn by". It should name your NVIDIA card. If not, tell me what it says.
+   - Settings from the browser version do not carry over.
 2. **High, then Ultra.** Esc, Graphics, switch "Keep it smooth" off. Drive downtown for a minute on each, by day, at night and in the rain. No black boxes, nothing missing, nothing flickering? A screenshot helps most.
 3. **Frame rate.** Top right shows frames per second and, if the browser allows it, "card" with the milliseconds the graphics card needs. Tell me both numbers for High and Ultra. Under 16 ms means 60 fps.
 4. **Keep it smooth** back on. Does it settle at a steady rate?
@@ -13,7 +15,7 @@ The game was rebuilt to look much better, but no graphics card has ever run it h
 
 > Dec 23, 2026: Zac tried phases 0 to 3 and said everything seems to work. The items below for those phases stay open only where you want to tune something.
 
-Start the game with `npm install` once, then `npm run dev`. Use Chrome or Edge.
+Start the game from its desktop icon.
 
 ## Phase 0
 
@@ -24,7 +26,7 @@ Start the game with `npm install` once, then `npm run dev`. Use Chrome or Edge.
 
 ## Phase 1
 
-- [ ] **Car feel (this is the phase's real test).** Open the game with `?map=pad` at the end of the address and drive figure eights for ten minutes.
+- [ ] **Car feel (this is the phase's real test).** Run `npm run dev` and open the game with `?map=pad` at the end of the address and drive figure eights for ten minutes.
   1. Try 50 km/h and 180 km/h, hard braking, and a handbrake turn.
   2. Press T and move the sliders while driving. Start with Front grip, Rear grip, Fast steering and Steering speed.
   3. If you find numbers you like, press "Copy my changes" and paste them to Claude to make them the standard.
@@ -87,9 +89,7 @@ No radio host could be reached from the build machine. Everything below was test
 
 ## Phase 9
 
-Start it the new way: double-click `Endless Drive.cmd` in the project folder. The first start takes a minute.
-
-1. **Does the app start work?** It was written for Windows but only tested on Linux. A black window opens, then the game in its own window. Settings from `npm run dev` do not carry over, because the address is different.
+1. **Full screen and quitting.** F11 switches full screen. Quit is in the main menu and under Esc. Does Alt+Tab work without trouble?
 2. **Real frame rate, the most important check.** Esc, Graphics: switch "Keep it smooth" off, Quality "High". Drive downtown at 17:00 with traffic and people to the far right, once dry and once in a storm at night. Tell me the lowest number each time. If it is under 60, try Medium and tell me that number too.
 3. **Keep it smooth.** Switch it on again with the same settings. Does the game stay smooth, and can you see the picture getting softer?
 4. **One hour of driving.** This decides if version 1 is done and if we go on to Godot. Two hours were only simulated. Is it fun? What made you stop?
@@ -97,4 +97,5 @@ Start it the new way: double-click `Endless Drive.cmd` in the project folder. Th
 6. **Engine sounds, horn and indicator click.** Does each car sound like itself? Which one gets annoying after ten minutes?
 7. **Cockpit.** C twice. Can you read the dials? Is the seat at the right height (Esc, Cockpit)?
 8. **Controller.** B is cruise control, pressing the left stick is the horn, pressing the right stick is photo mode.
-9. **Photo mode.** P. Take a picture and check it is in your downloads.
+9. **Photo mode.** P. Take a picture and check it is in Pictures, Endless Drive.
+10. **Your music folder.** Esc, Radio, add a folder. After closing and starting the game again, is it still there?

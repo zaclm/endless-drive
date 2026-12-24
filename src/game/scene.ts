@@ -59,8 +59,9 @@ export class SceneView {
     this.fog.far = this.reach * (1 + 0.9 * open);
     airUniforms.uTown.value = 1 - open;
     airUniforms.uBase.value = this.mirror.level = height;
-    // The plane under the city would lie on top of valleys and the sea.
-    this.ground.position.y = open > 0 ? -7 : 0;
+    // Only a safety net under the city. At road level it would show in the sliver where a tyre is pressed into the tarmac,
+    // and in the country it would lie on top of valleys and the sea.
+    this.ground.position.y = open > 0 ? -7 : -0.5;
   }
 
   /** Extra factor on the resolution from the automatic setting. */

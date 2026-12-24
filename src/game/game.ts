@@ -15,6 +15,7 @@ import { cityPage } from '../ui/cityPage.ts';
 import { controlsPage } from '../ui/controlsPage.ts';
 import { el } from '../ui/dom.ts';
 import { FpsCounter } from '../ui/fps.ts';
+import { desktop, registerDesktop } from '../ui/desktop.ts';
 import { gpuAdvice } from '../ui/gpuNotice.ts';
 import { garagePage } from '../ui/garagePage.ts';
 import { Hud } from '../ui/hud.ts';
@@ -167,12 +168,13 @@ export class Game {
       if (open) this.model.setCockpit(false); else { this.model.setCockpit(this.cameras.mode === 'cockpit'); this.cameras.snap(); }
       this.syncInput();
     });
-    this.menu = new PauseMenu(ui, this.settings, [{ label: 'Photo mode', run: () => this.photo.toggle(true) }, ...(this.roads ? [{ label: 'Main menu', run: () => this.showTitle() }] : [])]);
+    this.menu = new PauseMenu(ui, this.settings, [{ label: 'Photo mode', run: () => this.photo.toggle(true) }, ...(this.roads ? [{ label: 'Main menu', run: () => this.showTitle() }] : []), ...(desktop ? [{ label: 'Quit game', run: () => desktop!.quit() }] : [])]);
     this.title = new MainMenu(ui, this.settings, {
       drive: () => this.startDriving(),
       newCity: () => this.goToCity(randomSeed()),
       lastCity: () => this.goToCity(lastCity),
       settings: () => this.menu.toggle(true),
+      ...(desktop && { quit: () => desktop!.quit() }),
       city: () => this.seed,
       last: () => lastCity,
     });
@@ -212,6 +214,7 @@ export class Game {
     };
     this.radio.onChange.push(showRadio);
     showRadio();
+    registerDesktop(this.settings);
     this.graphics = new Graphics(this.view, this.settings);
     this.graphics.onLighter = (name) => this.say(`The graphics were too heavy, so quality is now ${name}. You can change it under Esc, Graphics.`);
     this.view.onLost.push((lost) => { if (lost) this.say('The graphics card stopped for a moment. The picture will be back shortly.'); else {

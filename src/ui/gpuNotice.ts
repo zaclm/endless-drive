@@ -1,4 +1,5 @@
 import type { GpuKind } from '../sim/core/gpu.ts';
+import { desktop } from './desktop.ts';
 import { el } from './dom.ts';
 
 /** Which browser this is, in the words of the Windows settings page. */
@@ -7,6 +8,10 @@ const browserName = (): string => (/Edg\//.test(navigator.userAgent) ? 'Microsof
 /** What to do when the browser draws the game with the wrong chip. Null when all is well. */
 export function gpuAdvice(kind: GpuKind, name: string): HTMLElement | null {
   if (kind === 'strong' || kind === 'unknown') return null;
+  if (desktop) return el('div.advice', { role: 'note' },
+    el('b', {}, kind === 'software' ? 'The game is running without a graphics card' : 'The game is not using your fast graphics card'),
+    el('p', {}, kind === 'software' ? `Everything is drawn by the processor (${name}). Installing the newest driver of your graphics card usually helps.`
+      : `Windows gave the game the chip built into your processor (${name}). If your computer also has an NVIDIA or AMD card: open Windows Settings, System, Display, Graphics, choose Endless Drive, Options, High performance. Then start the game again.`));
   const browser = browserName();
   return el('div.advice', { role: 'note' },
     el('b', {}, kind === 'software' ? 'The game is running without a graphics card' : 'The game is not using your fast graphics card'),

@@ -5,3 +5,4 @@ artifacts
 .DS_Store
 __pycache__
 art/.venv
+desktop/out

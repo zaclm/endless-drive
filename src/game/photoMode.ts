@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { clamp, ease } from '../sim/core/maths.ts';
 import type { SettingsRegistry } from '../sim/core/settings.ts';
+import { desktop } from '../ui/desktop.ts';
 import { el } from '../ui/dom.ts';
 import { settingRows } from '../ui/menu.ts';
 import type { PadState } from '../sim/input/bindings.ts';
@@ -130,7 +131,7 @@ export class PhotoMode {
     const link = el('a', { href: URL.createObjectURL(blob), download: `${this.name}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png` });
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 10000);
-    this.note.textContent = 'Saved to your downloads.';
+    this.note.textContent = desktop ? 'Saved to your Pictures, in the folder Endless Drive.' : 'Saved to your downloads.';
     return blob;
   }
 }

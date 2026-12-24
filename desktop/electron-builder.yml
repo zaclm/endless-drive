@@ -1,0 +1,24 @@
+# Makes the Windows installer: npm run app
+appId: game.endlessdrive.app
+productName: Endless Drive
+directories: { output: out }
+files: [main.js, preload.js]
+# The finished game, as built by Vite.
+extraResources: [{ from: ../dist, to: game }]
+electronLanguages: [en-US]
+compression: maximum
+# No automatic updates.
+publish: null
+win:
+  target: [{ target: nsis, arch: [x64] }]
+  icon: ../public/icon-512.png
+nsis:
+  artifactName: Endless-Drive-Setup.exe
+  # One click, for this user only: no questions and no administrator password.
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
+  include: installer.nsh

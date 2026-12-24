@@ -17,6 +17,7 @@ Next: Zac plays it. Phase 10 (Godot) starts only after Zac says the game is fun 
 | 8 Highways and countryside | Built and tested; looks and frame rate wait for Zac |
 | 9 Polish and performance | Built and tested (two simulated hours, memory and speed flat); real frame rate, car feel and sounds wait for Zac |
 | New look (asked for by Zac after phase 9) | Built and tested on a software renderer; High and Ultra on the RTX 3050 wait for Zac |
+| Windows program (the optional wrapper of phase 9, asked for by Zac) | Built and tested in a Windows environment on Linux (Wine); start on a real Windows laptop waits for Zac |
 | 10 Godot rebuild | Not started |
 | 11 Unreal rebuild (optional) | Not started |
 
@@ -41,7 +42,12 @@ Next: Zac plays it. Phase 10 (Godot) starts only after Zac says the game is fun 
 
 - New look (after phase 9): modelled cars with panel gaps, lamps, wheels, glass and full cabins; modelled people, trees and street furniture; painted surfaces with bumps for road, paving, brick, stone, plaster, metal, grass; rooms behind windows and in shops; paint, chrome, glass and mirrors that reflect the live street; sun shadows in three zones; darker corners where houses hide the sky; contact shadows, motion blur, eye adaptation, film colours. New switches under Graphics: Surface detail, Contact shadows, Motion blur, Smooth edges with four steps. The first preset is chosen by graphics card, "Keep it smooth" can step the preset down, and the game survives a reset of the graphics card.
 
+- Windows program: `Endless-Drive-Setup.exe` installs the game with a desktop icon and a Start menu entry, for this user only, without administrator rights. It runs full screen in its own window (F11 or Alt+Enter switches), asks Windows for the fast graphics card, keeps the screen on, has Quit in the menus, and saves photos to Pictures, Endless Drive. Uninstall like any program.
+
 ## Key files
+
+- `desktop/` the Windows program: `main.js` the window and what it may do, `preload.js` the few things the game can ask of it, `installer.nsh` graphics card choice and closing a running game, `electron-builder.yml` how the installer is made. `src/ui/desktop.ts` is the game's side of it
+- Make the installer: `npm run app`, the file lands in `desktop/out`. On Windows that is all; on Linux it needs Wine
 
 - New look: `src/game/air.ts` shading all surfaces share, `shading.ts` sun and city light, `sunShadow.ts` three shadow zones, `cityMap.ts` the city from above (what hides the sky), `carMirror.ts` live reflections, `casters.ts` and `instancePool.ts` what is drawn where, `surfaces.ts` and `cityMaterials.ts` walls and ground, `carMaterials.ts` paint, glass and cabin, `models.ts` reads the model files, `post.ts` the finished picture, `gpuClock.ts` how long the card works
 - `art/` scripts that model everything in Blender, see `art/README.md`. Finished files are in `public/cars`, `people`, `props`, `trees`, `tex`
@@ -97,6 +103,8 @@ Old and new drawing side by side, same street at rush hour, 640 x 360, software 
 
 ## Known issues
 
+- The installer is not signed, because a certificate costs money every year. Windows warns once ("Windows protected your PC", More info, Run anyway).
+- The installed game does not update itself. Run a newer installer over it; settings stay.
 - Doors do not open. The driving mirrors show the street, but softly and up to seven frames late.
 - City light is worked out live and is an estimate. True ray-traced light, as in big studio games, is not possible in a browser at 60 fps; it belongs to the Godot stage.
 - People have simple faces and stiff hands.

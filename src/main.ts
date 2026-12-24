@@ -16,7 +16,7 @@ const show = (share: number, text: string) => { bar.style.width = `${Math.round(
 
 try {
   const game = await Game.create(canvas, ui, (share) => show(0.05 + share * 0.55, 'Laying out the streets'));
-  await game.prepare((share) => show(0.6 + share * 0.4, 'Switching on the lights'));
+  await game.prepare((share) => show(0.6 + share * 0.4, share > 0.6 && share < 1 ? 'Preparing your graphics card. The first start can take a minute.' : 'Switching on the lights'));
   loading.remove();
   // Handle for the automated tests and for poking at the game from the browser console.
   window.__game = game;

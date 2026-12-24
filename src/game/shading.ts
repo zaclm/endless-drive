@@ -1,7 +1,7 @@
 /** Shader code shared by all surfaces: shadows of the sun, and what the city around a place hides and reflects. */
 export const SUN_PARS = /* glsl */ `
   uniform highp sampler2DShadow uSunMap; uniform mat4 uSunMatrix[3]; uniform vec4 uSunTexel; uniform float uSunOn; uniform float uSoft;
-  float sunLook(vec2 at, float z, float k) { vec2 q = clamp(at / uSunTexel.w, 0.002, 0.998); return texture(uSunMap, vec3((q.x + k) / 3.0, q.y, z)); }
+  float sunLook(vec2 at, float z, float k) { vec2 q = clamp(at / uSunTexel.w, 0.002, 0.998); return textureLod(uSunMap, vec3((q.x + k) / 3.0, q.y, z), 0.0); }
   // A soft edge from a few look-ups placed so that the hardware averages four pixels each time.
   float sunSoft(vec3 q, float k, bool wide) {
     vec2 uv = q.xy * uSunTexel.w, base = floor(uv + 0.5), f = uv + 0.5 - base; base -= 0.5;
@@ -55,15 +55,16 @@ export const CITY_PARS = /* glsl */ `
     vec2 way = r.xz / flatR; float slope = r.y / flatR, hit = 0.0, d = 5.0, before = 0.0; vec4 got = vec4(0.0);
     for (int k = 0; k < 11; k++) {
       vec4 c = cityOver(at.xz + way * d, clamp(log2(d * (0.006 + rough * 0.6)), 0.0, 6.0));
-      if (c.a > at.y + slope * d && c.a > 0.5) {
-        // Somewhere between this step and the last one the ray went in. Halving finds the wall, so no steps show.
-        float near = before, far = d;
-        for (int q = 0; q < 6; q++) { float half2 = (near + far) * 0.5; vec4 m = cityOver(at.xz + way * half2, clamp(log2(half2 * (0.006 + rough * 0.6)), 0.0, 6.0)); if (m.a > at.y + slope * half2 && m.a > 0.5) { far = half2; c = m; } else near = half2; }
-        d = far; got = c; hit = 1.0; break;
-      }
+      if (c.a > at.y + slope * d && c.a > 0.5) { got = c; hit = 1.0; break; }
       before = d; d *= 1.5;
     }
     if (hit <= 0.0) return vec4(0.0);
+    // Somewhere between this step and the last one the ray went in. Halving finds the wall, so no steps show.
+    // This is not inside the loop above on purpose: Windows unrolls loops, and two nested ones take it long to compile.
+    for (int q = 0; q < 6; q++) {
+      float half2 = (before + d) * 0.5; vec4 m = cityOver(at.xz + way * half2, clamp(log2(half2 * (0.006 + rough * 0.6)), 0.0, 6.0));
+      if (m.a > at.y + slope * half2 && m.a > 0.5) { d = half2; got = m; } else before = half2;
+    }
     float y = at.y + slope * d; hit = smoothstep(0.0, 1.0 + d * 0.03, got.a - y);
     // Storeys and windows, so it reads as a house front and not as a slab. On a tightly curved mirror they would only be stripes.
     vec2 w = at.xz + way * d; float along = dot(w, vec2(-way.y, way.x)), tight = max(fwidth(along) / 3.1, fwidth(y) / 3.4), fine = (1.0 - smoothstep(60.0, 220.0, d) - rough * 1.5) * (1.0 - smoothstep(0.08, 0.35, tight));

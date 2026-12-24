@@ -128,4 +128,5 @@ Simplest option that fits PLAN.md, newest phase last. Change any of them.
 - **The preset is chosen once by graphics card.** Built-in chips start on Low, real cards on High. After that your own choice counts.
 - **"Keep it smooth" now also steps the preset down** when even the lowest resolution is too slow, and says so on screen. With a picture taking over 0.12 s five times in a row it reacts at once.
 - **If the graphics card resets, the game goes on** one preset lower and loads its surfaces again.
-- **Shadow lists are sorted by distance.** Each shadow zone draws only what can reach it. That halved the triangles without changing the picture.
+- **Shadow lists are sorted by distance.** Each shadow zone draws only what can reach it. A test compares it with drawing everything: not one pixel differs.
+- **The people test of phase 7 now compares one and the same spot.** Things out of view are no longer drawn at all, so two streets have different numbers. The limit of 12 draw calls stayed; people take 10.

@@ -197,3 +197,26 @@ test('graphics: no surface gives an invalid or negative brightness, on the stree
     assert.deepEqual(g.errors, []);
   } finally { await g.close(); }
 });
+
+test('graphics: every shader stays inside what any graphics card with WebGL 2 must offer', { timeout: 120000 }, async () => {
+  const g = await openGame({ path: '?seed=ZAC', viewport: { width: 256, height: 144 }, traffic: true });
+  try {
+    const r = await g.page.evaluate(() => {
+      const G = (window as any).__game, gl = G.view.renderer.getContext() as WebGL2RenderingContext;
+      const textures = new Set<number>([gl.SAMPLER_2D, gl.SAMPLER_CUBE, gl.SAMPLER_3D, gl.SAMPLER_2D_ARRAY, gl.SAMPLER_2D_SHADOW, gl.SAMPLER_CUBE_SHADOW]);
+      const most = { programs: 0, textures: 0, uniforms: 0, attributes: 0 };
+      for (const { program } of G.view.renderer.info.programs) {
+        let t = 0, u = 0, a = 0;
+        for (let i = 0; i < gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS); i++) { const x = gl.getActiveUniform(program, i)!; if (textures.has(x.type)) t += x.size; else u += x.size * (x.type === gl.FLOAT_MAT4 ? 4 : x.type === gl.FLOAT_MAT3 ? 3 : 1); }
+        for (let i = 0; i < gl.getProgramParameter(program, gl.ACTIVE_ATTRIBUTES); i++) a += gl.getActiveAttrib(program, i)!.type === gl.FLOAT_MAT4 ? 4 : 1;
+        most.programs++;
+        most.textures = Math.max(most.textures, t); most.uniforms = Math.max(most.uniforms, u); most.attributes = Math.max(most.attributes, a);
+      }
+      return most;
+    });
+    console.log('   ', JSON.stringify(r));
+    // Windows draws with DirectX and allows 16 textures. The computer that runs these tests allows 32 and would not notice.
+    assert.ok(r.programs > 20);
+    assert.ok(r.textures <= 16 && r.uniforms <= 224 && r.attributes <= 16);
+  } finally { await g.close(); }
+});

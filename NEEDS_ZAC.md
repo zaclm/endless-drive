@@ -5,6 +5,7 @@
 The game was rebuilt to look much better, but no graphics card has ever run it here. These five checks decide what comes next.
 
 1. **Make sure the NVIDIA card is used.** This matters more than any setting. Easiest: start with `Endless Drive.cmd` instead of `npm run dev`; it asks Windows for the fast card. If you prefer `npm run dev`: Windows Settings, System, Display, Graphics, add your browser (`msedge.exe`), Options, High performance, then close the browser completely and open it again. Esc, Graphics tells you when the game runs on the slow chip.
+   The very first start can stay on the loading screen for a minute while Windows prepares the shaders. Later starts are quick. Tell me if it takes longer or stops with an error.
 2. **High, then Ultra.** Esc, Graphics, switch "Keep it smooth" off. Drive downtown for a minute on each, by day, at night and in the rain. No black boxes, nothing missing, nothing flickering? A screenshot helps most.
 3. **Frame rate.** Top right shows frames per second and, if the browser allows it, "card" with the milliseconds the graphics card needs. Tell me both numbers for High and Ultra. Under 16 ms means 60 fps.
 4. **Keep it smooth** back on. Does it settle at a steady rate?

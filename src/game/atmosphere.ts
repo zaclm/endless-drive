@@ -114,7 +114,8 @@ export class Atmosphere {
     view.sun.intensity = s.lightPower;
     view.ambient.color.setRGB(...s.ambientSky);
     view.ambient.groundColor.setRGB(...s.ambientGround);
-    view.ambient.intensity = 1.6 + this.flash * 3.5 * (0.3 + s.night);
+    // By day the whole sky lights the shade, not just the part above.
+    view.ambient.intensity = 1.6 + 0.85 * (1 - s.night) + this.flash * 3.5 * (0.3 + s.night);
     const lit = this.flash * 0.22;
     view.fog.color.setRGB(s.horizon[0] + lit * 0.85, s.horizon[1] + lit * 0.92, s.horizon[2] + lit);
     view.fog.near = visibility(fog);

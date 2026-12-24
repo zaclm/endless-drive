@@ -16,6 +16,7 @@ Next: Zac plays it. Phase 10 (Godot) starts only after Zac says the game is fun 
 | 7 Pedestrians | Built and tested; looks and frame rate wait for Zac |
 | 8 Highways and countryside | Built and tested; looks and frame rate wait for Zac |
 | 9 Polish and performance | Built and tested (two simulated hours, memory and speed flat); real frame rate, car feel and sounds wait for Zac |
+| New look (asked for by Zac after phase 9) | Built and tested on a software renderer; High and Ultra on the RTX 3050 wait for Zac |
 | 10 Godot rebuild | Not started |
 | 11 Unreal rebuild (optional) | Not started |
 
@@ -83,6 +84,16 @@ Next: Zac plays it. Phase 10 (Godot) starts only after Zac says the game is fun 
 | 7 (rush hour, crowded) | 0.6 ms, 0.2 ms of it for 400 people | 2.3 ms | 315 | 1.9 million | 131 MB while measuring |
 | 8 (rush hour, crowded) | 0.6 ms; city to city: 1 in 1000 steps over 4.8 ms, worst 7.3 to 9 ms | 2.3 ms | 291 in the city, 260 in the country | 1.7 million in the city, under 0.3 million in the country | 104 MB, flat over 30 min |
 | 9 (rush hour, crowded) | 0.5 to 0.6 ms; two-hour drive: 1 in 1000 steps over 3.3 to 6.1 ms per ten minutes, worst 11.1 ms | 2.1 to 2.2 ms | 269 to 272 | 1.1 to 1.5 million (two runs) | 98 to 115 MB, flat over two hours |
+| New look (rush hour, crowded) | 0.5 to 0.7 ms; two-hour drive: 1 in 1000 steps over 3.2 to 6.6 ms per ten minutes, worst 10.9 ms | 2.7 to 4.4 ms (two runs) | 280 to 333 | 1.3 to 1.5 million | 145 to 166 MB, flat over two hours |
+
+Old and new drawing side by side, same street at rush hour, 640 x 360, software renderer without a graphics card, so only the ratio means anything:
+
+| Preset | Before | New look | Draw calls before / now | Triangles before / now |
+| --- | --- | --- | --- | --- |
+| Low | 197 ms | 200 ms | 258 / 190 | 0.99 / 0.71 million |
+| Medium | 275 ms | 266 ms | 264 / 241 | 1.12 / 1.02 million |
+| High | 373 ms | 508 ms | 263 / 265 | 1.30 / 1.15 million |
+| Ultra | 556 ms | 672 ms | 301 / 299 | 1.36 / 1.17 million |
 
 ## Known issues
 

@@ -113,8 +113,8 @@ export function cabinMaterial(): THREE.MeshStandardMaterial & { own: { dash: THR
         if (t.y > 2.5 && uWood > 0.5) { float ring = texture2D(uNoise, vec2(vPlace.x * 0.6, vPlace.y * 7.0 + vPlace.z * 3.0)).r; c = mix(vec3(0.05, 0.017, 0.006), vec3(0.26, 0.1, 0.035), smoothstep(0.25, 0.75, ring)); gM = 0.0; gR = 0.16; }
         if (kind == 0) gGrain = 0.1; else if (kind == 1) gGrain = 0.14; else if (kind == 8 || kind == 2 || kind == 7) { gGrain = 0.3; c *= 0.85 + 0.3 * texture2D(uNoise, q * 9.0).b; }
         diffuseColor.rgb = c;
-        // Little sky gets in through the windows; more near them.
-        gCavity = vBake * 0.8; gShine = kind == 10 ? 1.0 : 0.22; }`,
+        // Eyes get used to the inside of a car, so it is lit more than a meter would say. Most near the windows.
+        gCavity = vBake * (1.2 + 0.9 * smoothstep(0.1, 0.9, vPlace.z)); gShine = kind == 10 ? 1.0 : 0.22; }`,
     rough: 'roughnessFactor = gR;',
     metal: 'metalnessFactor = gM;',
     normal: /* glsl */ `

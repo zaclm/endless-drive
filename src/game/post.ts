@@ -10,7 +10,7 @@ const CLEAN = `vec3 clean(vec3 c) { return vec3(c.r > 0.0 ? min(c.r, 400.0) : 0.
 const quadVertex = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 /** Distance along the view from the depth picture, and the place in view coordinates. */
 const DEPTH = `uniform sampler2D tDepth; uniform vec4 uLens; uniform vec2 uNearFar;
-  float farAt(vec2 uv) { float z = texture2D(tDepth, uv).r * 2.0 - 1.0; return 2.0 * uNearFar.x * uNearFar.y / (uNearFar.y + uNearFar.x - z * (uNearFar.y - uNearFar.x)); }
+  float farAt(vec2 uv) { float z = textureLod(tDepth, uv, 0.0).r * 2.0 - 1.0; return 2.0 * uNearFar.x * uNearFar.y / (uNearFar.y + uNearFar.x - z * (uNearFar.y - uNearFar.x)); }
   vec3 placeAt(vec2 uv, float d) { return vec3((uv * 2.0 - 1.0) * uLens.xy * d, -d); }`;
 
 /** What the last pass needs to know about this picture. */

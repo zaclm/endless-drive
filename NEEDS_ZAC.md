@@ -8,6 +8,7 @@ The game was rebuilt to look much better, but no graphics card has ever run it h
    - The very first start can stay on the loading screen for a minute while the graphics card gets ready. Later starts are quick.
    - Esc, Graphics shows "Drawn by". It should name your NVIDIA card. If not, tell me what it says.
    - Settings from the browser version do not carry over.
+   - If the screen stays white or black, press F11 once and tell me. Full screen together with DirectX is the one thing that could not be checked here.
 2. **High, then Ultra.** Esc, Graphics, switch "Keep it smooth" off. Drive downtown for a minute on each, by day, at night and in the rain. No black boxes, nothing missing, nothing flickering? A screenshot helps most.
 3. **Frame rate.** Top right shows frames per second and, if the browser allows it, "card" with the milliseconds the graphics card needs. Tell me both numbers for High and Ultra. Under 16 ms means 60 fps.
 4. **Keep it smooth** back on. Does it settle at a steady rate?

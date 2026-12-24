@@ -104,6 +104,7 @@ Old and new drawing side by side, same street at rush hour, 640 x 360, software 
 ## Known issues
 
 - The installer is not signed, because a certificate costs money every year. Windows warns once ("Windows protected your PC", More info, Run anyway).
+- Full screen together with DirectX showed a white window in Wine, even with an empty test page. In a window DirectX works, and full screen works with the other renderer. Real Windows uses the same code as F11 in Chrome and Edge. If it ever happens there: F11.
 - The installed game does not update itself. Run a newer installer over it; settings stay.
 - Doors do not open. The driving mirrors show the street, but softly and up to seven frames late.
 - City light is worked out live and is an estimate. True ray-traced light, as in big studio games, is not possible in a browser at 60 fps; it belongs to the Godot stage.

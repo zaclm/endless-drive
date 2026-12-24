@@ -179,7 +179,7 @@ const LIGHTS = /* glsl */ `
     #ifdef THIN
       // Leaves let some of the light through.
       { float lit = sunAt(gSpot, worldNormal * 0.4);
-        reflectedLight.directDiffuse += directLight.color * lit * BRDF_Lambert(material.diffuseColor) * (max(facing * 0.7 + 0.3, 0.0) + THIN * pow(saturate(dot(-directLight.direction, geometryViewDir)), 3.0) * 2.2 * vec3(1.0, 1.05, 0.45)); }
+        reflectedLight.directDiffuse += directLight.color * lit * BRDF_Lambert(material.diffuseContribution) * (max(facing * 0.7 + 0.3, 0.0) + THIN * pow(saturate(dot(-directLight.direction, geometryViewDir)), 3.0) * 2.2 * vec3(1.0, 1.05, 0.45)); }
     #else
       if (facing > 0.0 && directLight.color.g > 0.0) {
         directLight.color *= sunAt(gSpot, worldNormal) * gSunGate;
@@ -234,7 +234,7 @@ const REFLECTED = /* glsl */ `
 const LAMPLIGHT = /* glsl */ `
   if (uNight > 0.0) {
     float lampFace = 0.32 + 0.68 * max(worldNormal.y, 0.0);
-    reflectedLight.directDiffuse += lampAt(gSpot) * uNight * lampFace * gCavity * (1.0 - smoothstep(4.5, 12.0, vFogHeight)) * diffuseColor.rgb;
+    reflectedLight.directDiffuse += lampAt(gSpot) * uNight * 0.85 * lampFace * gCavity * gShine * (1.0 - smoothstep(4.5, 12.0, vFogHeight)) * material.diffuseContribution;
   }`;
 
 const WET_PARS = /* glsl */ `
@@ -285,6 +285,11 @@ const WET_LIGHT = /* glsl */ `
 
 export interface Patch { /** Mirrors the live picture of the surroundings: only for parts of the player's car. */ cube?: boolean; /** How much light shines through, for leaves. */ thin?: number; vertexPars?: string; /** Moves `transformed` before it is placed. */ shape?: string; /** Turns `objectNormal` along with it. */ turn?: string; vertex?: string; pars?: string; colour?: string; rough?: string; metal?: string; normal?: string; emissive?: string; /** Changes the finished `material` just before it is lit. */ physical?: string; /** The very last word on `outgoingLight`. */ last?: string }
 
+/** Where opposite sides of a thin part meet, their directions cancel out. Dividing by that length would give an invalid number. */
+const SAFE_NORMAL = 'if (!(dot(normal, normal) > 0.5)) { normal = normalize(vViewPosition); nonPerturbedNormal = normal; }';
+/** Comparing with an invalid number is always false, so none gets into the picture. One alone would spread into a black box in blurred copies. */
+const SAFE_LIGHT = 'outgoingLight = vec3(outgoingLight.r > 0.0 ? min(outgoingLight.r, 400.0) : 0.0, outgoingLight.g > 0.0 ? min(outgoingLight.g, 400.0) : 0.0, outgoingLight.b > 0.0 ? min(outgoingLight.b, 400.0) : 0.0);';
+
 /** Adds our own shading to a standard material without copying three's shaders. `floor` materials get wet. */
 export function patched<M extends THREE.MeshStandardMaterial>(material: M, key: string, p: Patch = {}, floor = false): M {
   material.onBeforeCompile = (s) => {
@@ -295,10 +300,11 @@ export function patched<M extends THREE.MeshStandardMaterial>(material: M, key: 
     f = put(f, 'color_fragment', BEGIN + (p.colour ?? '') + (floor ? WET_COLOUR : ''));
     f = put(f, 'roughnessmap_fragment', (p.rough ?? '') + (floor ? WET_ROUGH : ''));
     f = put(f, 'metalnessmap_fragment', p.metal);
+    f = put(f, 'normal_fragment_begin', SAFE_NORMAL);
     f = put(f, 'normal_fragment_maps', p.normal);
     f = f.replace('#include <lights_fragment_begin>', LIGHTS).replace('#include <lights_fragment_maps>', REFLECTED);
     f = put(f, 'lights_physical_fragment', p.physical);
-    if (p.last) f = f.replace('#include <opaque_fragment>', `${p.last}\n#include <opaque_fragment>`);
+    f = f.replace('#include <opaque_fragment>', `${p.last ?? ''}\n${SAFE_LIGHT}\n#include <opaque_fragment>`);
     f = put(f, 'lights_fragment_end', LAMPLIGHT + (floor ? WET_LIGHT : ''));
     s.fragmentShader = put(f, 'emissivemap_fragment', p.emissive);
   };

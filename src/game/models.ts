@@ -125,3 +125,7 @@ export async function loadBundle(url: string): Promise<Map<string, THREE.BufferG
 /** Walkers a to d, near (0) and far (1). */
 export let people = new Map<string, THREE.BufferGeometry>();
 export async function loadPeople(): Promise<void> { people = await loadBundle('./people/people.bin'); }
+
+/** Street furniture and small things of the open country. */
+export let props = new Map<string, THREE.BufferGeometry>();
+export async function loadProps(): Promise<void> { props = await loadBundle('./props/props.bin'); }

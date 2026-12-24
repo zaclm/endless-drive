@@ -3,7 +3,7 @@ import { gpuKind, gpuName, type GpuKind } from '../sim/core/gpu.ts';
 import type { SettingsRegistry } from '../sim/core/settings.ts';
 import { airUniforms, installHaze, patched } from './air.ts';
 import { CarMirror } from './carMirror.ts';
-import { MIRROR_LAYER } from './casters.ts';
+import { MIRROR_LAYER, mirrored } from './casters.ts';
 import { CityMap } from './cityMap.ts';
 import { asFloor } from './floors.ts';
 import { GpuClock } from './gpuClock.ts';
@@ -90,7 +90,7 @@ export class SceneView {
 
     this.scene.fog = this.fog;
     this.sky = new SkyDome(this.renderer);
-    this.scene.add(this.sky.mesh, this.ambient, this.sun, this.sun.target);
+    this.scene.add(this.sky.mesh, this.ambient, this.sun, this.sun.target, mirrored);
     // Lights only shine on layers they are on themselves.
     for (const light of [this.sun, this.ambient]) light.layers.enable(MIRROR_LAYER);
 
@@ -126,7 +126,7 @@ export class SceneView {
     settings.bind('graphics.scale', (v) => { this.scale = v as number; this.resize(); });
     settings.bind('graphics.drawDistance', (v) => { this.reach = v as number; });
     settings.bind('graphics.shadows', (v) => { this.shadow.on = v as boolean; });
-    settings.bind('graphics.shadowSize', (v) => { this.shadow.resolution = ZONE_PIXELS[v as string]!; airUniforms.uSoft.value = v === '1024' ? 0 : 1; });
+    settings.bind('graphics.shadowSize', (v) => { this.shadow.resolution = ZONE_PIXELS[v as string]!; this.shadow.sharp = v !== '1024'; airUniforms.uSoft.value = v === '1024' ? 0 : 1; });
     addEventListener('resize', () => this.resize());
   }
 
@@ -194,7 +194,7 @@ export class SceneView {
     this.cone.update(camera, wet);
     for (const p of pools) p.show(this.cone);
     airUniforms.uMirrorOn.value = 0;
-    this.carMirror.render(r, this.scene, this.look.setFromMatrixPosition(this.carMatrix).setY(this.carMatrix.elements[13]! + 0.45));
+    this.carMirror.render(r, this.scene, this.look.setFromMatrixPosition(this.carMatrix).setY(this.carMatrix.elements[13]! + 0.45), this.shadow.busy);
     airUniforms.uMirrorOn.value = wet ? 1 : 0;
     if (wet) this.mirror.render(r, this.scene, camera);
     r.setRenderTarget(this.post.target);

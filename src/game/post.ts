@@ -123,9 +123,9 @@ export class Post {
 
     this.out = make({
       tEye: { value: null }, uAdapt: { value: 0.5 }, ...room(), tIn: { value: null }, tGlow: { value: null }, tAo: { value: null }, uGlow: { value: 0 }, uSeed: { value: 0 }, uGrade: { value: this.grade }, uExposure: { value: 1 }, uShade: { value: this.shade }, uAo: { value: 0 },
-      uBack: { value: this.back }, uCar: { value: new THREE.Matrix4() }, uView: { value: new THREE.Matrix4() }, uMotion: { value: 0 }, uToScreen: { value: 1 },
+      uBack: { value: this.back }, uCar: { value: new THREE.Matrix4() }, uView: { value: new THREE.Matrix4() }, uMotion: { value: 0 }, uCarFar: { value: 0 },
     }, `varying vec2 vUv; uniform sampler2D tIn; uniform sampler2D tGlow; uniform sampler2D tAo; uniform sampler2D tEye; uniform float uAdapt; uniform float uGlow; uniform float uSeed; uniform vec3 uGrade; uniform float uExposure; uniform vec3 uShade; uniform float uAo;
-      uniform mat4 uBack; uniform mat4 uCar; uniform mat4 uView; uniform float uMotion; ${CLEAN} ${DEPTH}
+      uniform mat4 uBack; uniform mat4 uCar; uniform mat4 uView; uniform float uMotion; uniform float uCarFar; ${CLEAN} ${DEPTH}
       // Film curve after Hill, with the shoulder that keeps colours of bright lights.
       vec3 film(vec3 c) {
         c = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777) * c;
@@ -143,12 +143,12 @@ export class Post {
             vec4 q = uBack * vec4(w, 1.0); vec2 move = (vUv - (q.xy / q.w * 0.5 + 0.5)) * uMotion;
             float len = length(move);
             if (len > 0.0012) {
-              move *= min(1.0, 0.035 / len);
-              float t0 = grain(gl_FragCoord.xy + uSeed), total = 1.0;
-              for (int i = 0; i < 7; i++) {
-                vec2 at = vUv + move * ((float(i) + t0) / 7.0 - 0.5);
-                // Nothing much closer than this point may smear over it: the car stays sharp.
-                float k = farAt(at) > d * 0.6 ? 1.0 : 0.0; c += clean(texture2D(tIn, at).rgb) * k; total += k;
+              move *= min(1.0, 0.024 / len);
+              float t0 = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))), total = 1.0;
+              for (int i = 0; i < 9; i++) {
+                vec2 at = vUv + move * ((float(i) + t0) / 9.0 - 0.5);
+                // The player's car must not smear over the road behind it: it stays sharp.
+                float k = farAt(at) > min(d * 0.6, uCarFar) ? 1.0 : 0.0; c += clean(texture2D(tIn, at).rgb) * k; total += k;
               }
               c /= total;
             }
@@ -158,7 +158,7 @@ export class Post {
         if (uGlow > 0.0) c = mix(c, texture2D(tGlow, vUv).rgb / ${LEVELS - 1}.0, uGlow);
         vec2 q = vUv - 0.5; c *= 1.0 - dot(q, q) * 0.42;
         // Half way to an even grey: dark places stay darker than bright ones.
-        c *= clamp(exp2(-(texture2D(tEye, vec2(0.5)).r + 2.2) * uAdapt), 0.5, 2.6);
+        c *= clamp(exp2(-(texture2D(tEye, vec2(0.5)).r + 1.75) * uAdapt), 0.5, 2.8);
         c *= uExposure * uGrade.x * vec3(1.0 + 0.22 * uGrade.z, 1.0, 1.0 - 0.25 * uGrade.z);
         c = film(c + uShade);
         float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -254,6 +254,7 @@ export class Post {
     // The shutter stays open for the same time whatever the frame rate is.
     u.uMotion!.value = same && this.motion > 0 ? Math.min(3, (this.motion * 0.02) / shot.dt) : 0;
     u.uCar!.value.copy(shot.car);
+    u.uCarFar!.value = this.at.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(shot.car).length() + 2.4;
     u.uView!.value.copy(camera.matrixWorld);
     this.pass(renderer, this.out, this.target, this.smooth ? this.ldr : null);
     if (this.smooth) this.pass(renderer, this.edges, this.ldr, null);

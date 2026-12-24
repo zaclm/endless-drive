@@ -10,8 +10,9 @@ export class GpuClock {
 
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
-    this.ext = gl.getExtension('EXT_disjoint_timer_query_webgl2') as typeof this.ext;
+    this.ext = this.find();
   }
+  private find(): typeof this.ext { return this.gl.getExtension('EXT_disjoint_timer_query_webgl2') as typeof this.ext; }
   begin(): void {
     const { gl, ext } = this;
     if (!ext || this.waiting.length > 4 || this.open) return;
@@ -31,8 +32,8 @@ export class GpuClock {
     this.waiting.shift();
     const wrong = gl.getParameter(ext.GPU_DISJOINT_EXT) as boolean, took = Number(gl.getQueryParameter(first, gl.QUERY_RESULT)) / 1e6;
     this.spare.push(first);
-    if (!wrong && took > 0 && took < 1000) this.ms = this.ms === null ? took : this.ms * 0.9 + took * 0.1;
+    if (!wrong && took > 0 && took < 10000) this.ms = this.ms === null ? took : this.ms * 0.9 + took * 0.1;
   }
   /** The graphics card was reset; its timers are gone. */
-  forget(): void { this.waiting = []; this.spare = []; this.open = false; this.ms = null; }
+  forget(): void { this.waiting = []; this.spare = []; this.open = false; this.ms = null; this.ext = this.find(); }
 }

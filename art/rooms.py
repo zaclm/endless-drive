@@ -5,6 +5,8 @@ stands as far in front of the window as the room is deep, so the game can work o
 the picture belongs to any point on the walls and give the room real depth.
 """
 import bpy, math, os, random, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import pack
 from mathutils import Vector
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'public', 'tex', 'rooms')
@@ -234,7 +236,7 @@ if __name__ == '__main__':
     for k in range(a, b):
         MATS.clear(); s = reset(); R.seed(k * 17 + 3); ROOMS[k]()
         # The picture is square although the window is not: stretch it so the window fills it.
-        s.render.resolution_y = 384; s.render.filepath = f'/tmp/room{k}.png'; bpy.ops.render.render(write_still=True)
+        s.render.resolution_y = 384; s.render.filepath = f'{pack.TMP}room{k}.png'; bpy.ops.render.render(write_still=True)
         from PIL import Image
-        Image.open(f'/tmp/room{k}.png').convert('RGB').resize((512, 512), Image.LANCZOS).save(f'{OUT}/{k:02d}.webp', quality=84, method=6)
+        Image.open(f'{pack.TMP}room{k}.png').convert('RGB').resize((512, 512), Image.LANCZOS).save(f'{OUT}/{k:02d}.webp', quality=84, method=6)
         print('ROOM', k, ROOMS[k].__name__, flush=True)

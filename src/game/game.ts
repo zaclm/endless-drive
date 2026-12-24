@@ -4,6 +4,7 @@ import { carById, PAINTS, GARAGE, rideHeight, type GarageCar } from '../sim/car/
 import { Cruise, Indicators } from '../sim/car/helpers.ts';
 import type { DriveInput } from '../sim/car/drive.ts';
 import { FixedClock, FrameStats } from '../sim/core/clock.ts';
+import { lighter } from '../sim/core/presets.ts';
 import { SettingsRegistry } from '../sim/core/settings.ts';
 import { startPoint } from '../sim/world/city.ts';
 import { lightAt } from '../sim/traffic/signals.ts';
@@ -30,12 +31,13 @@ import { CityWorld } from './cityWorld.ts';
 import { DIAL_LIGHTS, type CockpitState, type DialLight } from './cockpit.ts';
 import { Graphics, registerPresets } from './graphics.ts';
 import { Input } from './input.ts';
+import { InstancePool, pools } from './instancePool.ts';
 import { PhotoMode } from './photoMode.ts';
 import { Radio } from './radio.ts';
 import { RainStreaks } from './rain.ts';
 import { RoadWorld } from './roadWorld.ts';
 import { SceneView } from './scene.ts';
-import { loadModels, loadPeople, loadTrees } from './models.ts';
+import { loadModels, loadPeople, loadProps, loadTrees } from './models.ts';
 import { loadSurfaces } from './surfaces.ts';
 import { TestPad } from './testPad.ts';
 import { TrafficWorld } from './trafficWorld.ts';
@@ -48,7 +50,7 @@ const SHIFT_AT = 2000;
 
 export class Game {
   static async create(canvas: HTMLCanvasElement, ui: HTMLElement, progress: (share: number) => void = () => {}): Promise<Game> {
-    const [{ world, ground }] = await Promise.all([createPhysics(), loadModels((share) => progress(share * 0.3)), loadTrees(), loadPeople()]), game = new Game(canvas, ui, world, ground);
+    const [{ world, ground }] = await Promise.all([createPhysics(), loadModels((share) => progress(share * 0.3)), loadTrees(), loadPeople(), loadProps()]), game = new Game(canvas, ui, world, ground);
     await loadSurfaces(game.view.renderer, (share) => progress(0.3 + share * 0.7));
     return game;
   }
@@ -211,6 +213,12 @@ export class Game {
     this.radio.onChange.push(showRadio);
     showRadio();
     this.graphics = new Graphics(this.view, this.settings);
+    this.graphics.onLighter = (name) => this.say(`The graphics were too heavy, so quality is now ${name}. You can change it under Esc, Graphics.`);
+    this.view.onLost.push((lost) => { if (lost) this.say('The graphics card stopped for a moment. The picture will be back shortly.'); else {
+      this.settings.set('graphics.preset', lighter(this.settings.str('graphics.preset') as 'high') ?? 'low');
+      // The surface pictures only lived on the graphics card. They are read again, from the browser's store.
+      loadSurfaces(this.view.renderer, () => {}).catch((e) => console.warn('Surfaces could not be loaded again', e));
+    } });
     this.settle();
     if (this.roads && this.title.wanted) this.showTitle(); else this.startDriving();
   }
@@ -274,6 +282,8 @@ export class Game {
     tick();
     try { await renderer.compileAsync(scene, camera); } finally { turning = false; renderer.setRenderTarget(null); }
     this.warmUp();
+    InstancePool.warm = true;
+    for (const p of pools) p.hideEmpty();
     progress(1);
   }
 
@@ -428,7 +438,7 @@ export class Game {
       for (let i = 0; i < steps; i++) this.step();
     } else this.air.preview(dt);
     this.draw(this.paused ? 0 : dt, now, dt);
-    this.fps.update(now, this.stats);
+    this.fps.update(now, this.stats, this.view.gpuTime.ms);
     this.frames++;
   }
 
@@ -526,8 +536,10 @@ export class Game {
     this.weatherAudio.update(w.rain, w.wet, w.wind, wiperAngle(air.wipers), car.speed, inside, dt, now, this.paused);
   }
 
-  private showHint(ui: HTMLElement): void {
-    const hint = el('div.hint', {}, 'W A S D or arrows to drive · Space handbrake · C camera · X cruise control · Q and E change station · P photo · Esc menu');
+  private showHint(ui: HTMLElement): void { this.say('W A S D or arrows to drive · Space handbrake · C camera · X cruise control · Q and E change station · P photo · Esc menu', ui); }
+  /** A line of text that goes away by itself. */
+  private say(text: string, ui = this.ui): void {
+    const hint = el('div.hint', { role: 'status' }, text);
     ui.append(hint);
     setTimeout(() => { hint.style.opacity = '0'; }, 9000);
     setTimeout(() => hint.remove(), 10500);

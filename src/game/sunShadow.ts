@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { airUniforms } from './air.ts';
 import { casters, CASTER_LAYER } from './casters.ts';
+import { pools } from './instancePool.ts';
 
 /** Three squares, each a few times larger than the one before: sharp close by, coarse far away. Half size and how far ahead of the camera, in metres. */
 const ZONES = [{ half: 15, ahead: 11 }, { half: 58, ahead: 47 }, { half: 270, ahead: 205 }] as const;
@@ -10,6 +11,10 @@ const FAR_EVERY = 7;
 /** Shadows of the sun or the moon in three zones, side by side in one picture. */
 export class SunShadow {
   on = true;
+  /** The sharpest zone can be left out to save time; the next one then starts at the camera. */
+  sharp = true;
+  /** True if the large far zone was drawn for this picture. */
+  busy = false;
   /** How many times each zone was drawn, for the tests. */
   readonly drawn = [0, 0, 0];
   private size = 2048;
@@ -34,7 +39,7 @@ export class SunShadow {
   /** Draw every zone again: the world has jumped. */
   invalidate(): void { this.stale = true; }
 
-  private make(): THREE.WebGLRenderTarget {
+  private make(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
     const n = this.size, depth = new THREE.DepthTexture(n * 3, n, THREE.UnsignedIntType);
     depth.format = THREE.DepthFormat;
     depth.compareFunction = THREE.LessEqualCompare;
@@ -43,6 +48,9 @@ export class SunShadow {
     t.scissorTest = true;
     airUniforms.uSunMap.value = depth;
     airUniforms.uSunTexel.value.set((ZONES[0].half * 2) / n, (ZONES[1].half * 2) / n, (ZONES[2].half * 2) / n, n);
+    // Every surface looks into this picture, even while shadows are off. Before the graphics card has set it up
+    // that is an error, and the card then draws none of them: the whole world would be gone.
+    renderer.initRenderTarget(t);
     this.stale = true;
     return t;
   }
@@ -50,8 +58,9 @@ export class SunShadow {
   /** `sunward` points at the light, `power` is how bright it is. */
   render(renderer: THREE.WebGLRenderer, eye: THREE.Camera, sunward: THREE.Vector3, power: number): void {
     const on = this.on && power > 0.02, u = airUniforms;
-    this.target ??= this.make();
+    this.target ??= this.make(renderer);
     u.uSunOn.value = on ? 1 : 0;
+    this.busy = false;
     if (!on) { this.stale = true; return; }
     const { side, rise, at, look, camera, size, target } = this, moved = this.sun.distanceToSquared(sunward) > 1e-7;
     this.sun.copy(sunward);
@@ -62,6 +71,7 @@ export class SunShadow {
     const clear = renderer.autoClear, before = renderer.getRenderTarget();
     renderer.autoClear = true;
     ZONES.forEach(({ half, ahead }, k) => {
+      if (k === 0 && !this.sharp) { u.uSunMatrix.value[0]!.makeTranslation(9, 9, 9); return; }
       if (k === 2 && !this.stale && !moved && this.tick % FAR_EVERY) return;
       at.setFromMatrixPosition(eye.matrixWorld).addScaledVector(look, ahead);
       at.y = u.uBase.value;
@@ -76,11 +86,16 @@ export class SunShadow {
       u.uSunMatrix.value[k]!.copy(this.bias).multiply(camera.projectionMatrix).multiply(camera.matrixWorldInverse);
       target!.viewport.set(k * size, 0, size, size);
       target!.scissor.set(k * size, 0, size, size);
+      // On the ground a zone is longer the lower the sun stands. What is further away than that cannot reach it.
+      const low = Math.max(sunward.y, 0.06), cot = Math.sqrt(1 - low * low) / low, eyeAt = eye.matrixWorld.elements;
+      for (const p of pools) p.cast(eyeAt[12]!, eyeAt[14]!, ahead + (half * 1.45) / low, cot);
       renderer.setRenderTarget(target);
       renderer.render(casters, camera);
       this.drawn[k]!++;
+      if (k === 2) this.busy = true;
     });
     this.stale = false;
+    for (const p of pools) p.castAll();
     renderer.autoClear = clear;
     renderer.setRenderTarget(before);
   }

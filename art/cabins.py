@@ -64,7 +64,7 @@ class Cabin:
             tower = box(turned(q, (0, .74, .61), .12, 0), (0, 0, 0), (.152, .2, .075), .025); d = join(d, tower, .03)
             d = carve(d, box(turned(q, (.36, .938, .53), .28, 0), (0, 0, 0), (.17, .0525, .062), .03), .006)
             for x0 in (.655, -.655): d = carve(d, box(q, (x0, .9, .53), (.062, .026, .075), .012), .004)
-            d = carve(d, box(q, (0, .872, .515), (.122, .024, .05), .01), .004)
+            d = carve(d, box(q, (0, .872 if not self.old else .79, .515), (.122, .024, .05), .01), .004)
             if not self.old: d = carve(d, box(q, (-.4, .848, .545), (.2, .004, .03), .002), .002)
             return self.fit(np.maximum(d, z - 1.12), p)
         lo, hi = np.array([-.86, .5 + self.up, .42 + self.ahead]), np.array([.86, 1.08 + self.up, 1.2 + self.ahead]); m = grow(f, lo, hi, .0115, relax=3, m=C['dash']); q0 = self.P(m.v[m.t].mean(1)); m = m.only(~((q0[:, 2] > 1.0) & (q0[:, 1] < .85)))
@@ -76,12 +76,12 @@ class Cabin:
         # The panel behind the dials with two rings, and louvres in the vents.
         t = .28; plate = block(.33, .1, .006, 0, 0, 0, .003, C['gloss']).turned(t, 0).moved((.36, .936, .588)); out.append(plate.moved(up))
         for x in (.445, .275): out.append(creased(lathe([(-.004, .066), (.006, .068), (.009, .0705), (.004, .0735), (-.004, .074)][::-1], 48, 2, m=C['chrome' if self.old else 'metal']), 30).moved(scale=(1, 1, -1)).turned(t, 0).moved((x, .938, .569)).moved(up))
-        for x, w, y in ((.655, .056, .9), (-.655, .056, .9), (.06, .056, .872), (-.06, .056, .872)):
+        for x, w, y in ((.655, .056, .9), (-.655, .056, .9), (.06, .056, .872 if not self.old else .79), (-.06, .056, .872 if not self.old else .79)):
             for k in (-1, 0, 1): out.append(block(w * 2 - .004, .0022, .02, x, y + k * .0135, .56, .001, C['black']).moved(up))
             out.append(block(.006, .03, .014, x, y, .553, .002, C['chrome']).moved(up)); out.append(block(w * 2 + .004, .052, .004, x, y, .6, .001, C['carpet']).moved(up))
         # Screen of the radio, standing free on the dash; its picture is put on by the game.
         if not self.old: out.append(block(.262, .142, .012, 0, 0, 0, .005, C['gloss']).turned(.16, 0).moved((0, .992, .575)).moved(up)); out.append(block(.12, .05, .03, 0, .93, .6, .01, C['black']).moved(up))
-        else: out.append(block(.262, .115, .014, 0, 0, 0, .004, C['gloss']).turned(.12, 0).moved((0, .79, .517)).moved(up))
+        else: out.append(block(.262, .115, .014, 0, 0, 0, .004, C['gloss']).turned(.12, 0).moved((0, .872, .517)).moved(up))
         # Climate controls: knobs with grips, a row of keys.
         y0 = .8 if not self.old else .69; z0 = .527 if not self.old else .533
         for x in (-.105, .105): out += [creased(lathe([(-.004, .0), (-.004, .021), (-.018, .0195), (-.02, .017), (-.02, 0)], 28, 2, m=C['metal']), 25).moved((x, y0, z0)).moved(up), creased(lathe([(.002, .026), (-.003, .026), (-.003, .022)], 28, 2, m=C['chrome']), 25).moved((x, y0, z0)).moved(up), block(.002, .012, .003, x, y0 + .008, z0 - .0205, .0005, C['thread']).moved(up)]

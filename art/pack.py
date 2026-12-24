@@ -4,14 +4,17 @@ import numpy as np
 
 COLOURS = {'paint': ((.30, .008, .012), .3, .6), 'gap': ((.004, .004, .004), .9, 0), 'trim': ((.012, .012, .013), .6, 0), 'gloss': ((.006, .006, .007), .12, 0), 'chrome': ((.75, .76, .78), .12, 1), 'glass': ((.02, .025, .03), .03, 0), 'lens': ((.6, .62, .65), .03, 0), 'head': ((1, .97, .9), .2, 0), 'red': ((.05, .001, .002), .05, 0), 'tail': ((1, .03, .02), .3, 0), 'left': ((.9, .35, .03), .3, 0), 'right': ((.9, .35, .03), .3, 0), 'rubber': ((.012, .012, .012), .85, 0), 'rim': ((.42, .43, .45), .25, 1), 'steel': ((.35, .35, .36), .3, 1), 'caliper': ((.5, .02, .02), .3, 0), 'plate': ((.8, .8, .76), .5, 0), 'mirror': ((.8, .85, .9), .02, 1), 'liner': ((.004, .004, .004), 1, 0), 'cloth': ((.03, .028, .026), .9, 0), 'reverse': ((.6, .6, .62), .2, 0), 'amber': ((.6, .25, .02), .3, 0)}
 GLOW = {'head': 6, 'tail': 5}
-TMP = '/tmp/claude-0/s/590760186849/scratchpad/'
+# Check pictures and half-finished files. Not part of the game.
+TMP = os.path.join(os.environ.get('ART_TMP') or os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'artifacts', 'art'), '')
+os.makedirs(TMP + 'shots', exist_ok=True)
 
 def scene(size=(960, 540), samples=24):
     import bpy
     bpy.ops.wm.read_factory_settings(use_empty=True); s = bpy.context.scene; s.render.engine = 'CYCLES'; s.cycles.samples = samples; s.cycles.use_denoising = True; s.cycles.max_bounces = 5
     s.render.resolution_x, s.render.resolution_y = size; s.view_settings.view_transform = 'AgX'; s.view_settings.look = 'AgX - Medium High Contrast'
     w = bpy.data.worlds.new('w'); s.world = w; w.use_nodes = True; n = w.node_tree.nodes; bg = n['Background']
-    hdr = TMP + 'city.exr'
+    # A street panorama that comes with Blender, as light for the check pictures.
+    hdr = os.path.join(bpy.utils.resource_path('LOCAL'), 'datafiles', 'studiolights', 'world', 'city.exr')
     if os.path.exists(hdr): e = n.new('ShaderNodeTexEnvironment'); e.image = bpy.data.images.load(hdr); w.node_tree.links.new(e.outputs[0], bg.inputs[0]); bg.inputs[1].default_value = 1.1
     else: bg.inputs[0].default_value = (.6, .7, .85, 1)
     return s

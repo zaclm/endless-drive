@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { airUniforms } from './air.ts';
 import { casters, HEIGHT_LAYER } from './casters.ts';
 
-/** Metres covered and pixels across: one pixel is two metres. */
-const AREA = 1024, SIZE = 512;
+/** Metres covered and pixels across: one pixel is one metre. */
+const AREA = 1024, SIZE = 1024;
 
 /**
  * The city seen from straight above: how high it is and what colour its walls have. It changes
@@ -38,7 +38,7 @@ export class CityMap {
   }
 
   render(renderer: THREE.WebGLRenderer, x: number, z: number): void {
-    const step = (AREA / SIZE) * 16, cx = Math.round(x / step) * step, cz = Math.round(z / step) * step;
+    const step = (AREA / SIZE) * 32, cx = Math.round(x / step) * step, cz = Math.round(z / step) * step;
     if (Math.hypot(cx - this.at.x, cz - this.at.y) > step * 1.5 || !Number.isFinite(this.at.x)) { this.at.set(cx, cz); this.dirty = true; }
     if (!this.dirty) return;
     this.dirty = false;

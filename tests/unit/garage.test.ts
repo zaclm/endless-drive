@@ -4,7 +4,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { GARAGE, rideHeight } from '../../src/sim/car/garage.ts';
 import { Cruise, Indicators } from '../../src/sim/car/helpers.ts';
 import type { DriveInput } from '../../src/sim/car/drive.ts';
-import { AutoScale, PRESETS, presetOf } from '../../src/sim/core/presets.ts';
+import { AutoScale, lighter, presetFor, PRESETS, presetOf } from '../../src/sim/core/presets.ts';
 import { TUNING_FIELDS } from '../../src/sim/car/spec.ts';
 import { createPhysics, STEP, Vehicle } from '../../src/game/vehicle.ts';
 
@@ -139,4 +139,31 @@ test('automatic resolution goes down when the graphics card is slow, comes back,
   const c = new AutoScale();
   run(c, 60, card(15));
   assert.equal(c.factor, 1);
+});
+
+test('a graphics card that is far too slow gets a lighter preset instead of staying slow', () => {
+  // Slow pictures of one second each: the "1 frame per second" case. It must react within ten of them.
+  const a = new AutoScale();
+  let n = 0;
+  while (!a.overloaded && n < 60) { a.push(1000); n++; }
+  assert.ok(n <= 10, `reacted after ${n} pictures`);
+  assert.equal(a.factor, 0.6);
+  // Too slow even at the lowest resolution: it stays there and asks for help, it does not jump back up.
+  const b = new AutoScale();
+  let seconds = 0;
+  while (!b.overloaded && seconds < 120) { const ms = Math.max(16.7, 90 * b.factor ** 2); b.push(ms); seconds += ms / 1000; }
+  assert.ok(seconds < 25, `asked after ${seconds.toFixed(0)} s`);
+  assert.equal(b.factor, 0.6);
+  // Single hitches never count.
+  const c = new AutoScale();
+  for (let k = 0; k < 4000; k++) c.push(k % 50 === 0 ? 400 : 16.7);
+  assert.equal(c.factor, 1);
+  assert.equal(c.overloaded, false);
+});
+
+test('every graphics card starts with a preset it can carry', () => {
+  assert.equal(presetFor('builtin'), 'low');
+  assert.equal(presetFor('software'), 'low');
+  assert.equal(presetFor('strong'), 'high');
+  assert.deepEqual([lighter('ultra'), lighter('high'), lighter('custom'), lighter('medium'), lighter('low')], ['high', 'medium', 'medium', 'low', null]);
 });

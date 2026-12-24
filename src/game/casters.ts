@@ -9,6 +9,8 @@ export type CasterKind = 'solid' | 'building' | 'leaf' | 'person';
 
 /** All casters live in here. The shadow pass draws this scene and nothing else. */
 export const casters = new THREE.Scene();
+/** What only the paint of the player's car sees. The scene takes these in. */
+export const mirrored = new THREE.Group();
 casters.matrixAutoUpdate = false;
 
 const PLACE = /* glsl */ `

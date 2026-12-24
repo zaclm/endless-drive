@@ -91,6 +91,9 @@ export class SettingsRegistry {
     this.listeners.get(id)?.forEach((fn) => fn(next));
   }
 
+  /** Did somebody ever choose a value for this? */
+  chosen(id: string): boolean { return id in this.saved; }
+
   /** Calls `fn` now with the current value and again on every change. Returns an unsubscribe function. */
   bind(id: string, fn: Listener): () => void {
     let set = this.listeners.get(id);

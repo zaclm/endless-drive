@@ -12,8 +12,8 @@ import { people } from './models.ts';
 import { ATTRIBUTES, COATS, personMaterial, STEP } from './personModel.ts';
 import { shadeMaterial } from './propModels.ts';
 
-const NEAR = 34, FAR = 260, ROOM = 440;
-const FIGURES = ['a', 'b', 'c', 'd'] as const, FAR_OF = { a: 'aFar', b: 'bFar', c: 'cFar', d: 'dFar' } as const;
+const CASTS = 60, NEAR = 34, FAR = 260, ROOM = 440;
+const FIGURES = ['a', 'b', 'c', 'd'] as const, FAR_OF = { a: 'aFar', b: 'bFar', c: 'aFar', d: 'bFar' } as const;
 
 /** Draws the people of the simulation. They are never solid: they step aside instead. */
 export class PeopleWorld {
@@ -29,14 +29,17 @@ export class PeopleWorld {
   constructor(scene: THREE.Scene, settings: SettingsRegistry) {
     const material = personMaterial();
     setPersonStride(ATTRIBUTES, STEP);
-    const pool = (id: string, g: THREE.BufferGeometry, m: THREE.Material, casts: boolean) => {
-      const p = new InstancePool(g, m, ROOM, casts ? 'person' : null);
+    const pool = (id: string, g: THREE.BufferGeometry, m: THREE.Material, casts?: THREE.BufferGeometry) => {
+      const p = new InstancePool(g, m, ROOM, casts ? 'person' : null, casts);
       this.pools.set(id, p);
       scene.add(p.mesh);
       return p;
     };
-    for (const k of FIGURES) { pool(k, people.get(`${k}0`)!, material, true); pool(`${k}Far`, people.get(`${k}1`)!, material, false); }
-    pool('shade', new THREE.PlaneGeometry(0.75, 0.6).rotateX(-Math.PI / 2).translate(0, 0.02, 0), shadeMaterial(), false).mesh.layers.set(NOT_MIRRORED);
+    for (const k of FIGURES) pool(k, people.get(`${k}0`)!, material);
+    for (const k of ['a', 'b'] as const) pool(`${k}Far`, people.get(`${k}1`)!, material);
+    // One simple figure throws everybody's shadow and stands for them in the paint of the car. It is never drawn itself.
+    pool('cast', people.get('a1')!, material, people.get('a1')!).mesh.layers.disableAll();
+    pool('shade', new THREE.PlaneGeometry(0.75, 0.6).rotateX(-Math.PI / 2).translate(0, 0.02, 0), shadeMaterial()).mesh.layers.set(NOT_MIRRORED);
 
     settings.register(
       { id: 'people.on', group: 'People', label: 'People on the streets', type: 'toggle', default: true },
@@ -84,6 +87,7 @@ export class PeopleWorld {
       row[11] = ((w.walked * 4.33) / size) % (Math.PI * 2); row[12] = Math.min(1.25, w.v / 1.35); row[13] = (w.look * 17.9) % 1; row[14] = (w.look * 41.7) % 1;
       this.pools.get(d < NEAR ? kind : FAR_OF[kind])!.add(source, 0, FAR);
       if (d < 70) this.pools.get('shade')!.add(source, 0, FAR);
+      if (d < CASTS) this.pools.get('cast')!.add(source, 0, FAR);
     }
     for (const p of this.pools.values()) p.end(origin);
   }

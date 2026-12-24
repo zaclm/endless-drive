@@ -43,15 +43,15 @@ export class TrafficWorld {
     this.world = world;
     const paint = fleetMaterial(), shade = shadeMaterial(), beam = beamMaterial();
     this.beam = beam.uniforms.uLight as { value: number };
-    const pool = (id: string, g: THREE.BufferGeometry, m: THREE.Material, shadow: boolean, mirrored: boolean, light?: THREE.BufferGeometry) => {
-      const p = new InstancePool(g, m, ROOM, shadow ? 'solid' : null, light);
+    const pool = (id: string, g: THREE.BufferGeometry, m: THREE.Material, shadow: boolean, mirrored: boolean, light?: THREE.BufferGeometry, near = false) => {
+      const p = new InstancePool(g, m, ROOM, shadow ? 'solid' : null, light, light !== undefined && near);
       if (!mirrored) p.mesh.layers.set(NOT_MIRRORED);
       this.pools.set(id, p);
       scene.add(p.mesh);
     };
     for (const k of FLEET) {
-      pool(`${k}1`, wholeCar(k, 1), paint, true, true, wholeCar(k, 2));
-      pool(`${k}2`, wholeCar(k, 2), paint, true, true);
+      pool(`${k}1`, wholeCar(k, 1), paint, true, true, wholeCar(k, 2), true);
+      pool(`${k}2`, wholeCar(k, 2), paint, true, true, wholeCar(k, 3));
       pool(`${k}3`, wholeCar(k, 3), paint, false, true);
     }
     for (const k of KINDS) pool(`${k}Shade`, shadeGeometry(k), shade, false, false);

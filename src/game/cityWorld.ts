@@ -10,13 +10,13 @@ import { facadeMaterial, groundMaterial, leafMaterial, propMaterial, signMateria
 import type { CasterKind } from './casters.ts';
 import { InstanceList, InstancePool, STRIDE, type Source } from './instancePool.ts';
 import { fleetMaterial } from './carMaterials.ts';
-import { FLEET, trees, treeSheet, wholeCar } from './models.ts';
+import { FLEET, props, trees, treeSheet, wholeCar } from './models.ts';
 import { modelOf } from './trafficWorld.ts';
-import { buildingShapes, furnitureModels, lampDot, shadeGeometry, shadeMaterial, signalArm, signalHead } from './propModels.ts';
+import { buildingShapes, furnitureModels, lampDot, shadeGeometry, shadeMaterial, lampFar, simpleFurniture, simpleSignalHead } from './propModels.ts';
 import { LandWorld } from './landWorld.ts';
 import { GLOW_STRIDE, LampMap } from './lampMap.ts';
 import { NOT_MIRRORED } from './mirror.ts';
-import { asFloor, lastFirst } from './floors.ts';
+import { asFloor, fit, lastFirst } from './floors.ts';
 import { signArea, signAtlas } from './signs.ts';
 
 /** Things of one sort in a chunk, and which pools draw them at which distances. */
@@ -33,6 +33,8 @@ const FAR = Infinity;
 const SKYLINE = 3200;
 /** The car's surroundings are re-sorted by distance after this many metres. */
 const RESORT = 22;
+/** Big enough to be made out in the paint of the player's car. */
+const SOLID_LOOK = new Set<PropKind>(['mast', 'crane', 'tank', 'boat']);
 const SOLID = 8;
 const SHOPLIGHT = [0.5, 0.4, 0.29] as const;
 
@@ -121,7 +123,7 @@ export class CityWorld {
     const fleet = fleetMaterial();
     for (const c of FLEET) {
       const near = 42, mid = 125;
-      ([[1, 0, near, 260], [2, near, mid, 700], [3, mid, 380, 1500]] as const).forEach(([lod, from, to, room]) => { pool(`${c}${lod}`, wholeCar(c, lod), fleet, room, lod < 3 && 'solid', lod === 1 ? wholeCar(c, 2) : undefined); layer(c, 'parked', `${c}${lod}`, from, to); });
+      ([[1, 0, near, 260], [2, near, mid, 700], [3, mid, 380, 1500]] as const).forEach(([lod, from, to, room]) => { pool(`${c}${lod}`, wholeCar(c, lod), fleet, room, lod < 3 && 'solid', lod < 3 ? wholeCar(c, lod + 1 as 2 | 3) : undefined, lod === 1); layer(c, 'parked', `${c}${lod}`, from, to); });
     }
     for (const c of CARS) {
       // Soft dark under the car, so it stands on the road on grey days too.
@@ -129,18 +131,21 @@ export class CityWorld {
       for (const m of FLEET) if (m === c || (c === 'sedan' && (m === 'hatch' || m === 'taxi'))) layer(m, 'parked', `${c}Shade`, 0, 130);
       this.pools.get(`${c}Shade`)!.mesh.layers.set(NOT_MIRRORED);
     }
+    const simple = simpleFurniture();
     const reach: Partial<Record<PropKind, number>> = { lamp: 420, lampTall: 900, mast: FAR, crane: FAR, tank: 500, boat: 500, signal: 450, cactus: 420, rock: 600, bale: 500 };
     for (const [kind, g] of Object.entries(furnitureModels()) as [PropKind, THREE.BufferGeometry][]) {
-      pool(kind, g, prop, kind === 'lamp' ? 4000 : 1200, 'solid');
+      const lit = kind === 'lamp' || kind === 'lampTall';
+      pool(kind, g, prop, 1200, 'solid', lit ? lampFar(kind) : simple[kind], lit || kind === 'signal' || SOLID_LOOK.has(kind));
+      if (lit) { pool(`${kind}Far`, lampFar(kind), prop, 4000, false); layer(kind, 'furniture', kind, 0, 85); layer(kind, 'furniture', `${kind}Far`, 85, reach[kind]!); continue; }
       const building = kind === 'mast' || kind === 'crane' || kind === 'tank' || kind === 'boat';
       const grown = kind === 'cactus' || kind === 'rock' || kind === 'bale';
       layer(kind, building ? 'buildings' : grown ? 'trees' : 'furniture', kind, 0, reach[kind] ?? 160);
     }
     // Beyond their poles, lamps go on as points of light down the road.
     for (const kind of ['lamp', 'lampTall'] as const) { pool(`${kind}Dot`, lampDot(kind), prop, 5000, false); layer(kind, 'furniture', `${kind}Dot`, reach[kind]!, FAR); }
-    pool('signalArm', signalArm(), prop, 1200, 'solid');
+    pool('signalArm', props.get('signalArm')!, prop, 1200, 'solid', undefined, false);
     layer('signalArm', 'furniture', 'signalArm', 0, 450);
-    pool('signalHead', signalHead(), prop, 1200, 'solid');
+    pool('signalHead', props.get('signalHead')!, prop, 1200, 'solid', simpleSignalHead());
     layer('signalHead', 'furniture', 'signalHead', 0, 450);
     const plate = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
     pool('sign', plate, signMaterial(signAtlas(anisotropy)), 4000, false);
@@ -401,6 +406,7 @@ export class CityWorld {
     index.addUpdateRange(0, b.indices);
     index.needsUpdate = true;
     g.setDrawRange(0, b.indices);
+    fit(g, b.pos, b.verts);
     mesh.visible = true;
     return mesh;
   }
@@ -413,7 +419,6 @@ export class CityWorld {
     g.setAttribute('aKind', attr(new Uint8Array(GROUND_VERTS), 1));
     g.setAttribute('normal', CityWorld.up);
     g.setIndex(new THREE.BufferAttribute(new Uint16Array(GROUND_INDEX), 1).setUsage(THREE.DynamicDrawUsage));
-    // Blocks reach up to half a chunk past the chunk they belong to.
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 330);
     const mesh = new THREE.Mesh(g, this.groundMat as THREE.Material);
     mesh.matrixAutoUpdate = false;

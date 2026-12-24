@@ -79,7 +79,7 @@ export function ownMaterial(): THREE.MeshPhysicalMaterial {
     metal: 'metalnessFactor = gM;',
     normal: /* glsl */ `
       if (kind == ${id('paint')}) { float near = 1.0 - smoothstep(3.0, 11.0, length(vFogView)); if (near > 0.0) {
-        vec3 c = floor(vPlace * 700.0); vec3 f = fract(sin(vec3(dot(c, vec3(127.1, 311.7, 74.7)), dot(c, vec3(269.5, 183.3, 246.1)), dot(c, vec3(113.5, 271.9, 124.6)))) * 43758.5453) - 0.5; normal = normalize(normal + f * 0.16 * near); } }`,
+        vec3 c = floor(vPlace * 700.0); vec3 f = fract(sin(vec3(dot(c, vec3(127.1, 311.7, 74.7)), dot(c, vec3(269.5, 183.3, 246.1)), dot(c, vec3(113.5, 271.9, 124.6)))) * 43758.5453) - 0.5; normal = normalize(normal + f * 0.075 * near); } }`,
     physical: 'material.clearcoat *= gCoat;',
     emissive: LAMPS('uOwnLamps'),
   });
@@ -114,13 +114,13 @@ export function cabinMaterial(): THREE.MeshStandardMaterial & { own: { dash: THR
         if (kind == 0) gGrain = 0.1; else if (kind == 1) gGrain = 0.14; else if (kind == 8 || kind == 2 || kind == 7) { gGrain = 0.3; c *= 0.85 + 0.3 * texture2D(uNoise, q * 9.0).b; }
         diffuseColor.rgb = c;
         // Little sky gets in through the windows; more near them.
-        gCavity = vBake * 0.8; gShine = kind == 10 ? 1.0 : 0.3; }`,
+        gCavity = vBake * 0.8; gShine = kind == 10 ? 1.0 : 0.22; }`,
     rough: 'roughnessFactor = gR;',
     metal: 'metalnessFactor = gM;',
     normal: /* glsl */ `
       if (gGrain > 0.0) { vec2 q = vPlace.xy + vPlace.zz * vec2(0.7, 0.4); vec2 g = texture2D(uNoise, q * 11.0).rg + 0.6 * texture2D(uNoise, q * 27.0).ba - 0.8; normal = normalize(normal + (viewMatrix * vec4(g.x, g.y, g.x - g.y, 0.0)).xyz * gGrain); }`,
     // At night the lit dials and the screen lift the cabin out of the dark.
-    emissive: 'totalEmissiveRadiance += diffuseColor.rgb * uCabinGlow * vec3(1.0, 0.86, 0.7) * smoothstep(0.2, 0.9, vBake) * smoothstep(-0.6, 0.5, vPlace.z);',
+    emissive: 'totalEmissiveRadiance += diffuseColor.rgb * (1.0 - gM) * uCabinGlow * vec3(1.0, 0.86, 0.7) * smoothstep(0.2, 0.9, vBake) * smoothstep(-0.6, 0.5, vPlace.z);',
   }) as THREE.MeshStandardMaterial & { own: typeof own };
   const base = m.onBeforeCompile;
   m.onBeforeCompile = (s, r) => { base.call(m, s, r); Object.assign(s.uniforms, { uDash: { value: own.dash }, uSeat: { value: own.soft }, uAccent: { value: own.accent }, uWood: own.wood, uCabinGlow: own.glow }); };

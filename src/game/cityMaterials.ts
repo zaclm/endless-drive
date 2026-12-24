@@ -221,7 +221,8 @@ export function propMaterial(): THREE.MeshStandardMaterial {
     vertexPars: 'attribute vec3 aMask; attribute vec3 aColour; attribute vec4 aLook; varying vec3 vMask; varying vec3 vPaint; varying vec4 vLook;',
     vertex: 'vMask = aMask; vPaint = aColour; vLook = aLook;',
     pars: 'varying vec3 vMask; varying vec3 vPaint; varying vec4 vLook;',
-    colour: 'diffuseColor.rgb = mix(vec3(1.0), diffuseColor.rgb, vMask.x) * vPaint;',
+    // Weather leaves its marks on everything that stands outside.
+    colour: 'diffuseColor.rgb = mix(vec3(1.0), diffuseColor.rgb, vMask.x) * vPaint * (0.82 + 0.32 * texture2D(uNoise, gSpot.xy * 0.41 + gSpot.zz * 0.37).r);',
     rough: 'roughnessFactor = mix(0.85, 0.1, vMask.z);',
     metal: 'metalnessFactor = vMask.z * 0.35;',
     // Glow 2, 3, 4 are the lenses of a traffic light, 5 and 6 a car's indicators; aLook.y says which
@@ -241,7 +242,7 @@ const WIND = /* glsl */ `
 export function leafMaterial(map: THREE.Texture): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ map, roughness: 0.72, side: THREE.DoubleSide, alphaTest: 0.42, alphaToCoverage: true });
   return patched(m, 'leaf', {
-    thin: 0.6,
+    thin: 0.32,
     vertexPars: 'attribute float aOpen; varying float vOpen; uniform float uTime; uniform float uGust;\n#define LEAFY 1.0',
     shape: WIND, vertex: 'vOpen = aOpen;',
     pars: 'varying float vOpen;',
@@ -250,7 +251,7 @@ export function leafMaterial(map: THREE.Texture): THREE.MeshStandardMaterial {
         // Bark on the sheet is brown and keeps its colour.
         float wood = smoothstep(0.1, 0.22, (leaf.r - leaf.g) / max(leaf.g, 0.01));
         vec3 tint = mix(vec3(dot(vColor.rgb, vec3(0.3, 0.6, 0.1))), vColor.rgb, 0.82);
-        diffuseColor.rgb = mix(leaf.rgb * 1.55 * tint, leaf.rgb * 0.8, wood);
+        diffuseColor.rgb = mix(leaf.rgb * 1.35 * tint, leaf.rgb * 0.8, wood);
         // Small pictures lose their fine edges; without help trees would get thinner with distance.
         diffuseColor.a = leaf.a * (1.0 + lod * 0.24);
         gCavity = vOpen; }`,
@@ -319,8 +320,8 @@ export function roadMaterial(over: THREE.MeshStandardMaterialParameters = {}): T
         float big = texture2D(uNoise, w / 128.0).r, mid = texture2D(uNoise, w / 37.0).g;
         // Old and new tarmac in long stretches.
         float old = smoothstep(0.54, 0.66, big * 0.7 + mid * 0.3);
-        vec3 tar = lay(TAR, w, fine) * 1.25; vec2 bump = gBump; float rough = gRough, cavity = gCavity;
-        vec3 worn = lay(OLD, w, fine) * 0.95;
+        vec3 tar = lay(TAR, w, fine) * vec3(1.5, 1.47, 1.42); vec2 bump = gBump; float rough = gRough, cavity = gCavity;
+        vec3 worn = lay(OLD, w, fine) * vec3(1.02, 1.0, 0.97);
         vec3 c = mix(tar, worn, old); gBump = mix(bump, gBump, old); gRough = mix(rough, gRough, old); gCavity = mix(cavity, gCavity, old); gLay = w;
         c = calm(c, TAR, vec3(1.0, 1.0, 1.02), dist) * (cls > 1.5 && cls < 2.5 ? 1.35 : 1.0);
         c *= 0.8 + 0.4 * mid;

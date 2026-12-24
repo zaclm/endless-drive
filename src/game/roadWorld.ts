@@ -4,7 +4,7 @@ import { buildRoadMesh, MAX_INDEX, MAX_VERTS, MeshBuffer } from '../sim/world/ro
 import { CHUNK, RoadMap, type ChunkRoads } from '../sim/world/roads.ts';
 import { roadMaterial } from './cityMaterials.ts';
 import type { CityWorld } from './cityWorld.ts';
-import { asFloor, floorOrder, lastFirst } from './floors.ts';
+import { asFloor, fit, floorOrder, lastFirst } from './floors.ts';
 
 export interface LiveChunk { roads: ChunkRoads; mesh: THREE.Mesh<THREE.BufferGeometry, THREE.Material | THREE.Material[]> }
 
@@ -115,6 +115,7 @@ export class RoadWorld {
     index.addUpdateRange(0, b.indices);
     index.needsUpdate = true;
     g.setDrawRange(0, b.indices);
+    fit(g, b.pos, b.verts);
     mesh.visible = b.indices > 0;
     g.clearGroups();
     if (hilly) { g.addGroup(0, b.paint, 0); g.addGroup(b.paint, b.indices - b.paint, 1); }
@@ -150,7 +151,6 @@ export class RoadWorld {
     // Every road faces straight up, so all chunks share one set of normals.
     g.setAttribute('normal', RoadWorld.up);
     g.setIndex(new THREE.BufferAttribute(new Uint16Array(MAX_INDEX), 1).setUsage(THREE.DynamicDrawUsage));
-    // Roomy fixed bounds: a chunk is 200 m plus a little bending.
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 260);
     const mesh: LiveChunk['mesh'] = new THREE.Mesh<THREE.BufferGeometry, THREE.Material | THREE.Material[]>(g, this.material);
     mesh.matrixAutoUpdate = false;

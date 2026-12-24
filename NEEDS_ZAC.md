@@ -1,5 +1,15 @@
 # Checks only Zac can do
 
+## First: the new look
+
+The game was rebuilt to look much better, but no graphics card has ever run it here. These five checks decide what comes next.
+
+1. **Make sure the NVIDIA card is used.** This matters more than any setting. Easiest: start with `Endless Drive.cmd` instead of `npm run dev`; it asks Windows for the fast card. If you prefer `npm run dev`: Windows Settings, System, Display, Graphics, add your browser (`msedge.exe`), Options, High performance, then close the browser completely and open it again. Esc, Graphics tells you when the game runs on the slow chip.
+2. **High, then Ultra.** Esc, Graphics, switch "Keep it smooth" off. Drive downtown for a minute on each, by day, at night and in the rain. No black boxes, nothing missing, nothing flickering? A screenshot helps most.
+3. **Frame rate.** Top right shows frames per second and, if the browser allows it, "card" with the milliseconds the graphics card needs. Tell me both numbers for High and Ultra. Under 16 ms means 60 fps.
+4. **Keep it smooth** back on. Does it settle at a steady rate?
+5. **Taste.** Too dark, too bright, too much blur, too shiny? Motion blur, glow and contact shadows each have their own setting under Graphics.
+
 > Dec 23, 2026: Zac tried phases 0 to 3 and said everything seems to work. The items below for those phases stay open only where you want to tune something.
 
 Start the game with `npm install` once, then `npm run dev`. Use Chrome or Edge.

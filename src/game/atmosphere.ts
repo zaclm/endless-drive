@@ -118,7 +118,7 @@ export class Atmosphere {
     const lit = this.flash * 0.22;
     view.fog.color.setRGB(s.horizon[0] + lit * 0.85, s.horizon[1] + lit * 0.92, s.horizon[2] + lit);
     view.fog.near = visibility(fog);
-    view.post.exposure = lerp(1.35, 1.15, s.night);
+    view.post.exposure = lerp(1.5, 1.15, s.night);
     view.sun.intensity = s.lightPower * 1.45;
     const power = s.lightPower * Math.max(0, view.sunward.y * 0.5 + 0.3);
     u.uBounce.value.setRGB(...s.ambientGround).multiplyScalar(0.9).add(this.tint.setRGB(...s.ambientSky).multiplyScalar(0.3)).add(this.tint.copy(this.light).multiplyScalar(power * 0.16));

@@ -42,7 +42,7 @@ export const CITY_PARS = /* glsl */ `
     float hidden = 0.0; vec2 out2 = n.xz;
     for (int k = 0; k < 3; k++) {
       float r = k == 0 ? 7.0 : k == 1 ? 18.0 : 46.0;
-      float h = max(cityOver(at.xz + out2 * r * 0.95, k == 0 ? 1.6 : k == 1 ? 3.0 : 4.3).a - at.y, 0.0) / (r * 1.5);
+      float h = max(cityOver(at.xz + out2 * r * 0.95, k == 0 ? 2.6 : k == 1 ? 4.0 : 5.3).a - at.y, 0.0) / (r * 1.5);
       float o = h * h / (1.0 + h * h);
       hidden = 1.0 - (1.0 - hidden) * (1.0 - o * (k == 0 ? 0.55 : k == 1 ? 0.6 : 0.5));
     }
@@ -53,15 +53,15 @@ export const CITY_PARS = /* glsl */ `
     float flatR = length(r.xz);
     if (uFine < 0.5 || flatR < 0.05) return vec4(0.0);
     vec2 way = r.xz / flatR; float slope = r.y / flatR, hit = 0.0, d = 5.0, before = 0.0; vec4 got = vec4(0.0);
-    for (int k = 0; k < 9; k++) {
-      vec4 c = cityOver(at.xz + way * d, clamp(log2(d * (0.03 + rough * 0.5)), 0.0, 5.0));
+    for (int k = 0; k < 11; k++) {
+      vec4 c = cityOver(at.xz + way * d, clamp(log2(d * (0.006 + rough * 0.6)), 0.0, 6.0));
       if (c.a > at.y + slope * d && c.a > 0.5) {
         // Somewhere between this step and the last one the ray went in. Halving finds the wall, so no steps show.
         float near = before, far = d;
-        for (int q = 0; q < 4; q++) { float half2 = (near + far) * 0.5; vec4 m = cityOver(at.xz + way * half2, clamp(log2(half2 * (0.03 + rough * 0.5)), 0.0, 5.0)); if (m.a > at.y + slope * half2 && m.a > 0.5) { far = half2; c = m; } else near = half2; }
+        for (int q = 0; q < 6; q++) { float half2 = (near + far) * 0.5; vec4 m = cityOver(at.xz + way * half2, clamp(log2(half2 * (0.006 + rough * 0.6)), 0.0, 6.0)); if (m.a > at.y + slope * half2 && m.a > 0.5) { far = half2; c = m; } else near = half2; }
         d = far; got = c; hit = 1.0; break;
       }
-      before = d; d *= 1.62;
+      before = d; d *= 1.5;
     }
     if (hit <= 0.0) return vec4(0.0);
     float y = at.y + slope * d; hit = smoothstep(0.0, 1.0 + d * 0.03, got.a - y);

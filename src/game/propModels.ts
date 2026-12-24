@@ -1,6 +1,7 @@
 /** Shapes for street furniture, trees and other cars. Each model is one mesh, so it can be drawn many times at once. */
 import * as THREE from 'three';
 import type { PropKind } from '../sim/world/city.ts';
+import { props } from './models.ts';
 import { loft } from './loft.ts';
 
 interface Dress { tint?: number; glow?: number; gloss?: number }
@@ -81,31 +82,11 @@ const GLASS = 0x10161d;
 
 const STEEL = 0x6b7176, DARK = 0x2a2d30;
 
+/** Things modelled by hand (see art/props.py), and a few big ones that are only seen from afar. */
 export function furnitureModels(): Partial<Record<PropKind, THREE.BufferGeometry>> {
   const make = (fn: (m: ModelBuilder) => void) => { const m = new ModelBuilder(); fn(m); return m.build(); };
   return {
-    lamp: make((m) => m.post(0.12, 0.11, 0.7, 0, 0, 0, DARK).post(0.075, 0.05, 7, 0, 0.5, 0, STEEL).box(0.07, 0.07, 2.2, 0, 7.5, 1.05, STEEL).box(0.24, 0.1, 0.62, 0, 7.5, 2.2, DARK).box(0.19, 0.03, 0.5, 0, 7.44, 2.2, 0xffc98a, { glow: 1.4 })),
-    lampTall: make((m) => m.post(0.16, 0.08, 11.5, 0, 0, 0, STEEL).box(0.09, 0.09, 3.6, 0, 11.5, 1.75, STEEL).box(0.32, 0.12, 0.8, 0, 11.5, 3.6, DARK).box(0.26, 0.03, 0.66, 0, 11.43, 3.6, 0xffc98a, { glow: 1.4 })),
-    signal: make((m) => m.post(0.14, 0.1, 6.5, 0, 0, 0, STEEL).box(0.4, 0.6, 0.3, 0, 1.3, 0.1, 0x3a3f44)),
-    stop: make((m) => m.post(0.035, 0.035, 2.2, 0, 0, -0.03, STEEL).add(new THREE.CylinderGeometry(0.42, 0.42, 0.03, 8).rotateY(Math.PI / 8).rotateX(Math.PI / 2).translate(0, 2.35, 0), 0xeeeeea).add(new THREE.CylinderGeometry(0.385, 0.385, 0.04, 8).rotateY(Math.PI / 8).rotateX(Math.PI / 2).translate(0, 2.35, 0.004), 0xa8161c)),
-    post: make((m) => m.post(0.04, 0.04, 3.15, 0, 0, 0, STEEL)),
-    bench: make((m) => { for (let k = 0; k < 3; k++) m.box(1.7, 0.04, 0.12, 0, 0.45, -0.15 + k * 0.15, 0x8a5f3c).box(1.7, 0.1, 0.035, 0, 0.6 + k * 0.13, -0.27, 0x8a5f3c); for (const x of [-0.7, 0.7]) m.box(0.05, 0.45, 0.42, x, 0.22, 0, DARK).box(0.05, 0.5, 0.05, x, 0.7, -0.24, DARK); }),
-    hydrant: make((m) => m.post(0.13, 0.12, 0.55, 0, 0, 0, 0xb3261e).add(new THREE.SphereGeometry(0.13, 8, 6).translate(0, 0.57, 0), 0xb3261e).box(0.42, 0.1, 0.1, 0, 0.38, 0, 0xd9b23a)),
-    // Tinted shapes: the colour of each one comes with it.
-    cactus: make((m) => {
-      const c = 0xffffff, d = { tint: 1 };
-      m.post(0.24, 0.22, 3.2, 0, 0, 0, c, d, 8).add(new THREE.SphereGeometry(0.22, 8, 5).translate(0, 3.2, 0), c, d);
-      for (const [s, y, h] of [[1, 1.3, 1.1], [-1, 1.75, 0.8]] as const) m.add(new THREE.CylinderGeometry(0.13, 0.13, 0.7, 7).rotateZ(Math.PI / 2).translate(s * 0.45, y, 0), c, d).post(0.14, 0.12, h, s * 0.78, y - 0.05, 0, c, d, 7).add(new THREE.SphereGeometry(0.13, 7, 4).translate(s * 0.78, y - 0.05 + h, 0), c, d);
-      m.shade((_, y) => 0.7 + 0.12 * y);
-    }),
-    rock: make((m) => {
-      const g = new THREE.IcosahedronGeometry(1, 1), p = g.getAttribute('position');
-      for (let k = 0; k < p.count; k++) { const [x, y, z] = [p.getX(k), p.getY(k), p.getZ(k)], q = 0.82 + 0.3 * Math.sin(x * 3.1 + z * 2.3) * Math.cos(y * 2.7 + x); p.setXYZ(k, x * q * 1.15, y * q * 0.72 + 0.32, z * q); }
-      g.computeVertexNormals();
-      m.add(g, 0xffffff, { tint: 1 }).shade((_, y) => 0.7 + 0.35 * y);
-    }),
-    bale: make((m) => m.add(new THREE.CylinderGeometry(0.72, 0.72, 1.25, 14).rotateZ(Math.PI / 2).translate(0, 0.72, 0), 0xb99a52).shade((x) => (Math.abs(x) > 0.62 ? 0.78 : 1))),
-    bin: make((m) => m.post(0.24, 0.27, 0.85, 0, 0, 0, 0x2f4a3c, undefined, 9).post(0.29, 0.29, 0.07, 0, 0.85, 0, DARK, undefined, 9)),
+    ...Object.fromEntries((['lamp', 'lampTall', 'signal', 'stop', 'post', 'bench', 'hydrant', 'bin', 'cactus', 'rock', 'bale'] as const).map((k) => [k, props.get(k)!])),
     mast: make((m) => m.post(0.3, 0.06, 20, 0, 0, 0, 0xb8bcc0).box(0.35, 0.35, 0.35, 0, 20, 0, 0xff2a1a, { glow: 1.45 }).box(1.6, 0.1, 0.1, 0, 12, 0, 0xb8bcc0).box(0.1, 0.1, 1.6, 0, 14, 0, 0xb8bcc0)),
     tank: make((m) => { m.post(3, 3, 6, 0, 3.5, 0, 0xffffff, { tint: 1 }, 14).add(new THREE.ConeGeometry(3.3, 2, 14).translate(0, 10.5, 0), 0x4b4a48); for (const a of [0.8, 2.4, 3.9, 5.5]) m.box(0.3, 3.6, 0.3, Math.cos(a) * 2.3, 1.8, Math.sin(a) * 2.3, DARK); }),
     boat: make((m) => {
@@ -120,16 +101,31 @@ export function furnitureModels(): Partial<Record<PropKind, THREE.BufferGeometry
   };
 }
 
-/** The arm that carries traffic lights over the road, one metre long. */
-export const signalArm = (): THREE.BufferGeometry => new ModelBuilder().box(1, 0.13, 0.13, -0.5, 6.15, 0, STEEL).build();
+/** Street lamps a hundred metres away: a pole, an arm and a light. */
+export function lampFar(kind: 'lamp' | 'lampTall'): THREE.BufferGeometry {
+  const m = new ModelBuilder();
+  if (kind === 'lamp') m.post(0.075, 0.05, 7.5, 0, 0, 0, STEEL, undefined, 4).box(0.07, 0.07, 2.2, 0, 7.42, 1.05, STEEL).box(0.24, 0.1, 0.68, 0, 7.45, 2.2, DARK).box(0.19, 0.03, 0.5, 0, 7.4, 2.2, 0xffc98a, { glow: 1.4 });
+  else m.post(0.13, 0.07, 11.5, 0, 0, 0, STEEL, undefined, 4).box(0.09, 0.09, 3.6, 0, 11.42, 1.75, STEEL).box(0.32, 0.12, 0.86, 0, 11.44, 3.6, DARK).box(0.26, 0.03, 0.66, 0, 11.38, 3.6, 0xffc98a, { glow: 1.4 });
+  return m.build();
+}
 
-/** Housing with three lenses. Glow 2, 3 and 4 mark red, amber and green; the renderer lights one of them. */
-export function signalHead(): THREE.BufferGeometry {
-  const m = new ModelBuilder().box(0.36, 1.08, 0.24, 0, 0, 0, 0x1b1d1f).box(0.52, 1.24, 0.03, 0, 0, -0.1, 0x101112);
-  [[0.33, 0xff2a1c, 2], [0, 0xffb01c, 3], [-0.33, 0x2bff8a, 4]].forEach(([y, colour, id]) => {
-    m.add(new THREE.CircleGeometry(0.125, 14).translate(0, y!, 0.125), colour!, { glow: id! });
-    m.add(new THREE.CylinderGeometry(0.15, 0.15, 0.2, 10, 1, true, Math.PI / 2, Math.PI).rotateX(Math.PI / 2).translate(0, y!, 0.21), 0x1b1d1f);
-  });
+/** Stand-ins with a few triangles, for shadows and for reflections in the player's car. */
+export function simpleFurniture(): Partial<Record<PropKind, THREE.BufferGeometry>> {
+  const make = (fn: (m: ModelBuilder) => void) => { const m = new ModelBuilder(); fn(m); return m.build(); };
+  return {
+    signal: make((m) => m.post(0.12, 0.09, 6.35, 0, 0, 0, STEEL, undefined, 6).box(0.42, 0.62, 0.26, 0, 1.35, -0.24, DARK).box(0.36, 0.38, 0.18, -0.32, 2.75, 0, DARK)),
+    stop: make((m) => m.post(0.03, 0.03, 2.62, 0, 0, -0.03, STEEL, undefined, 4).add(new THREE.CircleGeometry(0.42, 8).rotateZ(Math.PI / 8).translate(0, 2.35, 0.01), 0xa8161c)),
+    post: make((m) => m.post(0.036, 0.036, 3.15, 0, 0, 0, STEEL, undefined, 4)),
+    bench: make((m) => { m.box(1.75, 0.04, 0.44, 0, 0.455, 0.005, 0x8a5f3c).box(1.75, 0.4, 0.03, 0, 0.72, -0.27, 0x8a5f3c); for (const x of [-0.72, 0.72]) m.box(0.05, 0.44, 0.42, x, 0.22, -0.04, DARK); }),
+    hydrant: make((m) => m.post(0.14, 0.09, 0.72, 0, 0, 0, 0xa8231b, undefined, 6).box(0.4, 0.1, 0.1, 0, 0.36, 0, 0xb9bdc0)),
+    bin: make((m) => m.post(0.23, 0.28, 0.9, 0, 0, 0, 0x27463a, undefined, 7).post(0.29, 0.13, 0.14, 0, 0.9, 0, 0x27463a, undefined, 7)),
+    cactus: make((m) => m.post(0.23, 0.2, 3.35, 0, 0, 0, 0x6f8a52, undefined, 6).post(0.14, 0.13, 1.3, 0.72, 1.25, 0, 0x6f8a52, undefined, 5).post(0.14, 0.13, 1, -0.72, 1.7, 0, 0x6f8a52, undefined, 5)),
+  };
+}
+/** Traffic light housing with three lamps. Glow 2, 3 and 4 mark red, amber and green. */
+export function simpleSignalHead(): THREE.BufferGeometry {
+  const m = new ModelBuilder().box(0.52, 1.24, 0.24, 0, 0, 0, 0x17191b);
+  for (const [y, colour, glow] of [[0.33, 0xff2a1c, 2], [0, 0xffb01c, 3], [-0.33, 0x2bff8a, 4]] as const) m.add(new THREE.CircleGeometry(0.125, 8).translate(0, y, 0.125), colour, { glow });
   return m.build();
 }
 

@@ -114,7 +114,7 @@ export class Cockpit {
     const old = c.wood || name === 'offroad', { ctx, texture } = this.screens.radio, tall = old ? 420 : 532;
     if (ctx.canvas.height !== tall) { ctx.canvas.height = tall; texture.dispose(); }
     this.shown.radio = '';
-    this.radio.position.set(0, old ? 0.79 : 0.992, old ? 0.517 : 0.575);
+    this.radio.position.set(0, old ? 0.872 : 0.992, old ? 0.517 : 0.575);
     this.radio.rotation.set(old ? -0.12 : -0.16, Math.PI, 0, 'YXZ');
     this.radio.scale.y = old ? 0.8 : 1;
     this.radio.translateZ(old ? 0.0078 : 0.0068);
@@ -131,7 +131,7 @@ export class Cockpit {
 
   /** `dark` is 0 by day and 1 at night. */
   update(s: CockpitState, dark: number): void {
-    this.material.own.glow.value = dark * 0.035;
+    this.material.own.glow.value = dark * 0.07;
     this.turn(s.steer);
     if (!this.detailed.visible) return this.drawPlain(s);
     [s.rpm, s.speed].forEach((v, k) => { const n = this.needles[k]; if (n) n.rotation.z = -(START + clamp(v, 0, 1.03) * SWEEP); });
@@ -139,7 +139,7 @@ export class Cockpit {
     this.drawFaces(s.unit, dark > 0.5);
     this.drawMiddle(s);
     this.drawRadio(s);
-    const bright = 0.55 - 0.33 * dark;
+    const bright = 0.55 - 0.24 * dark;
     this.mats.face.color.setScalar(bright);
     this.mats.middle.color.setScalar(bright);
     this.mats.needle.color.setRGB(1, 0.1, 0.03).multiplyScalar(bright * 1.6);

@@ -21,7 +21,7 @@ function loadPlaywright(): any {
 
 export const shots = 'artifacts/screenshots';
 
-export async function openGame(options: { path?: string; args?: string[]; viewport?: { width: number; height: number }; /** Other cars and people. Off unless asked for: tests of the road, car or radio must not depend on who is in the way. */ traffic?: boolean; /** The countryside between cities. Off unless asked for: the tests of phases 0 to 7 are about one endless city. */ country?: boolean; /** Start in the main menu and with automatic resolution, like a new player. Off unless asked for: this machine draws in software, far too slowly for that. */ asPlayer?: boolean; before?: (context: any) => Promise<void> } = {}) {
+export async function openGame(options: { path?: string; args?: string[]; viewport?: { width: number; height: number }; /** Other cars and people. Off unless asked for: tests of the road, car or radio must not depend on who is in the way. */ traffic?: boolean; /** The countryside between cities. Off unless asked for: the tests of phases 0 to 7 are about one endless city. */ country?: boolean; /** Start in the main menu, with automatic resolution and with the preset chosen for this graphics card, like a new player. Off unless asked for: this machine draws in software, far too slowly for that, and the tests want to see the High preset. */ asPlayer?: boolean; before?: (context: any) => Promise<void> } = {}) {
   mkdirSync(shots, { recursive: true });
   const server = await preview({ preview: { port: 0, host: '127.0.0.1' }, logLevel: 'error' });
   const url = server.resolvedUrls!.local[0]! + (options.path ?? '');
@@ -39,7 +39,7 @@ export async function openGame(options: { path?: string; args?: string[]; viewpo
   });
   if (!options.asPlayer) await context.addInitScript(() => {
     const key = 'endless-drive.settings.v1', saved = JSON.parse(localStorage.getItem(key) ?? '{}');
-    localStorage.setItem(key, JSON.stringify({ 'menu.start': false, 'graphics.auto': false, ...saved }));
+    localStorage.setItem(key, JSON.stringify({ 'menu.start': false, 'graphics.auto': false, 'graphics.version': '2', ...saved }));
   });
   const page: Page = await context.newPage();
   const errors: string[] = [];

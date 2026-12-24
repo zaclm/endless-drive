@@ -12,9 +12,10 @@ export class FpsCounter {
     settings.bind('hud.fps', (v) => { this.node.hidden = !v; });
   }
 
-  update(now: number, stats: FrameStats): void {
+  /** `gpu`: milliseconds the graphics card needs for a picture, if it tells. */
+  update(now: number, stats: FrameStats, gpu: number | null = null): void {
     if (now < this.next || this.node.hidden) return;
     this.next = now + 500;
-    this.node.textContent = `${Math.round(stats.fps)} fps · worst ${stats.worstMs.toFixed(0)} ms`;
+    this.node.textContent = `${Math.round(stats.fps)} fps · worst ${stats.worstMs.toFixed(0)} ms${gpu === null ? '' : ` · card ${gpu.toFixed(1)} ms`}`;
   }
 }

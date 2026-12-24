@@ -116,3 +116,16 @@ Simplest option that fits PLAN.md, newest phase last. Change any of them.
 - **Browser tests start without the main menu and without automatic resolution,** except the ones that test them.
 - **Drivers let each other in.** The two-hour drive found a queue that stood for 168 seconds: a truck needs the space beside it to pull away, and turning cars kept taking it. Whoever has missed a green light at the front of a queue now goes before cars that would cut across. The longest wait in 40 minutes of rush hour fell from 235 to 96 seconds.
 - **The test driver now stops at red lights on highways.** It drove through one at 123 km/h and hit a truck. That was the test's fault, not the game's.
+
+## New look (after phase 9, asked for by Zac)
+
+- **Same game, new drawing.** Rules, world, traffic, people and radio are unchanged. Only what paints them was rebuilt. A city code still gives the same city.
+- **Cars, people, trees and street furniture are modelled by scripts in Blender** (folder `art/`). No bought models, no downloads, no real car brands: the designs are our own. Blender is only needed to change a model, never to play.
+- **"Baked" light:** the soft dark in seams, under arches and inside the cabin is calculated in Blender and stored in the models. The city is endless and different every time, so its light cannot be baked beforehand. It is worked out live: sun shadows in three zones, how much sky each spot sees between the houses, and contact shadows.
+- **Rooms behind windows are 16 small pictures** rendered in Blender and shown with depth. There is no real room to look into from the side.
+- **The car's paint, windows and mirrors reflect a live picture of the street.** One of its six sides is painted per frame, so a reflection can be up to six frames old. The driving mirrors use the same picture, so they are a little soft.
+- **Low skips bumps, rooms, live reflections and contact shadows.** It is made for built-in graphics chips and costs about what the old Low did.
+- **The preset is chosen once by graphics card.** Built-in chips start on Low, real cards on High. After that your own choice counts.
+- **"Keep it smooth" now also steps the preset down** when even the lowest resolution is too slow, and says so on screen. With a picture taking over 0.12 s five times in a row it reacts at once.
+- **If the graphics card resets, the game goes on** one preset lower and loads its surfaces again.
+- **Shadow lists are sorted by distance.** Each shadow zone draws only what can reach it. That halved the triangles without changing the picture.

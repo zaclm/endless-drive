@@ -44,3 +44,156 @@ test('graphics: a pixel without a valid colour never grows into a black box', { 
     assert.deepEqual(g.errors, []);
   } finally { await g.close(); }
 });
+
+test('graphics: when the graphics card is reset in the middle of a drive, the picture comes back', { timeout: 120000 }, async () => {
+  const g = await openGame({ path: '?seed=ZAC', viewport: { width: 480, height: 270 }, traffic: true });
+  try {
+    const r = await g.page.evaluate(async () => {
+      const G = (window as any).__game, v = G.view, gl = v.renderer.getContext(), lose = gl.getExtension('WEBGL_lose_context');
+      v.renderer.setAnimationLoop(null);
+      G.settings.set('time.flow', false);
+      G.settings.set('time.hour', 13);
+      G.settings.set('weather.mode', 'clear');
+      G.autopilot = () => ({ handbrake: 1 });
+      /** Average brightness and how much it varies. An empty or half-drawn picture has other numbers. */
+      const look = () => {
+        v.post.cut();
+        for (let k = 0; k < 7; k++) G.draw(1 / 60, 1000 + k * 16);
+        const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, px = new Uint8Array(w * h * 4);
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        const cells = new Array(64).fill(0);
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) cells[Math.floor((y * 8) / h) * 8 + Math.floor((x * 8) / w)] += px[(y * w + x) * 4 + 1]! / ((w * h) / 64);
+        return cells as number[];
+      };
+      const before = look(), told: string[] = [];
+      new MutationObserver((list) => { for (const m of list) for (const n of m.addedNodes) told.push((n as HTMLElement).textContent ?? ''); }).observe(document.body, { childList: true, subtree: true });
+      const wait = (name: string) => new Promise((done) => v.canvas.addEventListener(name, () => setTimeout(done, 50), { once: true }));
+      const gone = wait('webglcontextlost');
+      lose.loseContext();
+      await gone;
+      const back = wait('webglcontextrestored');
+      lose.restoreContext();
+      await back;
+      const preset = G.settings.get('graphics.preset');
+      G.settings.set('graphics.preset', 'high');
+      v.renderer.setAnimationLoop(null);
+      // Roads and walls get their pictures again within a few seconds.
+      const off = (now: number[]) => Math.max(...now.map((n, k) => Math.abs(n - before[k]!)));
+      let after = look();
+      for (let k = 0; k < 20 && off(after) > 12; k++) { await new Promise((done) => setTimeout(done, 500)); after = look(); }
+      return { before, after, told, preset };
+    });
+    const worst = Math.max(...r.before.map((b: number, k: number) => Math.abs(b - r.after[k]!)));
+    console.log('   ', `largest difference in brightness ${worst.toFixed(1)} of 255, then preset ${r.preset}`, r.told);
+    assert.ok(worst < 12, `the picture changed by ${worst}`);
+    assert.equal(r.preset, 'medium');
+    assert.ok(r.told.some((t: string) => t.includes('graphics card stopped')));
+    assert.deepEqual(g.errors.filter((e) => !/context (was )?lost/i.test(e)), []);
+  } finally { await g.close(); }
+});
+
+test('graphics: every choice of every graphics setting draws the whole street, from both a light and a heavy start', { timeout: 240000 }, async () => {
+  const g = await openGame({ path: '?seed=ZAC', viewport: { width: 256, height: 144 }, traffic: true });
+  try {
+    const r = await g.page.evaluate(() => {
+      const G = (window as any).__game, v = G.view, gl = v.renderer.getContext(), S = G.settings;
+      v.renderer.setAnimationLoop(null);
+      S.set('time.flow', false); S.set('time.hour', 13); S.set('weather.mode', 'clear');
+      G.autopilot = () => ({ handbrake: 1 });
+      G.advance(1);
+      const wrong: string[] = [];
+      let looks = 0;
+      const look = (name: string) => {
+        while (gl.getError());
+        for (let k = 0; k < 2; k++) G.draw(1 / 60, 1000 + k * 16);
+        looks++;
+        const error = gl.getError(), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, px = new Uint8Array(w * h * 4);
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        // Dark tarmac below, houses on both sides. If something is not drawn, the bright haze shows through.
+        let below = 0;
+        for (let i = 0; i < w * Math.floor(h / 3) * 4; i += 4) below += px[i + 1]! / (w * Math.floor(h / 3));
+        if (error || below > 130 || below < 15) wrong.push(`${name}: error 0x${error.toString(16)}, ground ${below.toFixed(0)}`);
+      };
+      const all = S.list().filter((d: any) => d.group === 'Graphics' && ['choice', 'toggle', 'slider'].includes(d.type) && !['graphics.preset', 'graphics.auto'].includes(d.id));
+      const values = (d: any) => (d.type === 'choice' ? d.options.map((o: any) => o.value) : d.type === 'toggle' ? [false, true] : [d.min, d.max]);
+      for (const start of ['low', 'ultra']) for (const shadows of [true, false]) {
+        S.set('graphics.preset', start);
+        S.set('graphics.shadows', shadows);
+        S.set('graphics.scale', 1);
+        for (const d of all) {
+          const was = S.get(d.id);
+          for (const value of values(d)) { S.set(d.id, value); look(`${start}, shadows ${shadows}, ${d.id} ${value}`); }
+          S.set(d.id, was);
+        }
+      }
+      return { wrong, looks, settings: all.length };
+    });
+    console.log('   ', `${r.looks} pictures over ${r.settings} settings, ${r.wrong.length} wrong`);
+    assert.deepEqual(r.wrong, []);
+    assert.deepEqual(g.errors, []);
+  } finally { await g.close(); }
+});
+
+test('graphics: leaving out what cannot throw a shadow into the picture changes no pixel of it', { timeout: 180000 }, async () => {
+  const g = await openGame({ path: '?seed=ZAC', viewport: { width: 320, height: 180 }, traffic: true });
+  try {
+    const r = await g.page.evaluate(() => {
+      const G = (window as any).__game, v = G.view, info = v.renderer.info, gl = v.renderer.getContext(), S = G.settings;
+      v.renderer.setAnimationLoop(null);
+      S.set('time.flow', false); S.set('weather.mode', 'clear'); S.set('traffic.density', 1); S.set('graphics.preset', 'high'); S.set('graphics.motion', 0);
+      G.autopilot = () => ({ handbrake: 1 });
+      const Pool = Object.getPrototypeOf(G.city.pools.get('box')), cast = Pool.cast;
+      const picture = () => { v.refresh(); for (let k = 0; k < 2; k++) G.draw(0, 1000); const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, px = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); return px; };
+      return [6.6, 7.5, 9, 13, 17.3, 23].map((hour) => {
+        S.set('time.hour', hour);
+        G.advance(1);
+        // The first picture after a change still settles.
+        picture();
+        const a = picture(), few = info.render.triangles;
+        Pool.cast = function (this: any) { this.castAll(); };
+        const b = picture(), many = info.render.triangles;
+        Pool.cast = cast;
+        let off = 0;
+        for (let i = 0; i < a.length; i++) if (Math.abs(a[i]! - b[i]!) > 3) off++;
+        return { hour, off, few, many };
+      });
+    });
+    console.log('   ', r.map((q: any) => `${q.hour} h: ${q.off} pixels differ, ${(q.few / 1e6).toFixed(2)} instead of ${(q.many / 1e6).toFixed(2)} M triangles`).join('; '));
+    for (const q of r) assert.equal(q.off, 0, `at ${q.hour} h`);
+    assert.ok(r.some((q: any) => q.few < q.many * 0.85), 'and it saves work');
+    assert.deepEqual(g.errors, []);
+  } finally { await g.close(); }
+});
+
+test('graphics: no surface gives an invalid or negative brightness, on the street or in the paint of the car', { timeout: 180000 }, async () => {
+  const g = await openGame({ path: '?seed=ZAC', viewport: { width: 640, height: 360 }, traffic: true });
+  try {
+    const r = await g.page.evaluate(() => {
+      const G = (window as any).__game, v = G.view, S = G.settings, out: Record<string, number> = {};
+      v.renderer.setAnimationLoop(null);
+      S.set('time.flow', false); S.set('traffic.density', 1); S.set('people.density', 1); S.set('graphics.preset', 'high');
+      G.autopilot = () => ({ throttle: 0.4 });
+      /** Half floats: all exponent bits set is infinite or not a number, the top bit is the sign. */
+      const bad = (t: any, side?: number) => {
+        const b = new Uint16Array(t.width * t.height * 4);
+        v.renderer.readRenderTargetPixels(t, 0, 0, t.width, t.height, b, side);
+        let n = 0;
+        for (let i = 0; i < b.length; i++) if (i % 4 !== 3 && ((b[i]! & 0x7fff) >= 0x7c00 || ((b[i]! & 0x8000) && (b[i]! & 0x7fff)))) n++;
+        return n;
+      };
+      for (const [hour, weather, seconds] of [[13, 'clear', 2.5], [18.4, 'clear', 3], [22, 'rain', 3], [8, 'fog', 3]] as const) {
+        S.set('time.hour', hour); S.set('weather.mode', weather);
+        for (let k = 0; k < 40; k++) { G.air.hurry = 9; G.air.preview(0.25); }
+        G.advance(seconds);
+        v.carMirror.invalidate();
+        for (let k = 0; k < 2; k++) G.draw(1 / 60, 1000 + k * 16);
+        out[`${weather} at ${hour}`] = bad(v.post.target);
+        out[`${weather} at ${hour}, in the paint`] = [0, 1, 2, 3, 4, 5].reduce((n, side) => n + bad(v.carMirror.target, side), 0);
+      }
+      return out;
+    });
+    console.log('   ', JSON.stringify(r));
+    for (const [where, n] of Object.entries(r)) assert.equal(n, 0, where);
+    assert.deepEqual(g.errors, []);
+  } finally { await g.close(); }
+});

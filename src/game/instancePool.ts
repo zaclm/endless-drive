@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { casterFor, casters, CASTER_LAYER, HEIGHT_LAYER, MIRROR_LAYER, type CasterKind } from './casters.ts';
+import { casterFor, casters, CASTER_LAYER, HEIGHT_LAYER, MIRROR_LAYER, mirrored, type CasterKind } from './casters.ts';
 
 /** Numbers kept per instance: position, scale and turn as a 2x2 floor matrix, height scale, colour, look. */
 export const STRIDE = 15;
@@ -57,6 +57,14 @@ export const pools = new Set<InstancePool>();
 /** How big a model is around its own origin, for one instance with scale 1. */
 interface Reach { flat: number; low: number; high: number }
 
+/** Edges of the rings, in metres. The last one takes all that is left. */
+const RINGS = [20, 32, 46, 64, 88, 120, 170, 250, 400, 650, Infinity] as const;
+/** Shadow length per metre of height that the rings already allow for. */
+const LEAN = 1.5;
+/** How far things show in the paint of the player's car. */
+const PAINT_REACH = 400;
+const ring = new Uint8Array(30000), next = new Uint32Array(RINGS.length);
+
 /**
  * One model drawn many times in a single draw call. The full list is refilled whenever the
  * world around the car changes. Of that list only what the camera can see goes to the graphics
@@ -73,6 +81,8 @@ export class InstancePool {
   /** Instances that did not fit. Must stay 0; the tests check it. */
   lost = 0;
   dirty = true;
+  /** Set once everything has been on the graphics card. */
+  static warm = false;
   /** Shadows are thrown up to this far from the base point, in metres. */
   shadowReach = 130;
   private look: THREE.InstancedBufferAttribute;
@@ -83,8 +93,8 @@ export class InstancePool {
   private seen = -1;
   private room: number;
 
-  /** `light` is a simpler shape for shadows and mirrors; `mirrored` says if the player's car shows it in its paint. */
-  constructor(geometry: THREE.BufferGeometry, material: THREE.Material, capacity: number, shadow: CasterKind | null, light: THREE.BufferGeometry = geometry, mirrored = shadow !== null) {
+  /** `light` is a simpler shape for shadows and mirrors; `inPaint` says if the player's car shows it in its paint. */
+  constructor(geometry: THREE.BufferGeometry, material: THREE.Material, capacity: number, shadow: CasterKind | null, light: THREE.BufferGeometry = geometry, inPaint = shadow !== null) {
     this.capacity = capacity;
     this.all = { matrix: new Float32Array(capacity * 16), colour: new Float32Array(capacity * 3), look: new Float32Array(capacity * 4) };
     this.mesh = new THREE.InstancedMesh(geometry, material, capacity);
@@ -116,7 +126,7 @@ export class InstancePool {
     if (shadow === 'building') { c.layers.enable(HEIGHT_LAYER); this.shadowReach = Infinity; }
     c.count = 0;
     casters.add(c);
-    if (!mirrored) return;
+    if (!inPaint) return;
     // The same list once more in its real colours, on a layer that only the car's mirror looks at.
     const m = (this.double = new THREE.InstancedMesh(twin, material, this.room));
     m.instanceMatrix = c.instanceMatrix;
@@ -125,7 +135,7 @@ export class InstancePool {
     m.matrixAutoUpdate = false;
     m.layers.set(MIRROR_LAYER);
     m.renderOrder = this.mesh.renderOrder;
-    this.mesh.add(m);
+    mirrored.add(m);
   }
   private double: THREE.InstancedMesh | null = null;
 
@@ -135,8 +145,7 @@ export class InstancePool {
     this.count = 0;
     this.lost = 0;
   }
-  /** Adds the instances of one chunk that are between two distances from the base point. */
-  /** `tilt` is how far their front rises per metre, for cars on a hill. */
+  /** Adds the instances of one chunk that are between two distances from the base point. `tilt` is how far their front rises per metre, for cars on a hill. */
   add(from: Source, near: number, far: number, tilt = 0): void {
     const { data } = from, ox = from.x - this.base.x, oz = from.z - this.base.z;
     const m = this.all.matrix, c = this.all.colour, l = this.all.look;
@@ -161,25 +170,68 @@ export class InstancePool {
     this.place(origin);
   }
 
+  /** Sorts the shadow list into rings around the base point, nearest first, so each shadow zone draws only the start of it. */
   private fillCaster(): void {
-    const { caster: c, all, casterLook: look } = this;
+    const { caster: c, all, casterLook: look, upto } = this;
     if (!c || !look) return;
-    const m = c.instanceMatrix.array, to = c.instanceColor?.array, r2 = this.shadowReach ** 2;
-    let n = 0;
-    for (let k = 0; k < this.count && n < this.room; k++) {
-      const a = k * 16, x = all.matrix[a + 12]!, z = all.matrix[a + 14]!;
-      if (x * x + z * z > r2) continue;
-      for (let q = 0; q < 16; q++) m[n * 16 + q] = all.matrix[a + q]!;
-      for (let q = 0; q < 4; q++) look.array[n * 4 + q] = all.look[k * 4 + q]!;
-      if (to) for (let q = 0; q < 3; q++) to[n * 3 + q] = all.colour[k * 3 + q]!;
-      n++;
+    const m = c.instanceMatrix.array, to = c.instanceColor!.array, r2 = this.shadowReach ** 2, high = this.reach.high;
+    upto.fill(0);
+    this.tallest = 0;
+    for (let k = 0; k < this.count; k++) {
+      const a = k * 16, x = all.matrix[a + 12]!, z = all.matrix[a + 14]!, d2 = x * x + z * z;
+      if (d2 > r2) { ring[k] = 255; continue; }
+      // A tall house throws its shadow further, so it counts as standing nearer.
+      const h = high * all.matrix[a + 5]!, near = Math.sqrt(d2) - h * LEAN;
+      let r = 0;
+      while (r < RINGS.length - 1 && near > RINGS[r]!) r++;
+      ring[k] = r;
+      upto[r]!++;
+      if (h > this.tallest) this.tallest = h;
     }
+    let n = 0;
+    for (let r = 0; r < RINGS.length; r++) { next[r] = n; n += upto[r]!; upto[r] = Math.min(n, this.room); }
+    n = Math.min(n, this.room);
+    for (let k = 0; k < this.count; k++) {
+      if (ring[k] === 255) continue;
+      const q = next[ring[k]!]!++;
+      if (q >= this.room) continue;
+      for (let e = 0; e < 16; e++) m[q * 16 + e] = all.matrix[k * 16 + e]!;
+      for (let e = 0; e < 4; e++) look.array[q * 4 + e] = all.look[k * 4 + e]!;
+      for (let e = 0; e < 3; e++) to[q * 3 + e] = all.colour[k * 3 + e]!;
+    }
+    this.thrown = n;
     c.count = Math.max(1, n);
-    if (this.double) this.double.count = c.count;
+    if (this.double) this.double.count = Math.max(1, this.within(PAINT_REACH));
+    this.hideEmpty();
     if (!n) m.fill(0, 0, 16);
     send(c.instanceMatrix, c.count * 16);
     send(look, c.count * 4);
-    if (c.instanceColor) send(c.instanceColor, c.count * 3);
+    send(c.instanceColor!, c.count * 3);
+  }
+  private upto = new Uint32Array(RINGS.length);
+  private tallest = 0;
+  /** How many of the shadow list stand within this distance, rounded up to whole rings. */
+  private within(d: number): number {
+    for (let r = 0; r < RINGS.length; r++) if (d <= RINGS[r]!) return this.upto[r]!;
+    return this.thrown;
+  }
+  /** Keeps only the casters that can throw a shadow within `reach` metres of (x, z). `cot` is how long shadows are, in heights. */
+  cast(x: number, z: number, reach: number, cot: number): void {
+    const c = this.caster;
+    if (!c) return;
+    const n = this.within(Math.hypot(x - c.position.x, z - c.position.z) + reach + this.tallest * Math.max(0, cot - LEAN));
+    c.count = Math.max(1, n);
+    c.visible = n > 0 || !InstancePool.warm;
+  }
+  /** The whole list again, for the picture from above. */
+  castAll(): void { if (this.caster) { this.caster.count = Math.max(1, this.thrown); this.caster.visible = this.thrown > 0 || !InstancePool.warm; } }
+
+  private thrown = 0;
+  /** Nothing to draw, no draw call. */
+  hideEmpty(): void {
+    this.mesh.visible = this.shown > 0 || !InstancePool.warm;
+    if (this.caster) this.caster.visible = this.thrown > 0 || !InstancePool.warm;
+    if (this.double) this.double.visible = this.within(PAINT_REACH) > 0 || !InstancePool.warm;
   }
 
   /** Sends what the camera sees to the graphics card, if the view or the list has changed. */
@@ -208,10 +260,12 @@ export class InstancePool {
       n++;
     }
     this.shown = n;
-    // An empty pool draws one invisible instance, so its buffers and shader reach the graphics
-    // card at the start of the game and not in the middle of a drive.
+    // During the first picture an empty pool draws one invisible instance, so its buffers and shader
+    // reach the graphics card at the start of the game and not in the middle of a drive.
     if (!n) m.fill(0, 0, 16);
     this.mesh.count = Math.max(1, n);
+    this.hideEmpty();
+    if (!this.mesh.visible) return;
     send(this.mesh.instanceMatrix, this.mesh.count * 16);
     send(this.mesh.instanceColor!, this.mesh.count * 3);
     send(this.look, this.mesh.count * 4);
@@ -219,7 +273,7 @@ export class InstancePool {
 
   /** Follows a moved drawing origin without touching the instances. */
   place(origin: { x: number; z: number }): void {
-    for (const m of [this.mesh, this.caster]) {
+    for (const m of [this.mesh, this.caster, this.double]) {
       if (!m) continue;
       m.position.set(this.base.x - origin.x, 0, this.base.z - origin.z);
       m.updateMatrix();

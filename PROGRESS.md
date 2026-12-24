@@ -2,7 +2,7 @@
 
 Phases 0 to 9 are built: version 1 of the browser game is complete. Work is on the branch `autopilot`.
 
-Next: Zac plays it. Phase 10 (Godot) starts only after Zac says the game is fun to drive for an hour (PLAN.md, Stage B). Zac said on Dec 23 that everything seems to work and that the graphics are weak but fine for now.
+Next: Zac plays it. Phase 10 (Godot) starts only after Zac says the game is fun to drive for an hour (PLAN.md, Stage B). On Dec 23 Zac reported that High and Ultra broke the picture, that it ran at 1 to 28 frames per second, and asked for far better graphics. The drawing was rebuilt for that (see "New look" below). The real frame rate on the RTX 3050 is still unknown: nothing here has a graphics card.
 
 | Phase | Status |
 | --- | --- |
@@ -38,10 +38,15 @@ Next: Zac plays it. Phase 10 (Godot) starts only after Zac says the game is fun 
 
 - Phase 9: four cars (sedan, sports car, old taxi, 4x4) with their own handling, engine sound, horn, look and tuning, changed on the spot in the middle of a drive; paint colours; a detailed cockpit with working dials, pedals, clock and radio, or a plain one; cruise control (X), indicators (, and .), horn (H); main menu with the car on its street; photo mode (P) with free camera, colour sliders and pictures at double size; graphics presets and automatic resolution; more choices for what is on screen; `Endless Drive.cmd` starts the game in its own window.
 
+- New look (after phase 9): modelled cars with panel gaps, lamps, wheels, glass and full cabins; modelled people, trees and street furniture; painted surfaces with bumps for road, paving, brick, stone, plaster, metal, grass; rooms behind windows and in shops; paint, chrome, glass and mirrors that reflect the live street; sun shadows in three zones; darker corners where houses hide the sky; contact shadows, motion blur, eye adaptation, film colours. New switches under Graphics: Surface detail, Contact shadows, Motion blur, Smooth edges with four steps. The first preset is chosen by graphics card, "Keep it smooth" can step the preset down, and the game survives a reset of the graphics card.
+
 ## Key files
 
+- New look: `src/game/air.ts` shading all surfaces share, `shading.ts` sun and city light, `sunShadow.ts` three shadow zones, `cityMap.ts` the city from above (what hides the sky), `carMirror.ts` live reflections, `casters.ts` and `instancePool.ts` what is drawn where, `surfaces.ts` and `cityMaterials.ts` walls and ground, `carMaterials.ts` paint, glass and cabin, `models.ts` reads the model files, `post.ts` the finished picture, `gpuClock.ts` how long the card works
+- `art/` scripts that model everything in Blender, see `art/README.md`. Finished files are in `public/cars`, `people`, `props`, `trees`, `tex`
+
 - `src/sim/car/garage.ts` all cars as data: add an entry to add a car. `helpers.ts` cruise control and indicators
-- `src/game/cockpit.ts` the cabin and its dials, `merge.ts` joins car parts into few draw calls, `photoMode.ts`, `graphics.ts` presets and automatic resolution (rules in `src/sim/core/presets.ts`)
+- `src/game/cockpit.ts` the cabin and its dials, `photoMode.ts`, `graphics.ts` presets and automatic resolution (rules in `src/sim/core/presets.ts`)
 - `src/ui/mainMenu.ts`, `garagePage.ts`
 - `scripts/play.mjs` and `Endless Drive.cmd` start the finished game like an app
 
@@ -50,7 +55,7 @@ Next: Zac plays it. Phase 10 (Godot) starts only after Zac says the game is fun 
 - `src/sim/car/spec.ts` handling numbers, `src/sim/car/drive.ts` gearbox and steering rules, `src/sim/input/bindings.ts` input rules
 - `src/sim/world/roads.ts` road rules, `roadMesh.ts` road triangles, `noise.ts` seeded noise; `src/game/roadWorld.ts` loads and reuses chunks
 - `src/sim/world/districts.ts` which area is what, `blocks.ts` outlines of blocks, `city.ts` everything standing on them, `blockMesh.ts` ground triangles and kerb shape for physics
-- `src/game/cityWorld.ts` loads, draws and collides the city; `instancePool.ts` one draw call per model; `cityMaterials.ts` window, ground, leaf and haze shading; `propModels.ts` shapes; `signs.ts` sign pictures; `textures.ts` painted textures
+- `src/game/cityWorld.ts` loads, draws and collides the city; `propModels.ts` simple shapes for things far away; `signs.ts` sign pictures
 - `src/sim/weather/` sky colours by hour, weather plan, wetness, lightning, wipers (pure rules)
 - `src/game/atmosphere.ts` clock and weather settings, sets lights and haze; `air.ts` shading shared by everything outside (haze, lamp light, wet ground); `skyDome.ts`, `lampMap.ts` (light pools of all lamps in one picture), `mirror.ts` (reflections), `post.ts` (glow, final colours), `rain.ts` (drops, windscreen, wipers), `weatherAudio.ts`
 - `src/sim/traffic/` lanes.ts (lane graph and curves through junctions), signals.ts (lights from the clock), traffic.ts (all driver rules)
@@ -81,13 +86,16 @@ Next: Zac plays it. Phase 10 (Godot) starts only after Zac says the game is fun 
 
 ## Known issues
 
-- Cars in the garage are simple shapes. They have no moving doors, and the mirrors show a plain sky colour, not the road behind.
+- Doors do not open. The driving mirrors show the street, but softly and up to seven frames late.
+- City light is worked out live and is an estimate. True ray-traced light, as in big studio games, is not possible in a browser at 60 fps; it belongs to the Godot stage.
+- People have simple faces and stiff hands.
+- The rooms behind windows are 16 pictures; the same ones come back.
 - The horn is only a sound. Other drivers and people do not react.
-- Automatic resolution was tested with made-up frame times only, never on a real graphics card.
+- Automatic resolution and quality were tested with made-up frame times only, never on a real graphics card.
 - The 15 starter addresses and the live directory search have never been reached from the build machine. Run `npm run radio:check`.
 - Internet stations show their genre, not the song, because browsers cannot read it.
 - Far lane paint can shimmer a little, because roads have no level of detail yet.
-- Shadows reach about 95 m around the street ahead; beyond that the ground is evenly lit.
+- Shadows of cars, trees and lamps reach 130 m, those of houses about 470 m ahead.
 - Lamp posts and sign posts are not solid, on purpose.
 - Trees and small things change detail at set distances, which can be seen if you look for it.
 - Lamp light goes through buildings and trees, because it is painted from above.
@@ -97,6 +105,7 @@ Next: Zac plays it. Phase 10 (Godot) starts only after Zac says the game is fun 
 - The far hills are drawn coarsely; they sharpen about 900 m away, hidden by haze most of the time.
 - Country roads other than the highways do not exist.
 - Frame rate has only been seen on a software renderer. See NEEDS_ZAC.md.
+- The finished game grew from about 6 MB to about 25 MB because of models and surfaces.
 
 ## Waiting on Zac
 

@@ -31,6 +31,15 @@ test('phase 7: people cost next to nothing, are drawn walking, and the switch an
         return { step: mid(step), draw: mid(draw), calls: info.render.calls, triangles: info.render.triangles, people: G.people.sim.walkers.length };
       };
       const out: any = { without: time(false), with: time(true) };
+      // Only what is in view gets drawn, so the next street has other numbers. People are judged in one and the same place,
+      // over seven pictures, because some passes take turns.
+      const most = () => { let calls = 0, triangles = 0; for (let k = 0; k < 7; k++) { G.draw(1 / 60, k * 16); calls = Math.max(calls, info.render.calls); triangles = Math.max(triangles, info.render.triangles); } return { calls, triangles }; };
+      const here = most();
+      S.set('people.on', false);
+      const empty = most();
+      S.set('people.on', true);
+      G.advance(1);
+      out.cost = { calls: here.calls - empty.calls, triangles: here.triangles - empty.triangles };
       const steps: number[] = [];
       let lost = 0, touched = 0;
       for (let k = 0; k < 60 * 240; k++) {
@@ -51,7 +60,8 @@ test('phase 7: people cost next to nothing, are drawn walking, and the switch an
     });
     console.log('   ', JSON.stringify(r));
     assert.ok(r.with.people > 150, `${r.with.people} people`);
-    assert.ok(r.with.step - r.without.step < 0.5 && r.with.calls - r.without.calls <= 12 && r.with.triangles - r.without.triangles < 350000);
+    assert.ok(r.with.step - r.without.step < 0.5 && r.cost.calls <= 12 && r.cost.triangles < 350000);
+    assert.ok(r.cost.calls > 0 && r.cost.triangles > 10000, 'and they are really drawn');
     assert.equal(r.lost, 0);
     assert.equal(r.touched, 0);
     assert.equal(r.knocks, 0);

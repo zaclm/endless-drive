@@ -12,8 +12,9 @@ import { Windscreen } from './rain.ts';
 import type { Vehicle } from './vehicle.ts';
 
 /** The shapes of one car, sorted by how they are drawn. Made once and kept, so changing cars costs nothing. */
-interface Shapes { body: THREE.BufferGeometry; glass: THREE.BufferGeometry; wheel: THREE.BufferGeometry; /** Simpler shapes for the shadow. */ dark: THREE.BufferGeometry; darkWheel: THREE.BufferGeometry; track: number; base: number; radius: number }
+interface Shapes { body: THREE.BufferGeometry; /** The body as seen from the seat: without lamps, whose backs show under the bonnet. */ seat: THREE.BufferGeometry; glass: THREE.BufferGeometry; wheel: THREE.BufferGeometry; /** Simpler shapes for the shadow. */ dark: THREE.BufferGeometry; darkWheel: THREE.BufferGeometry; track: number; base: number; radius: number }
 const clear = (m: string): boolean => m === 'glass' || m === 'lens';
+const LAMP_PARTS = new Set(['head', 'red', 'tail', 'left', 'right', 'reverse', 'amber']);
 
 /** Moves the player's car. Its shape comes from art/cars.py, everything else from the garage list. */
 export class CarModel {
@@ -42,6 +43,8 @@ export class CarModel {
   private body: THREE.Mesh;
   private panes: THREE.Mesh;
   private bonnet: THREE.Mesh;
+  /** The dark inner side of the body. Closes the gaps between cabin and bonnet as seen from the seat. */
+  private lining: THREE.Mesh;
   private wheels: THREE.Group[] = [];
   private spins: THREE.Mesh[] = [];
   private followers: Follower[] = [];
@@ -59,7 +62,8 @@ export class CarModel {
     this.panes = new THREE.Mesh(empty, this.glass);
     this.bonnet = new THREE.Mesh(empty, this.paint);
     this.outside.add(this.body, this.panes);
-    this.interior.add(this.bonnet);
+    this.lining = new THREE.Mesh(empty, new THREE.MeshBasicMaterial({ color: 0x020202, side: THREE.BackSide, fog: false }));
+    this.interior.add(this.bonnet, this.lining);
     this.shell.add(this.outside, this.interior, this.cockpit.root, this.windscreen.blades);
     this.shell.position.y = -0.45; // leans around roughly the axle height
     this.pivot.position.y = 0.45;
@@ -94,7 +98,7 @@ export class CarModel {
     let s = this.shapes.get(name);
     if (!s) {
       const { parts, info } = model(name), body = parts.get('body0')!;
-      this.shapes.set(name, (s = { body: pick(body, (m) => !clear(m)), glass: pick(body, clear), wheel: parts.get('wheel0')!.geometry, dark: pick(parts.get('body1')!, (m) => !clear(m)), darkWheel: parts.get('wheel1')!.geometry, track: info.track!, base: info.base!, radius: info.radius! }));
+      this.shapes.set(name, (s = { body: pick(body, (m) => !clear(m)), seat: pick(body, (m) => !clear(m) && !LAMP_PARTS.has(m)), glass: pick(body, clear), wheel: parts.get('wheel0')!.geometry, dark: pick(parts.get('body1')!, (m) => !clear(m)), darkWheel: parts.get('wheel1')!.geometry, track: info.track!, base: info.base!, radius: info.radius! }));
     }
     return s;
   }
@@ -103,7 +107,9 @@ export class CarModel {
   build(car: GarageCar): void {
     const { look, spec } = car, s = this.shape(car.id);
     this.look = look;
-    this.body.geometry = this.bonnet.geometry = s.body;
+    this.body.geometry = s.body;
+    this.bonnet.geometry = s.seat;
+    this.lining.geometry = s.dark;
     this.panes.geometry = s.glass;
     this.spins.forEach((m) => { m.geometry = s.wheel; });
     this.followers.forEach((f, k) => { f.mesh.geometry = k ? s.darkWheel : s.dark; });

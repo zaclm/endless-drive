@@ -146,7 +146,7 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
               // The ray meets the side of the opening before it gets to the glass.
               vec2 way = lean * close, side = vec2(way.x > 0.0 ? hi.x - p.x : p.x - lo.x, way.y > 0.0 ? hi.y - p.y : p.y - lo.y) / max(abs(way), vec2(1e-4));
               bool cheek = side.x < side.y; float t = min(side.x, side.y); vec2 there = p + way * t;
-              c = tone * cover(kind, cheek ? vec2(t, there.y) : vec2(there.x, t), 0.0) * (look1 == 7 ? 1.3 : 1.0);
+              c = tone * (look1 == 7 ? 1.3 : 0.92);
               gTilt = vec2(0.0); gFace = cheek ? vec3(-sign(way.x), 0.0, 0.12) : vec3(0.0, -sign(way.y), 0.12);
               gCavity = mix(0.75, 0.35, t / deep) * (!cheek && way.y > 0.0 ? 0.7 : 1.0); gRough = 0.8;
               vec2 lightAt2 = there + sunT.xy / sunT.z * t; gSunGate = step(lo.x - 0.01, lightAt2.x) * step(lightAt2.x, hi.x + 0.01) * step(lightAt2.y, hi.y + 0.01) * step(lo.y - 0.01, lightAt2.y);
@@ -231,17 +231,45 @@ export function propMaterial(): THREE.MeshStandardMaterial {
   });
 }
 
-/** Leaves: soft light through them, darker inside the crown. */
-export function leafMaterial(map: THREE.Texture | null): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ roughness: 0.9, side: THREE.DoubleSide });
-  if (map) { m.map = map; m.alphaTest = 0.42; }
-  return patched(m, map ? 'leaf' : 'leafFar', {
-    vertexPars: 'attribute vec3 aMask; attribute vec3 aColour; varying vec3 vMask; varying vec3 vPaint;',
-    vertex: 'vMask = aMask; vPaint = aColour;',
-    pars: 'varying vec3 vMask; varying vec3 vPaint;',
-    colour: 'diffuseColor.rgb = mix(vec3(1.0), diffuseColor.rgb, vMask.x) * vPaint;',
+/** Trees bend a little in the wind, the top more than the trunk, and every spray of leaves trembles on its own. */
+const WIND = /* glsl */ `
+  { vec3 root = instanceMatrix[3].xyz; float t = uTime * 0.9 + root.x * 0.13 + root.z * 0.09, up = max(transformed.y, 0.0), k = (0.35 + uGust) * 0.0035 * up * up / (1.0 + up * 0.12);
+    transformed.xz += vec2(sin(t) + 0.4 * sin(t * 2.7 + 1.0), cos(t * 0.8) * 0.6) * k;
+    transformed += LEAFY * (0.4 + uGust) * 0.022 * vec3(sin(uTime * 3.1 + position.x * 3.0 + position.y * 2.0), sin(uTime * 3.7 + position.z * 3.0), cos(uTime * 2.9 + position.y * 3.0)); }`;
+
+/** Leaves and pictures of leaves. The sheet is grey-green; each tree brings its own colour. */
+export function leafMaterial(map: THREE.Texture): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ map, roughness: 0.72, side: THREE.DoubleSide, alphaTest: 0.42, alphaToCoverage: true });
+  return patched(m, 'leaf', {
+    thin: 0.6,
+    vertexPars: 'attribute float aOpen; varying float vOpen; uniform float uTime; uniform float uGust;\n#define LEAFY 1.0',
+    shape: WIND, vertex: 'vOpen = aOpen;',
+    pars: 'varying float vOpen;',
+    colour: /* glsl */ `
+      { vec4 leaf = texture2D(map, vMapUv); vec2 size = vec2(2048.0, 1024.0), dx = dFdx(vMapUv * size), dy = dFdy(vMapUv * size); float lod = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
+        // Bark on the sheet is brown and keeps its colour.
+        float wood = smoothstep(0.1, 0.22, (leaf.r - leaf.g) / max(leaf.g, 0.01));
+        vec3 tint = mix(vec3(dot(vColor.rgb, vec3(0.3, 0.6, 0.1))), vColor.rgb, 0.82);
+        diffuseColor.rgb = mix(leaf.rgb * 1.55 * tint, leaf.rgb * 0.8, wood);
+        // Small pictures lose their fine edges; without help trees would get thinner with distance.
+        diffuseColor.a = leaf.a * (1.0 + lod * 0.24);
+        gCavity = vOpen; }`,
     // Cards face every way; light them all from their place on the crown.
-    normal: map ? 'normal = normalize(vNormal);' : undefined,
+    normal: 'normal = normalize(vNormal);',
+  });
+}
+
+/** Trunks and branches with cracked bark. */
+export function woodMaterial(): THREE.MeshStandardMaterial {
+  return patched(new THREE.MeshStandardMaterial({ roughness: 0.92 }), 'wood', {
+    vertexPars: 'attribute float aOpen; varying float vOpen; varying vec3 vPlace; varying vec3 vAround; uniform float uTime; uniform float uGust;\n#define LEAFY 0.0',
+    shape: WIND, vertex: 'vOpen = aOpen; vPlace = position; vAround = normal;',
+    pars: 'varying float vOpen; varying vec3 vPlace; varying vec3 vAround; vec2 gBark = vec2(0.0);',
+    colour: /* glsl */ `
+      { vec2 q = vec2(atan(vAround.x, vAround.z) * 0.55, vPlace.y * 0.32); float a = texture2D(uNoise, q * vec2(3.0, 1.0)).g, b = texture2D(uNoise, q * vec2(3.0, 1.0) + vec2(0.012, 0.0)).g, moss = texture2D(uNoise, q * 0.6).r;
+        float crack = smoothstep(0.32, 0.6, a); gBark = vec2((a - b) * 9.0, 0.0);
+        diffuseColor.rgb = mix(vec3(0.045, 0.036, 0.028), vec3(0.17, 0.14, 0.11), crack) * (0.75 + 0.5 * moss); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.07, 0.085, 0.035), 0.4 * smoothstep(0.55, 0.75, moss) * smoothstep(2.5, 0.2, vPlace.y)); gCavity = vOpen * (0.6 + 0.4 * crack); }`,
+    normal: 'normal = normalize(normal + (viewMatrix * vec4(vAround.z, 0.0, -vAround.x, 0.0)).xyz * gBark.x * 0.5);',
   });
 }
 
@@ -306,6 +334,9 @@ export function roadMaterial(over: THREE.MeshStandardMaterialParameters = {}): T
           // Dust and grit collect along the kerb.
           float edge = (cls < 0.5 ? 5.6 : cls < 1.5 ? 8.6 : 14.2) - abs(x); c = mix(c, vec3(0.13, 0.12, 0.1), 0.4 * exp(-edge * 2.6) * mid * 1.6);
           float way = x < 0.0 ? 0.0 : 7.0;
+          // Long joints between two strips of tarmac, sealed with bitumen; only on some stretches.
+          float seam = side - k * lane - 0.12 + 0.1 * (texture2D(uNoise, vec2(along / 40.0, k * 0.37 + way * 0.1)).g - 0.5), some = step(0.62, hash1(vec2(floor(along / 73.0), k + way + cls * 9.0)));
+          float bead = some * on * (1.0 - smoothstep(0.022, 0.03 + fwidth(seam), abs(seam))); c = mix(c, vec3(0.014), bead * 0.85); gRough = mix(gRough, 0.55, bead);
           // Mended squares, darker than the rest, with a sealed edge.
           vec2 spot = vec2(along / 17.0, k + way), sid = floor(spot); float r1 = hash1(sid + cls * 31.0), r2 = hash1(sid.yx + 4.7);
           if (r1 < 0.16 && on > 0.5) {

@@ -52,22 +52,26 @@ export const CITY_PARS = /* glsl */ `
   vec4 cityMirror(vec3 at, vec3 r, float rough) {
     float flatR = length(r.xz);
     if (uFine < 0.5 || flatR < 0.05) return vec4(0.0);
-    vec2 way = r.xz / flatR; float slope = r.y / flatR, hit = 0.0, d = 5.0, last = 0.0; vec4 got = vec4(0.0);
+    vec2 way = r.xz / flatR; float slope = r.y / flatR, hit = 0.0, d = 5.0, before = 0.0; vec4 got = vec4(0.0);
     for (int k = 0; k < 9; k++) {
       vec4 c = cityOver(at.xz + way * d, clamp(log2(d * (0.03 + rough * 0.5)), 0.0, 5.0));
-      float y = at.y + slope * d, in1 = smoothstep(-0.6 - d * 0.02, 0.6 + d * 0.02, c.a - y) * step(0.5, c.a);
-      if (in1 > hit) { got = vec4(c.rgb, y); hit = in1; last = d; }
-      if (hit > 0.98) break;
-      d *= 1.62;
+      if (c.a > at.y + slope * d && c.a > 0.5) {
+        // Somewhere between this step and the last one the ray went in. Halving finds the wall, so no steps show.
+        float near = before, far = d;
+        for (int q = 0; q < 4; q++) { float half2 = (near + far) * 0.5; vec4 m = cityOver(at.xz + way * half2, clamp(log2(half2 * (0.03 + rough * 0.5)), 0.0, 5.0)); if (m.a > at.y + slope * half2 && m.a > 0.5) { far = half2; c = m; } else near = half2; }
+        d = far; got = c; hit = 1.0; break;
+      }
+      before = d; d *= 1.62;
     }
     if (hit <= 0.0) return vec4(0.0);
-    // Storeys and windows, so it reads as a house front and not as a slab.
-    vec2 w = at.xz + way * last; float along = dot(w, vec2(-way.y, way.x)), fine = 1.0 - smoothstep(60.0, 220.0, last) - rough * 1.5;
-    float pane = span(fract(got.a / 3.4), 0.28, 0.82, 0.12) * span(fract(along / 3.1), 0.2, 0.8, 0.12);
+    float y = at.y + slope * d; hit = smoothstep(0.0, 1.0 + d * 0.03, got.a - y);
+    // Storeys and windows, so it reads as a house front and not as a slab. On a tightly curved mirror they would only be stripes.
+    vec2 w = at.xz + way * d; float along = dot(w, vec2(-way.y, way.x)), tight = max(fwidth(along) / 3.1, fwidth(y) / 3.4), fine = (1.0 - smoothstep(60.0, 220.0, d) - rough * 1.5) * (1.0 - smoothstep(0.08, 0.35, tight));
+    float pane = span(fract(y / 3.4), 0.28, 0.82, 0.12) * span(fract(along / 3.1), 0.2, 0.8, 0.12);
     vec3 wall = got.rgb * (uWallLight + uWallSun * max(dot(-way, uSunward.xz), 0.0));
     vec3 glass = uWallLight * 0.35;
     #ifdef HAS_NIGHT
-      glass += vec3(1.0, 0.7, 0.4) * uNight * step(hash1(vec2(floor(got.a / 3.4), floor(along / 3.1))), 0.35 * uLit) * 0.9;
+      glass += vec3(1.0, 0.7, 0.4) * uNight * step(hash1(vec2(floor(y / 3.4), floor(along / 3.1))), 0.35 * uLit) * 0.9;
     #endif
     return vec4(mix(wall, glass, mix(0.42, pane, clamp(fine, 0.0, 1.0))), hit);
   }`;

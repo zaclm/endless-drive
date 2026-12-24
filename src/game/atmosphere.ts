@@ -129,6 +129,7 @@ export class Atmosphere {
     u.uLit.value = windowsLit(this.hour);
     u.uWet.value = w.wet;
     u.uRain.value = w.rain;
+    u.uGust.value = w.wind;
     u.uGlow.value.setRGB(...s.glow);
     u.uSunDir.value.set(...s.sun);
     u.uOrigin.value.set(wrap(origin.x), wrap(origin.z));

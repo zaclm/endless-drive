@@ -3,6 +3,8 @@ import * as THREE from 'three';
 
 /** Shadow casters are on a layer of their own; buildings are also seen from above for the sky map. */
 export const CASTER_LAYER = 2, HEIGHT_LAYER = 3;
+/** What the player's car mirrors: light versions of the things around it. */
+export const MIRROR_LAYER = 4;
 export type CasterKind = 'solid' | 'building' | 'leaf' | 'person';
 
 /** All casters live in here. The shadow pass draws this scene and nothing else. */

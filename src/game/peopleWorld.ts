@@ -8,10 +8,12 @@ import type { RoadMap } from '../sim/world/roads.ts';
 import { setPersonStride } from './casters.ts';
 import { InstancePool, STRIDE } from './instancePool.ts';
 import { NOT_MIRRORED } from './mirror.ts';
-import { ATTRIBUTES, COATS, personGeometry, personMaterial, STEP } from './personModel.ts';
+import { people } from './models.ts';
+import { ATTRIBUTES, COATS, personMaterial, STEP } from './personModel.ts';
 import { shadeMaterial } from './propModels.ts';
 
 const NEAR = 34, FAR = 260, ROOM = 440;
+const FIGURES = ['a', 'b', 'c', 'd'] as const, FAR_OF = { a: 'aFar', b: 'bFar', c: 'cFar', d: 'dFar' } as const;
 
 /** Draws the people of the simulation. They are never solid: they step aside instead. */
 export class PeopleWorld {
@@ -33,7 +35,7 @@ export class PeopleWorld {
       scene.add(p.mesh);
       return p;
     };
-    for (const k of ['a', 'b'] as const) { pool(k, personGeometry(k, true), material, true); pool(`${k}Far`, personGeometry(k, false), material, false); }
+    for (const k of FIGURES) { pool(k, people.get(`${k}0`)!, material, true); pool(`${k}Far`, people.get(`${k}1`)!, material, false); }
     pool('shade', new THREE.PlaneGeometry(0.75, 0.6).rotateX(-Math.PI / 2).translate(0, 0.02, 0), shadeMaterial(), false).mesh.layers.set(NOT_MIRRORED);
 
     settings.register(
@@ -71,7 +73,7 @@ export class PeopleWorld {
       const px = w.lastX + (w.x - w.lastX) * alpha - x, pz = w.lastZ + (w.z - w.lastZ) * alpha - z, d = Math.hypot(px, pz);
       if (d > FAR) continue;
       const yaw = w.lastYaw + (w.yaw - w.lastYaw) * alpha, size = 0.93 + 0.14 * ((w.look * 13.7) % 1), wide = size * (0.92 + 0.2 * ((w.look * 5.3) % 1)), cos = Math.cos(yaw), sin = Math.sin(yaw);
-      const kind = (w.look * 3.1) % 1 < 0.55 ? 'a' : 'b', coat = this.coats[Math.floor(((w.look * 29.3) % 1) * this.coats.length)]!;
+      const kind = FIGURES[Math.floor(((w.look * 3.1) % 1) * 4)]!, coat = this.coats[Math.floor(((w.look * 29.3) % 1) * this.coats.length)]!;
       const zebra = w.zebra, on = zebra ? w.d - zebra.kerb - 0.45 : 0;
       row[0] = px;
       row[1] = zebra ? KERB * (1 - clamp(Math.min(on, zebra.width - on) / 0.25 + 0.5, 0, 1)) : KERB;
@@ -80,7 +82,7 @@ export class PeopleWorld {
       row[8] = coat.r; row[9] = coat.g; row[10] = coat.b;
       // One full circle of the legs covers about 1.45 m.
       row[11] = ((w.walked * 4.33) / size) % (Math.PI * 2); row[12] = Math.min(1.25, w.v / 1.35); row[13] = (w.look * 17.9) % 1; row[14] = (w.look * 41.7) % 1;
-      this.pools.get(d < NEAR ? kind : kind === 'a' ? 'aFar' : 'bFar')!.add(source, 0, FAR);
+      this.pools.get(d < NEAR ? kind : FAR_OF[kind])!.add(source, 0, FAR);
       if (d < 70) this.pools.get('shade')!.add(source, 0, FAR);
     }
     for (const p of this.pools.values()) p.end(origin);

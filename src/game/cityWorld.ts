@@ -6,16 +6,18 @@ import { cityChunk, LOOKS, skylineChunk, type CityChunk, type Part, type PropKin
 import type { Place } from '../sim/world/districts.ts';
 import { lightAt, LENS } from '../sim/traffic/signals.ts';
 import { CHUNK, type RoadMap, type Vec } from '../sim/world/roads.ts';
-import { facadeMaterial, groundMaterial, leafMaterial, propMaterial, signMaterial } from './cityMaterials.ts';
+import { facadeMaterial, groundMaterial, leafMaterial, propMaterial, signMaterial, woodMaterial } from './cityMaterials.ts';
 import type { CasterKind } from './casters.ts';
 import { InstanceList, InstancePool, STRIDE, type Source } from './instancePool.ts';
-import { buildingShapes, carGeometry, furnitureModels, lampDot, shadeGeometry, shadeMaterial, signalArm, signalHead, treeModels } from './propModels.ts';
+import { fleetMaterial } from './carMaterials.ts';
+import { FLEET, trees, treeSheet, wholeCar } from './models.ts';
+import { modelOf } from './trafficWorld.ts';
+import { buildingShapes, furnitureModels, lampDot, shadeGeometry, shadeMaterial, signalArm, signalHead } from './propModels.ts';
 import { LandWorld } from './landWorld.ts';
 import { GLOW_STRIDE, LampMap } from './lampMap.ts';
 import { NOT_MIRRORED } from './mirror.ts';
 import { asFloor, lastFirst } from './floors.ts';
 import { signArea, signAtlas } from './signs.ts';
-import { leafTexture } from './textures.ts';
 
 /** Things of one sort in a chunk, and which pools draw them at which distances. */
 interface Layer { pool: string; from: number; to: number; list: string; group: Group }
@@ -86,9 +88,9 @@ export class CityWorld {
   }
 
   private makePools(anisotropy: number): void {
-    const facade = facadeMaterial(), prop = propMaterial(), leaves = leafMaterial(leafTexture()), leavesFar = leafMaterial(null), shade = shadeMaterial();
-    const pool = (id: string, g: THREE.BufferGeometry, m: THREE.Material, capacity: number, shadow: CasterKind | false) => {
-      const p = new InstancePool(g, m, capacity, shadow || null);
+    const facade = facadeMaterial(), prop = propMaterial(), shade = shadeMaterial();
+    const pool = (id: string, g: THREE.BufferGeometry, m: THREE.Material, capacity: number, shadow: CasterKind | false, light?: THREE.BufferGeometry, mirrored?: boolean) => {
+      const p = new InstancePool(g, m, capacity, shadow || null, light, mirrored);
       this.pools.set(id, p);
       this.group.add(p.mesh);
     };
@@ -103,29 +105,28 @@ export class CityWorld {
     pool('skyline', buildingShapes().box, facade, 10000, false);
     pool('skylineRound', buildingShapes().cylinder, facade, 1500, false);
 
-    const trees = treeModels();
+    // Leaves on branches up close, fewer and larger sprays half way off, a picture of the tree beyond.
+    const leaves = leafMaterial(treeSheet), wood = woodMaterial(), tree = (id: string) => trees.get(id)!;
     for (const t of TREES) {
-      const near = t === 'bush' ? 70 : 105, far = t === 'bush' ? 260 : FAR;
-      pool(`${t}Wood`, trees[t].wood, t === 'conifer' || t === 'palm' ? leavesFar : prop, 1500, 'solid');
+      const near = t === 'bush' ? 40 : 62, mid = t === 'bush' ? 240 : 175;
+      pool(`${t}Wood`, tree(`${t}0w`), wood, 700, 'solid', undefined, false);
+      pool(`${t}Leaves`, tree(`${t}0l`), leaves, 700, 'leaf');
       layer(t, 'trees', `${t}Wood`, 0, near);
-      for (const near of [`${t}Wood`, `${t}Leaves`]) this.pools.get(near)?.mesh.layers.set(NOT_MIRRORED);
-      if (t !== 'conifer' && t !== 'palm') { pool(`${t}Leaves`, trees[t].leaves, leaves, 1500, 'leaf'); layer(t, 'trees', `${t}Leaves`, 0, near); }
-      pool(`${t}Far`, trees[t].far, leavesFar, t === 'bush' ? 2500 : 7000, false);
-      // Three steps: leaves up close, lumps in the middle, a few triangles beyond.
-      const mid = t === 'bush' ? FAR : 330;
-      layer(t, 'trees', `${t}Far`, near, Math.min(mid, far));
-      if (t !== 'bush') { pool(`${t}Dot`, trees[t].dot, leavesFar, t === 'conifer' ? 20000 : 8000, false); layer(t, 'trees', `${t}Dot`, mid, FAR); }
+      layer(t, 'trees', `${t}Leaves`, 0, near);
+      for (const id of [`${t}Wood`, `${t}Leaves`]) this.pools.get(id)!.mesh.layers.set(NOT_MIRRORED);
+      pool(`${t}Far`, tree(`${t}1`), leaves, t === 'bush' ? 2500 : 4000, 'leaf');
+      layer(t, 'trees', `${t}Far`, near, mid);
+      if (t !== 'bush') { pool(`${t}Dot`, tree(`${t}2`), leaves, t === 'conifer' ? 20000 : 8000, false); layer(t, 'trees', `${t}Dot`, mid, FAR); }
+    }
+    const fleet = fleetMaterial();
+    for (const c of FLEET) {
+      const near = 42, mid = 125;
+      ([[1, 0, near, 260], [2, near, mid, 700], [3, mid, 380, 1500]] as const).forEach(([lod, from, to, room]) => { pool(`${c}${lod}`, wholeCar(c, lod), fleet, room, lod < 3 && 'solid', lod === 1 ? wholeCar(c, 2) : undefined); layer(c, 'parked', `${c}${lod}`, from, to); });
     }
     for (const c of CARS) {
-      pool(c, carGeometry(c, true), prop, 500, 'solid');
-      pool(`${c}Far`, carGeometry(c, false), prop, 1500, false);
-      layer(c, 'parked', c, 0, 75);
-      pool(`${c}Dot`, carGeometry(c, false, true), prop, 1500, false);
-      layer(c, 'parked', `${c}Far`, 75, 170);
-      layer(c, 'parked', `${c}Dot`, 170, 360);
       // Soft dark under the car, so it stands on the road on grey days too.
       pool(`${c}Shade`, shadeGeometry(c), shade, 700, false);
-      layer(c, 'parked', `${c}Shade`, 0, 130);
+      for (const m of FLEET) if (m === c || (c === 'sedan' && (m === 'hatch' || m === 'taxi'))) layer(m, 'parked', `${c}Shade`, 0, 130);
       this.pools.get(`${c}Shade`)!.mesh.layers.set(NOT_MIRRORED);
     }
     const reach: Partial<Record<PropKind, number>> = { lamp: 420, lampTall: 900, mast: FAR, crane: FAR, tank: 500, boat: 500, signal: 450, cactus: 420, rock: 600, bale: 500 };
@@ -163,9 +164,10 @@ export class CityWorld {
     const list = (id: string) => { let l = lists.get(id); if (!l) lists.set(id, (l = new InstanceList())); return l; };
     for (const p of content.parts) addPart(list(p.detail === 2 ? `${p.shape}+` : p.shape), p, at);
     for (const p of content.props) {
-      const add = (id: string, w: number, h: number) => list(id).add(p.x - at.x, p.y, p.z - at.z, p.yaw, w, h, h, p.colour, (CARS as readonly string[]).includes(p.kind) ? [0, 0, 0, 0] : [1, 0, 0, 0]);
+      const parked = (CARS as readonly string[]).includes(p.kind), name = parked ? modelOf(p.kind as (typeof CARS)[number], Math.floor(p.seed * 997)) : p.kind, colour = name === 'taxi' ? 0xe3ab22 : p.colour;
+      const add = (id: string, w: number, h: number) => list(id).add(p.x - at.x, p.y, p.z - at.z, p.yaw, w, h, h, colour, parked ? [0, 0, 0, p.seed * 6] : [1, 0, 0, 0]);
       // The scale of a signal is the length of its arm; the pole stays as it is.
-      if (p.kind === 'signal') { add('signal', 1, 1); add('signalArm', p.scale, 1); } else add(p.kind, p.scale, p.scale);
+      if (p.kind === 'signal') { add('signal', 1, 1); add('signalArm', p.scale, 1); } else add(name, p.scale, p.scale);
     }
     for (const s of content.signs) {
       const l = list(s.set === 'road' || s.set === 'street' ? 'roadSign' : 'sign');

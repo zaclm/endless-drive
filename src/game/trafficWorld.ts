@@ -4,17 +4,18 @@ import type { SettingsRegistry } from '../sim/core/settings.ts';
 import { climb } from '../sim/traffic/lanes.ts';
 import { CAR_SIZE, Traffic, type CarKind, type TrafficCar, type Viewer } from '../sim/traffic/traffic.ts';
 import type { RoadMap } from '../sim/world/roads.ts';
-import { propMaterial } from './cityMaterials.ts';
 import { InstancePool, STRIDE } from './instancePool.ts';
 import { NOT_MIRRORED } from './mirror.ts';
-import { beamGeometry, beamMaterial, carGeometry, shadeGeometry, shadeMaterial } from './propModels.ts';
+import { fleetMaterial } from './carMaterials.ts';
+import { FLEET, model, wholeCar } from './models.ts';
+import { beamGeometry, beamMaterial, shadeGeometry, shadeMaterial } from './propModels.ts';
 
 const KINDS = ['sedan', 'suv', 'van', 'truck'] as const;
 const HEIGHT: Record<CarKind, number> = { sedan: 1.4, suv: 1.7, van: 2.2, truck: 3.4 };
 /** Other cars become solid inside this distance from the player. */
 const SOLID = 40, BODIES = 24;
 /** Full models up to here, then simple ones. */
-const NEAR = 80, MIDDLE = 170, FAR = 650, BEAMS = 260;
+const NEAR = 48, MIDDLE = 130, FAR = 650, BEAMS = 260;
 const ROOM = 256;
 
 interface Body { body: RAPIER.RigidBody; collider: RAPIER.Collider; car: TrafficCar | null }
@@ -40,20 +41,20 @@ export class TrafficWorld {
 
   constructor(scene: THREE.Scene, settings: SettingsRegistry, world: RAPIER.World) {
     this.world = world;
-    const paint = propMaterial(), shade = shadeMaterial(), beam = beamMaterial();
+    const paint = fleetMaterial(), shade = shadeMaterial(), beam = beamMaterial();
     this.beam = beam.uniforms.uLight as { value: number };
-    const pool = (id: string, g: THREE.BufferGeometry, m: THREE.Material, shadow: boolean, mirrored: boolean) => {
-      const p = new InstancePool(g, m, ROOM, shadow ? 'solid' : null);
+    const pool = (id: string, g: THREE.BufferGeometry, m: THREE.Material, shadow: boolean, mirrored: boolean, light?: THREE.BufferGeometry) => {
+      const p = new InstancePool(g, m, ROOM, shadow ? 'solid' : null, light);
       if (!mirrored) p.mesh.layers.set(NOT_MIRRORED);
       this.pools.set(id, p);
       scene.add(p.mesh);
     };
-    for (const k of KINDS) {
-      pool(k, carGeometry(k, true), paint, true, true);
-      pool(`${k}Far`, carGeometry(k, false), paint, false, true);
-      if (k !== 'truck') pool(`${k}Dot`, carGeometry(k, false, true), paint, false, true);
-      pool(`${k}Shade`, shadeGeometry(k), shade, false, false);
+    for (const k of FLEET) {
+      pool(`${k}1`, wholeCar(k, 1), paint, true, true, wholeCar(k, 2));
+      pool(`${k}2`, wholeCar(k, 2), paint, true, true);
+      pool(`${k}3`, wholeCar(k, 3), paint, false, true);
     }
+    for (const k of KINDS) pool(`${k}Shade`, shadeGeometry(k), shade, false, false);
     pool('beam', beamGeometry(), beam, false, false);
 
     settings.register(
@@ -157,8 +158,11 @@ export class TrafficWorld {
       colour.set(c.colour);
       row[0] = px - x; row[1] = up.y; row[2] = pz - z; row[3] = cos; row[4] = -sin; row[5] = sin; row[6] = cos; row[7] = 1;
       row[8] = colour.r; row[9] = colour.g; row[10] = colour.b;
-      row[11] = 1; row[12] = blinking ? (c.blink < 0 ? 5 : 6) : 0; row[13] = c.brake ? 1 : 0; row[14] = 0;
-      this.pools.get(d < NEAR ? c.kind : d < MIDDLE ? FAR_OF[c.kind] : DOT_OF[c.kind])!.add(source, 0, FAR, tilt);
+      row[11] = 1; row[12] = blinking ? (c.blink < 0 ? 5 : 6) : 0; row[13] = c.brake ? 1 : 0;
+      const name = modelOf(c.kind, c.id);
+      if (name === 'taxi') { row[8] = 0.78; row[9] = 0.42; row[10] = 0.02; }
+      row[14] = (c.d / (model(name).info.radius ?? 0.33)) % (Math.PI * 2);
+      this.pools.get(`${name}${d < NEAR ? 1 : d < MIDDLE ? 2 : 3}`)!.add(source, 0, FAR, tilt);
       if (d < 130) this.pools.get(SHADE_OF[c.kind])!.add(source, 0, FAR, tilt);
       if (night > 0.02 && d < BEAMS) {
         // The beam starts at the front bumper.
@@ -172,6 +176,6 @@ export class TrafficWorld {
     for (const p of this.pools.values()) p.end(origin);
   }
 }
-const DOT_OF = { sedan: 'sedanDot', suv: 'suvDot', van: 'vanDot', truck: 'truckFar' } as const;
-const FAR_OF = { sedan: 'sedanFar', suv: 'suvFar', van: 'vanFar', truck: 'truckFar' } as const;
+/** Which model a car of the simulation gets. The rules only know its size; the looks are chosen by its number, so it keeps them for life. */
+export const modelOf = (kind: CarKind, pick: number): (typeof FLEET)[number] => (kind === 'sedan' ? (['sedan', 'hatch', 'sedan', 'hatch', 'taxi'] as const)[pick % 5]! : kind);
 const SHADE_OF = { sedan: 'sedanShade', suv: 'suvShade', van: 'vanShade', truck: 'truckShade' } as const;

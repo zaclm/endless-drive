@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import type { CarLook } from '../sim/car/garage.ts';
 import { clamp } from '../sim/core/maths.ts';
-import { loft } from './loft.ts';
-import { joinMeshes } from './merge.ts';
+import { patched } from './air.ts';
+import { cabinMaterial } from './carMaterials.ts';
+import { model } from './models.ts';
 
 export interface CockpitState {
   /** 0..1 of the dial. */
@@ -17,7 +18,6 @@ export interface CockpitState {
 export const DIAL_LIGHTS = { amber: '#ffb454', white: '#e8f0ff', red: '#ff5a4a', green: '#7dff9a', blue: '#6fb8ff' } as const;
 export type DialLight = keyof typeof DIAL_LIGHTS;
 
-const box = (w: number, h: number, d: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
 const FONT = '"Segoe UI", system-ui, sans-serif';
 /** Dials start at the bottom left and end at the bottom right, like a clock from 7:30 to 4:30. */
 const SWEEP = 1.5 * Math.PI, START = -0.75 * Math.PI;
@@ -32,23 +32,23 @@ function panel(w: number, h: number): { ctx: CanvasRenderingContext2D; texture: 
   return { ctx: canvas.getContext('2d')!, texture };
 }
 
-/** The cabin from the driver's seat. Has a detailed version with working dials and a plain one with a small screen. */
+/** The middle of the steering wheel and how far it leans back, as in art/pack.py. */
+const HUB = [0.36, 0.9, 0.42] as const, LEAN = 0.42;
+
+/** The cabin from the driver's seat: a modelled interior with working dials, or a plain dashboard with a small screen. */
 export class Cockpit {
   readonly root = new THREE.Group();
+  /** What only makes sense from the driver's seat: lit faces, needles, screens. */
+  readonly instruments = new THREE.Group();
   light: DialLight = 'amber';
+  readonly material = cabinMaterial();
   private detailed = new THREE.Group();
   private plain = new THREE.Group();
   private built: THREE.Object3D[] = [];
   private rim = new THREE.Group();
   private needles: THREE.Object3D[] = [];
-  private pedals: THREE.Object3D[] = [];
-  private standard = (color: number, roughness: number, glow = 0) => new THREE.MeshStandardMaterial({ color, roughness, emissive: glow });
-  private trim = this.standard(0x23262b, 0.9, 0x0d0a08);
-  private soft = this.standard(0x3a322c, 0.95, 0x0c0805);
-  private accent = this.standard(0xb8bcc2, 0.4, 0x080706);
-  private black = this.standard(0x0c0d0f, 0.6, 0x040303);
-  private mirror = new THREE.MeshStandardMaterial({ color: 0xa9bac6, metalness: 0.9, roughness: 0.12 });
-  private screens = { face: panel(1024, 512), middle: panel(256, 256), radio: panel(512, 176), plain: panel(512, 192) };
+  private black = patched(new THREE.MeshStandardMaterial({ color: 0x15171b, roughness: 0.8 }), 'plain');
+  private screens = { face: panel(1024, 512), middle: panel(256, 256), radio: panel(1024, 532), plain: panel(512, 192) };
   private screen = (t: THREE.Texture | null, color = 0xffffff) => new THREE.MeshBasicMaterial({ map: t, color, toneMapped: false });
   private mats = { face: this.screen(this.screens.face.texture), middle: this.screen(this.screens.middle.texture), radio: this.screen(this.screens.radio.texture), plain: this.screen(this.screens.plain.texture), needle: this.screen(blank(), 0xff5a30) };
   private shown = { face: '', middle: '', radio: '', plain: '' };
@@ -56,142 +56,69 @@ export class Cockpit {
   private revs = 8;
   private red = 6.5;
 
-  constructor() { this.root.add(this.detailed, this.plain); this.detail(true); }
+  constructor() {
+    this.root.add(this.detailed, this.plain);
+    this.detailed.add(this.instruments);
+    const put = (g: THREE.BufferGeometry, x: number, y: number, z: number) => { const m = new THREE.Mesh(g, this.black); m.position.set(x, y, z); this.plain.add(m); return m; };
+    put(new THREE.BoxGeometry(1.5, 0.2, 0.5), 0, 0.87, 0.82);
+    put(new THREE.BoxGeometry(1.5, 0.3, 0.1), 0, 0.72, 0.6);
+    put(new THREE.BoxGeometry(0.34, 0.03, 0.24), 0.36, 1.005, 0.64);
+    this.plain.add(flat(0.29, 0.109, this.mats.plain, 0.36, 0.938, 0.53, 0.25));
+    // Dials under the hood: both faces share one picture, the rev counter on its left half and the speedometer on its right.
+    for (const [k, x] of [[0, 0.445], [1, 0.275]] as const) {
+      const face = new THREE.Mesh(new THREE.CircleGeometry(0.0665, 48), this.mats.face), uv = face.geometry.getAttribute('uv'), needle = new THREE.Group();
+      for (let q = 0; q < uv.count; q++) uv.setX(q, uv.getX(q) / 2 + k * 0.5);
+      const hand = new THREE.BufferGeometry();
+      hand.setAttribute('position', new THREE.Float32BufferAttribute([-0.0019, -0.011, 0, 0.0019, -0.011, 0, 0.0007, 0.056, 0, -0.0007, 0.056, 0], 3));
+      hand.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(8), 2));
+      hand.setIndex([0, 1, 2, 0, 2, 3]);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.0095, 0.005, 24).rotateX(Math.PI / 2), this.black);
+      needle.add(new THREE.Mesh(hand, this.mats.needle), cap);
+      for (const [o, z] of [[face, 0.001], [needle, 0.005]] as const) { o.position.set(x, 0.938, 0.566); o.rotation.set(-0.28, Math.PI, 0, 'YXZ'); o.translateZ(z); }
+      this.instruments.add(face, needle);
+      this.needles.push(needle);
+    }
+    this.instruments.add(flat(0.044, 0.044, this.mats.middle, 0.36, 0.93, 0.5655, 0.28));
+    this.radio = flat(0.25, 0.13, this.mats.radio, 0, 0.992, 0.575, 0.16);
+    this.instruments.add(this.radio);
+    this.detail(true);
+  }
+  private radio: THREE.Mesh;
 
-  /** Materials that take light, so the car can give them street lamps. */
-  get lit(): THREE.MeshStandardMaterial[] { return [this.trim, this.soft, this.accent, this.black, this.mirror]; }
-
+  /** Turns to the plain dashboard or back. */
   detail(on: boolean): void { this.detailed.visible = on; this.plain.visible = !on; }
 
   /** Fits the cabin to a car. `dial` is the last number on its speedometer in km/h, `redline` where the red starts on the rev counter. */
-  build(look: CarLook, dial: number, redline: number): void {
-    for (const o of this.built) { o.removeFromParent(); o.traverse((q) => (q as THREE.Mesh).geometry?.dispose()); }
-    this.built = [];
-    this.needles = [];
-    this.pedals = [];
+  build(name: string, look: CarLook, dial: number, redline: number): void {
+    for (const o of this.built) o.removeFromParent();
     this.dial = dial;
     this.red = Math.round(redline / 500) / 2;
     this.revs = Math.ceil(redline / 1000 + 1);
     this.shown.face = '';
-    const c = look.colours;
-    this.trim.color.setHex(c.trim);
-    this.soft.color.setHex(c.soft);
-    this.accent.color.setHex(c.wood ? 0x5a3218 : c.accent);
-    this.root.position.set(0, look.cabin[0], look.cabin[1]);
-    const put = (g: THREE.BufferGeometry, m: THREE.Material, to: THREE.Object3D = this.root): THREE.Mesh => {
-      const mesh = new THREE.Mesh(g, m);
-      to.add(mesh);
-      if (to === this.root || to === this.detailed || to === this.plain) this.built.push(mesh);
-      return mesh;
-    };
-    const { trim, soft, accent, black, detailed, plain } = this;
-
-    // Shared: roof, pillars, doors, mirror.
-    for (const x of [-1, 1]) {
-      put(box(0.09, 0.2, 2, x * 0.79, 0.88, -0.3), soft);
-      const pillar = put(new THREE.BoxGeometry(0.055, 1.1, 0.06), trim);
-      pillar.position.set(x * 0.67, 1.17, 0.7);
-      pillar.rotation.set(-0.98, 0, x * 0.14);
-    }
-    put(box(1.3, 0.05, 1.45, 0, 1.44, -0.4), soft);
-    put(box(1.24, 0.05, 0.07, 0, 1.42, 0.33), trim);
-    put(new THREE.CapsuleGeometry(0.03, 0.16, 4, 10).rotateZ(Math.PI / 2).translate(0, 1.33, 0.4), black);
-    put(box(0.18, 0.04, 0.004, 0, 1.33, 0.368), this.mirror);
-
-    // Plain: a flat dashboard with one small screen.
-    put(box(1.5, 0.2, 0.5, 0, 0.87, 0.82), trim, plain);
-    put(box(1.5, 0.3, 0.1, 0, 0.72, 0.6), trim, plain);
-    put(box(0.3, 0.2, 0.8, 0, 0.62, 0.2), trim, plain);
-    put(box(0.34, 0.03, 0.24, 0.36, 1.005, 0.64), trim, plain);
-    const flat = (w: number, h: number, m: THREE.Material, x: number, y: number, z: number, tilt: number, to: THREE.Object3D) => {
-      const mesh = put(new THREE.PlaneGeometry(w, h), m, to);
-      mesh.position.set(x, y, z);
-      mesh.rotation.set(-tilt, Math.PI, 0, 'YXZ');
-      return mesh;
-    };
-    flat(0.29, 0.109, this.mats.plain, 0.36, 0.938, 0.53, 0.25, plain);
-
-    // Detailed: a rounded dashboard, dials under a hood, a console with the radio, vents, seats, doors and pedals.
-    const across = (g: THREE.BufferGeometry) => g.rotateY(Math.PI / 2);
-    put(across(loft([[-0.78, 0.2, 0.74, 0.93], [-0.74, 0.25, 0.7, 0.965], [0.74, 0.25, 0.7, 0.965], [0.78, 0.2, 0.74, 0.93]], 3.4)).translate(0, 0, 0.83), trim, detailed);
-    put(across(loft([[-0.76, 0.07, 0.62, 0.8], [0.76, 0.07, 0.62, 0.8]], 4)).translate(0, 0, 0.61), soft, detailed);
-    // A strip of metal or wood along the dash, either side of the console.
-    put(box(0.5, 0.045, 0.02, -0.45, 0.835, 0.578), accent, detailed);
-    // Hood over the instruments, open towards the driver.
-    put(new THREE.CylinderGeometry(0.175, 0.185, 0.2, 24, 1, true, -Math.PI / 2, Math.PI).rotateX(Math.PI / 2).scale(1, 0.62, 1).translate(0.36, 0.925, 0.6), trim, detailed);
-    put(box(0.37, 0.15, 0.02, 0, 0, 0).rotateX(0.28).translate(0.36, 0.93, 0.588), black, detailed);
-    for (const [k, x] of [[0, 0.445], [1, 0.275]] as const) {
-      const ring = put(new THREE.TorusGeometry(0.069, 0.004, 8, 32), accent, detailed);
-      const face = put(new THREE.CircleGeometry(0.068, 32), this.mats.face, detailed), uv = face.geometry.getAttribute('uv');
-      // Both faces share one picture: rev counter on the left half, speedometer on the right half.
-      for (let q = 0; q < uv.count; q++) uv.setX(q, uv.getX(q) / 2 + k * 0.5);
-      const needle = new THREE.Group();
-      needle.add(new THREE.Mesh(new THREE.BoxGeometry(0.0032, 0.062, 0.001).translate(0, 0.022, 0), this.mats.needle), new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.004, 14).rotateX(Math.PI / 2), black));
-      for (const [o, z] of [[ring, 0], [face, 0.001], [needle, 0.004]] as const) {
-        o.position.set(x, 0.938, 0.566);
-        o.rotation.set(-0.28, Math.PI, 0, 'YXZ');
-        if (z) o.translateZ(z);
-      }
-      detailed.add(needle);
-      this.built.push(needle);
-      this.needles.push(needle);
-    }
-    flat(0.05, 0.05, this.mats.middle, 0.36, 0.927, 0.555, 0.28, detailed);
-
-    // Console: vents, radio with knobs and keys, gear lever, handbrake.
-    put(box(0.32, 0.36, 0.1, 0, 0.755, 0.6), trim, detailed);
-    put(box(0.3, 0.2, 0.02, 0, 0.83, 0.548), black, detailed);
-    flat(0.2, 0.069, this.mats.radio, 0, 0.882, 0.5355, 0.06, detailed);
-    for (const x of [-0.125, 0.125]) put(new THREE.CylinderGeometry(0.017, 0.019, 0.02, 18).rotateX(Math.PI / 2).translate(x, 0.882, 0.53), accent, detailed);
-    for (let k = 0; k < 6; k++) put(box(0.028, 0.014, 0.012, -0.0875 + k * 0.035, 0.829, 0.534), accent, detailed);
-    for (const [x, y, z] of [[-0.68, 0.905, 0.572], [-0.07, 0.782, 0.54], [0.07, 0.782, 0.54], [0.68, 0.905, 0.572]] as const) {
-      put(box(0.12, 0.052, 0.02, x, y, z), black, detailed);
-      for (let k = 0; k < 3; k++) put(box(0.112, 0.004, 0.012, x, y - 0.015 + k * 0.015, z - 0.011), accent, detailed);
-    }
-    put(box(1.56, 0.03, 2, 0, 0.4, 0), soft, detailed);
-    put(box(1.56, 0.45, 0.03, 0, 0.6, 0.92), black, detailed);
-    put(box(0.26, 0.2, 1.1, 0, 0.56, 0.05), trim, detailed);
-    put(new THREE.CylinderGeometry(0.045, 0.06, 0.05, 16).translate(0, 0.68, 0.24), soft, detailed);
-    put(new THREE.CylinderGeometry(0.007, 0.009, 0.13, 8).translate(0, 0.76, 0.24), accent, detailed);
-    put(new THREE.SphereGeometry(0.026, 14, 10).translate(0, 0.83, 0.24), black, detailed);
-    put(box(0.03, 0.03, 0.22, 0.075, 0.7, -0.05), black, detailed);
-
-    for (const x of [-1, 1]) {
-      // Door panels with an arm rest, a handle and a speaker; a visor above.
-      put(box(0.05, 0.42, 1.25, x * 0.755, 0.66, -0.05), trim, detailed);
-      put(box(0.07, 0.05, 0.5, x * 0.725, 0.72, -0.02), soft, detailed);
-      put(box(0.02, 0.02, 0.12, x * 0.722, 0.8, 0.22), accent, detailed);
-      put(new THREE.CylinderGeometry(0.07, 0.07, 0.012, 20).rotateZ(Math.PI / 2).translate(x * 0.727, 0.56, 0.35), black, detailed);
-      put(box(0.42, 0.012, 0.15, x * 0.34, 1.4, 0.24), soft, detailed);
-      // Seats.
-      put(loft([[-0.32, 0.22, 0.4, 0.58], [-0.2, 0.25, 0.38, 0.6], [0.16, 0.25, 0.4, 0.62], [0.22, 0.2, 0.44, 0.6]], 4).translate(x * 0.38, 0, -0.1), soft, detailed);
-      const back = put(loft([[0, 0.23, -0.09, 0.07], [0.5, 0.22, -0.08, 0.06], [0.58, 0.16, -0.06, 0.05]], 4).rotateX(-Math.PI / 2), soft, detailed);
-      back.position.set(x * 0.38, 0.55, -0.42);
-      back.rotation.x = -0.22;
-    }
-    for (const [k, x] of [[0, 0.28], [1, 0.42]] as const) {
-      const pedal = put(box(0.06, 0.1, 0.015, 0, -0.05, 0), black, detailed);
-      pedal.position.set(x, 0.5, 0.62);
-      this.pedals[k] = pedal;
-    }
-
-    // The steering wheel is in both.
+    const c = look.colours, { own } = this.material, parts = model(`${name}.cabin`).parts, [up, ahead] = look.cabin;
+    own.dash.setHex(c.trim);
+    own.soft.setHex(c.soft);
+    own.accent.setHex(c.accent);
+    own.wood.value = c.wood ? 1 : 0;
+    for (const g of [this.instruments, this.plain]) g.position.set(0, up, ahead);
+    const cabin = new THREE.Mesh(parts.get('cabin0')!.geometry, this.material), column = new THREE.Mesh(parts.get('column0')!.geometry, this.material), mount = new THREE.Group();
     this.rim = new THREE.Group();
-    const part = (g: THREE.BufferGeometry, m: THREE.Material) => this.rim.add(new THREE.Mesh(g, m));
-    part(new THREE.TorusGeometry(0.175, 0.0155, 12, 40), black);
-    for (const a of c.wood ? [0, Math.PI, -Math.PI / 2 - 0.45, -Math.PI / 2 + 0.45] : [0, Math.PI, -Math.PI / 2]) part(box(0.13, 0.03, 0.014, 0.1, 0, 0).rotateZ(a), c.wood ? black : accent);
-    part(new THREE.CylinderGeometry(0.052, 0.058, 0.035, 24).rotateX(Math.PI / 2), black);
-    part(new THREE.TorusGeometry(0.03, 0.003, 6, 24).translate(0, 0, -0.018), accent);
-    const mount = new THREE.Group();
-    mount.position.set(0.36, 0.9, 0.42);
-    mount.rotation.x = 0.42;
-    const stalks = new THREE.Mesh(box(0.34, 0.012, 0.014, 0, 0.03, 0.05), black);
-    mount.add(this.rim, stalks, new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.24, 12).rotateX(Math.PI / 2).translate(0, 0, 0.13), trim));
+    this.rim.add(new THREE.Mesh(parts.get('wheel0')!.geometry, this.material));
+    mount.add(this.rim, column);
+    mount.position.set(HUB[0], HUB[1] + up, HUB[2] + ahead);
+    mount.rotation.x = LEAN;
+    this.detailed.add(cabin);
     this.root.add(mount);
-    this.built.push(mount);
-    this.built.push(...joinMeshes(this.root), ...joinMeshes(plain), ...joinMeshes(detailed, new Set(this.pedals)));
-    joinMeshes(this.rim);
-    joinMeshes(mount);
+    this.built = [cabin, mount];
+    // Older cars have the radio in the dash, newer ones a screen on top of it.
+    const old = c.wood || name === 'offroad', { ctx, texture } = this.screens.radio, tall = old ? 420 : 532;
+    if (ctx.canvas.height !== tall) { ctx.canvas.height = tall; texture.dispose(); }
+    this.shown.radio = '';
+    this.radio.position.set(0, old ? 0.79 : 0.992, old ? 0.517 : 0.575);
+    this.radio.rotation.set(old ? -0.12 : -0.16, Math.PI, 0, 'YXZ');
+    this.radio.scale.y = old ? 0.8 : 1;
+    this.radio.translateZ(old ? 0.0078 : 0.0068);
+    this.root.traverse((o) => { o.renderOrder = -20; });
   }
 
   /** Last number on the speedometer in this unit. */
@@ -199,18 +126,24 @@ export class Cockpit {
   /** Last number on the rev counter, in turns per minute. */
   get topRpm(): number { return this.revs * 1000; }
 
+  /** Seen from outside only the steering wheel matters. */
+  turn(steer: number): void { this.rim.rotation.z = steer * 5; }
+
   /** `dark` is 0 by day and 1 at night. */
   update(s: CockpitState, dark: number): void {
-    for (const m of this.lit) m.emissiveIntensity = dark;
-    this.rim.rotation.z = s.steer * 5;
+    this.material.own.glow.value = dark * 0.035;
+    this.turn(s.steer);
     if (!this.detailed.visible) return this.drawPlain(s);
     [s.rpm, s.speed].forEach((v, k) => { const n = this.needles[k]; if (n) n.rotation.z = -(START + clamp(v, 0, 1.03) * SWEEP); });
-    this.pedals.forEach((p, k) => { p.rotation.x = 0.5 - (k ? s.brake : s.throttle) * 0.35; });
-    // White faces read by daylight; at night only the light behind the numbers is left.
+    // The numbers read by daylight; at night only the light behind them is left.
     this.drawFaces(s.unit, dark > 0.5);
     this.drawMiddle(s);
     this.drawRadio(s);
-    this.mats.radio.color.setScalar(s.radioOn ? 0.75 + 0.25 * dark : 0.35);
+    const bright = 0.55 - 0.33 * dark;
+    this.mats.face.color.setScalar(bright);
+    this.mats.middle.color.setScalar(bright);
+    this.mats.needle.color.setRGB(1, 0.1, 0.03).multiplyScalar(bright * 1.6);
+    this.mats.radio.color.setScalar((s.radioOn ? 1 : 0.5) * bright);
   }
 
   private drawFaces(unit: string, dark: boolean): void {
@@ -279,22 +212,55 @@ export class Cockpit {
   }
 
   private drawRadio(s: CockpitState): void {
-    const key = [s.station, s.line, s.colour, s.radioOn].join('|');
+    const key = [s.station, s.line, s.colour, s.radioOn, s.clock].join('|');
     if (key === this.shown.radio) return;
     this.shown.radio = key;
-    const { ctx: c, texture } = this.screens.radio;
-    c.fillStyle = '#0a1014';
-    c.fillRect(0, 0, 512, 176);
-    c.fillStyle = s.radioOn ? s.colour : '#5c6570';
-    c.fillRect(0, 0, 14, 176);
-    c.textAlign = 'left';
+    const { ctx: c, texture } = this.screens.radio, h = c.canvas.height, on = s.radioOn;
+    const back = c.createLinearGradient(0, 0, 1024, h);
+    back.addColorStop(0, '#0b0f14');
+    back.addColorStop(1, '#151b23');
+    c.fillStyle = back;
+    c.fillRect(0, 0, 1024, h);
+    // The station's card with its colour and first letters.
+    const size = h - 196, top = 104;
+    c.fillStyle = on ? s.colour : '#39424d';
+    c.beginPath();
+    c.roundRect(48, top, size, size, 28);
+    c.fill();
+    c.fillStyle = 'rgb(0 0 0 / 0.22)';
+    c.beginPath();
+    c.roundRect(48, top + size * 0.62, size, size * 0.38, [0, 0, 28, 28]);
+    c.fill();
+    c.fillStyle = '#fff';
+    c.textAlign = 'center';
     c.textBaseline = 'middle';
-    c.fillStyle = '#d9f3ff';
-    c.font = `600 58px ${FONT}`;
-    c.fillText(s.station, 38, 62, 452);
-    c.fillStyle = '#8fb4c4';
-    c.font = `38px ${FONT}`;
-    c.fillText(s.line, 38, 130, 452);
+    c.font = `700 ${size * 0.36}px ${FONT}`;
+    c.fillText(s.station.split(/\s+/).map((w) => w[0] ?? '').join('').slice(0, 2).toUpperCase(), 48 + size / 2, top + size * 0.34);
+    // Bars like those of a sound meter; they change with every new line of text.
+    let seed = 7;
+    for (const ch of s.station + s.line + s.clock) seed = (seed * 31 + ch.charCodeAt(0)) % 9973;
+    for (let k = 0; k < 9; k++) { seed = (seed * 137 + 59) % 9973; const b = on ? 10 + (seed / 9973) * size * 0.24 : 4; c.fillRect(48 + size * 0.16 + k * size * 0.08, top + size * 0.93 - b, size * 0.045, b); }
+    const x = 48 + size + 44, wide = 1024 - x - 40;
+    c.textAlign = 'left';
+    c.fillStyle = '#f2f6fa';
+    c.font = `600 74px ${FONT}`;
+    c.fillText(s.station, x, top + size * 0.28, wide);
+    c.fillStyle = '#93a4b3';
+    c.font = `44px ${FONT}`;
+    c.fillText(s.line, x, top + size * 0.56, wide);
+    c.fillStyle = 'rgb(255 255 255 / 0.12)';
+    c.fillRect(x, top + size * 0.82, wide, 8);
+    c.fillStyle = on ? s.colour : '#39424d';
+    c.fillRect(x, top + size * 0.82, wide * 0.36, 8);
+    c.fillStyle = '#c9d4de';
+    c.font = `600 40px ${FONT}`;
+    c.fillText('Radio', 48, 52);
+    c.textAlign = 'right';
+    c.fillText(s.clock, 984, 52);
+    c.fillStyle = '#5d6b78';
+    c.textAlign = 'left';
+    c.font = `32px ${FONT}`;
+    ['Presets', 'My music', 'Search', 'Sound'].forEach((t, k) => c.fillText(t, 60 + k * 240, h - 44));
     texture.needsUpdate = true;
   }
 
@@ -320,6 +286,14 @@ export class Cockpit {
   }
 }
 
+/** A lit screen that faces the driver and leans back a little. */
+function flat(w: number, h: number, m: THREE.Material, x: number, y: number, z: number, tilt: number): THREE.Mesh {
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m);
+  mesh.position.set(x, y, z);
+  mesh.rotation.set(-tilt, Math.PI, 0, 'YXZ');
+  mesh.translateZ(0.002);
+  return mesh;
+}
 /** One white dot, so a plain colour uses the same shader as the screens. */
 function blank(): THREE.Texture {
   const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);

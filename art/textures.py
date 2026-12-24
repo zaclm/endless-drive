@@ -139,7 +139,7 @@ def asphalt_old():
     col = mix([.055, .055, .055], stone, smooth(0.15, 0.7, d1) * 0.75) * (1 + 0.12 * big[..., None] + 0.08 * mid[..., None])
     net = cracks(26, 40, 0.035, wobble=16) * smooth(-0.1, 0.9, noise(27, 1, 5, 1.1))
     h -= net * 0.004; col = mix(col, [.018, .018, .018], net * 0.85)
-    seal = lines(28, 2, 8)
+    seal = 0 * big
     h = h * (1 - seal) + (0.0022 + 0.0004 * fine) * seal; col = mix(col, np.array([.02, .021, .023]) * (1 + 0.2 * mid[..., None]), seal)
     rough = mix(0.93 + 0.03 * fine, 0.5 + 0.08 * mid, seal)
     save('asphalt_old', col, h, rough, 5.0, 0.9)

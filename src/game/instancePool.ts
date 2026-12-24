@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { casterFor, casters, CASTER_LAYER, HEIGHT_LAYER, type CasterKind } from './casters.ts';
+import { casterFor, casters, CASTER_LAYER, HEIGHT_LAYER, MIRROR_LAYER, type CasterKind } from './casters.ts';
 
 /** Numbers kept per instance: position, scale and turn as a 2x2 floor matrix, height scale, colour, look. */
 export const STRIDE = 15;
@@ -83,7 +83,8 @@ export class InstancePool {
   private seen = -1;
   private room: number;
 
-  constructor(geometry: THREE.BufferGeometry, material: THREE.Material, capacity: number, shadow: CasterKind | null) {
+  /** `light` is a simpler shape for shadows and mirrors; `mirrored` says if the player's car shows it in its paint. */
+  constructor(geometry: THREE.BufferGeometry, material: THREE.Material, capacity: number, shadow: CasterKind | null, light: THREE.BufferGeometry = geometry, mirrored = shadow !== null) {
     this.capacity = capacity;
     this.all = { matrix: new Float32Array(capacity * 16), colour: new Float32Array(capacity * 3), look: new Float32Array(capacity * 4) };
     this.mesh = new THREE.InstancedMesh(geometry, material, capacity);
@@ -102,20 +103,31 @@ export class InstancePool {
     this.room = shadow ? Math.min(capacity, shadow === 'building' ? capacity : 1500) : 0;
     if (!shadow) return;
     const twin = new THREE.BufferGeometry();
-    for (const [name, a] of Object.entries(geometry.attributes)) if (name !== 'aLook') twin.setAttribute(name, a);
-    twin.setIndex(geometry.getIndex());
+    for (const [name, a] of Object.entries(light.attributes)) if (name !== 'aLook') twin.setAttribute(name, a);
+    twin.setIndex(light.getIndex());
     this.casterLook = new THREE.InstancedBufferAttribute(new Float32Array(this.room * 4), 4).setUsage(THREE.DynamicDrawUsage);
     twin.setAttribute('aLook', this.casterLook);
     const c = (this.caster = new THREE.InstancedMesh(twin, casterFor(shadow, material), this.room));
     c.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    if (shadow === 'building') c.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.room * 3), 3).setUsage(THREE.DynamicDrawUsage);
+    c.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.room * 3), 3).setUsage(THREE.DynamicDrawUsage);
     c.frustumCulled = false;
     c.matrixAutoUpdate = false;
     c.layers.set(CASTER_LAYER);
     if (shadow === 'building') { c.layers.enable(HEIGHT_LAYER); this.shadowReach = Infinity; }
     c.count = 0;
     casters.add(c);
+    if (!mirrored) return;
+    // The same list once more in its real colours, on a layer that only the car's mirror looks at.
+    const m = (this.double = new THREE.InstancedMesh(twin, material, this.room));
+    m.instanceMatrix = c.instanceMatrix;
+    m.instanceColor = c.instanceColor;
+    m.frustumCulled = false;
+    m.matrixAutoUpdate = false;
+    m.layers.set(MIRROR_LAYER);
+    m.renderOrder = this.mesh.renderOrder;
+    this.mesh.add(m);
   }
+  private double: THREE.InstancedMesh | null = null;
 
   begin(x: number, z: number): void {
     this.base.x = x;
@@ -163,6 +175,7 @@ export class InstancePool {
       n++;
     }
     c.count = Math.max(1, n);
+    if (this.double) this.double.count = c.count;
     if (!n) m.fill(0, 0, 16);
     send(c.instanceMatrix, c.count * 16);
     send(look, c.count * 4);

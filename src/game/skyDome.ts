@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { SkyState } from '../sim/weather/sky.ts';
 import { airUniforms, GLOW } from './air.ts';
+import { MIRROR_LAYER } from './casters.ts';
 
 const FRAGMENT = /* glsl */ `
   varying vec3 vDir;
@@ -84,6 +85,7 @@ export class SkyDome {
     this.mesh.frustumCulled = false;
     // Last of all solid things, at the far end: only what nothing covers is painted.
     this.mesh.renderOrder = 200;
+    this.mesh.layers.enable(MIRROR_LAYER);
     const copy = new THREE.Mesh(dome, material);
     copy.frustumCulled = false;
     this.room.add(copy);

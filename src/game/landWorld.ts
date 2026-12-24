@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { SEA } from '../sim/world/country.ts';
 import { buildLand, LandBuffer, landShape, LAND_INDEX, LAND_VERTS, type WildBlock } from '../sim/world/land.ts';
 import { CHUNK, type RoadMap, type Vec } from '../sim/world/roads.ts';
+import { MIRROR_LAYER } from './casters.ts';
 import { landMaterial } from './cityMaterials.ts';
 import { NOT_MIRRORED } from './mirror.ts';
 
@@ -45,6 +46,7 @@ export class LandWorld {
   private dress(m: LandMesh): void {
     m.matrixAutoUpdate = false;
     m.layers.set(NOT_MIRRORED);
+    m.layers.enable(MIRROR_LAYER);
     this.group.add(m);
   }
 

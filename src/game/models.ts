@@ -1,0 +1,127 @@
+import * as THREE from 'three';
+
+/** What art/pack.py writes in front of the numbers. */
+interface PartInfo { name: string; points: number; indices: number; wide: boolean; place: number; turn: number; index: number; middle: [number, number, number]; half: number; groups: [material: string, start: number, count: number][] }
+export interface Part { geometry: THREE.BufferGeometry; groups: PartInfo['groups'] }
+export interface Model { name: string; parts: Map<string, Part>; info: Record<string, number> }
+
+/** Materials of the cars and of their cabins, in the order used by art/cars.py and art/cabins.py. */
+export const CAR_STUFF = ['paint', 'gap', 'trim', 'gloss', 'chrome', 'glass', 'lens', 'head', 'red', 'tail', 'left', 'right', 'rubber', 'rim', 'steel', 'caliper', 'plate', 'mirror', 'liner', 'cloth', 'reverse', 'amber'] as const;
+export const CABIN_STUFF = ['dash', 'soft', 'lining', 'accent', 'gloss', 'black', 'chrome', 'carpet', 'cloth', 'thread', 'mirror', 'metal', 'red', 'belt'] as const;
+
+const models = new Map<string, Model>();
+export const model = (name: string): Model => { const m = models.get(name); if (!m) throw new Error(`Model ${name} is not loaded`); return m; };
+
+export const DRIVEN = ['sedan', 'sport', 'taxi', 'offroad'] as const;
+export const FLEET = ['sedan', 'hatch', 'taxi', 'suv', 'van', 'truck'] as const;
+
+export async function loadModels(progress: (share: number) => void): Promise<void> {
+  const names = [...new Set<string>([...DRIVEN, ...FLEET, ...DRIVEN.map((n) => `${n}.cabin`)])];
+  let done = 0;
+  await Promise.all(names.map(async (name) => {
+    const answer = await fetch(`./cars/${name}.bin`);
+    if (!answer.ok) throw new Error(`Model ${name} is missing`);
+    models.set(name, unpack(await answer.arrayBuffer()));
+    progress(++done / names.length);
+  }));
+}
+
+/** Place, direction, openness to the sky (aBake) and material (aStuff) of every point. */
+export function unpack(file: ArrayBuffer): Model {
+  const length = new DataView(file).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(file, 4, length))) as { name: string; parts: PartInfo[]; info: Record<string, number> }, at = 4 + length;
+  const parts = new Map<string, Part>();
+  for (const p of head.parts) {
+    const place = new Int16Array(file, at + p.place, p.points * 4), turn = new Int8Array(file, at + p.turn, p.points * 4);
+    const pos = new Float32Array(p.points * 3), normal = new Int8Array(p.points * 4), bake = new Uint8Array(p.points * 2), k = p.half / 32767;
+    for (let n = 0; n < p.points; n++) {
+      for (let a = 0; a < 3; a++) { pos[n * 3 + a] = place[n * 4 + a]! * k + p.middle[a]!; normal[n * 4 + a] = turn[n * 4 + a]!; }
+      bake[n * 2] = (place[n * 4 + 3]! / 32767) * 255;
+      bake[n * 2 + 1] = turn[n * 4 + 3]!;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(normal, 4, true));
+    // Openness 0..255 and the number of the material, both as they are.
+    g.setAttribute('aBake', new THREE.BufferAttribute(bake, 2));
+    g.setIndex(new THREE.BufferAttribute(p.wide ? new Uint32Array(file, at + p.index, p.indices) : new Uint16Array(file, at + p.index, p.indices), 1));
+    parts.set(p.name, { geometry: g, groups: p.groups });
+  }
+  return { name: head.name, parts, info: head.info };
+}
+
+/** The same points with only some of the materials. */
+export function pick(part: Part, want: (material: string) => boolean): THREE.BufferGeometry {
+  const from = part.geometry.getIndex()!.array, runs = part.groups.filter(([m]) => want(m)), n = runs.reduce((a, [, , c]) => a + c, 0), index = from instanceof Uint32Array ? new Uint32Array(n) : new Uint16Array(n);
+  let at = 0;
+  for (const [, start, count] of runs) { index.set(from.subarray(start, start + count) as Uint16Array, at); at += count; }
+  const g = new THREE.BufferGeometry();
+  for (const [name, a] of Object.entries(part.geometry.attributes)) g.setAttribute(name, a);
+  g.setIndex(new THREE.BufferAttribute(index, 1));
+  return g;
+}
+
+/** Body and four wheels in one shape for the traffic. aHub: height and place of the wheel a point belongs to, so the shader can turn it; radius 0 for the body. */
+export function wholeCar(name: string, lod: 1 | 2 | 3): THREE.BufferGeometry {
+  const m = model(name), body = m.parts.get(`body${lod}`)!.geometry, wheel = m.parts.get(`wheel${lod}`)!.geometry, { base, track, radius } = m.info as { base: number; track: number; radius: number };
+  const axles = name === 'truck' ? [2.5, -2.3] : [base, -base], spots = axles.flatMap((z) => [[track, z], [-track, z]] as [number, number][]);
+  const bn = body.getAttribute('position').count, wn = wheel.getAttribute('position').count, bi = body.getIndex()!.array, wi = wheel.getIndex()!.array, total = bn + wn * 4;
+  const pos = new Float32Array(total * 3), normal = new Int8Array(total * 4), bake = new Uint8Array(total * 2), hub = new Float32Array(total * 3), index = new (total > 65535 ? Uint32Array : Uint16Array)(bi.length + wi.length * 4);
+  pos.set(body.getAttribute('position').array); normal.set(body.getAttribute('normal').array); bake.set(body.getAttribute('aBake').array); index.set(bi);
+  const p = wheel.getAttribute('position').array, q = wheel.getAttribute('normal').array, b = wheel.getAttribute('aBake').array;
+  spots.forEach(([x, z], w) => {
+    const o = bn + w * wn, side = x > 0 ? 1 : -1;
+    for (let n = 0; n < wn; n++) {
+      pos[(o + n) * 3] = p[n * 3]! * side + x; pos[(o + n) * 3 + 1] = p[n * 3 + 1]! + radius; pos[(o + n) * 3 + 2] = p[n * 3 + 2]! + z;
+      normal[(o + n) * 4] = q[n * 4]! * side; normal[(o + n) * 4 + 1] = q[n * 4 + 1]!; normal[(o + n) * 4 + 2] = q[n * 4 + 2]!;
+      bake[(o + n) * 2] = b[n * 2]!; bake[(o + n) * 2 + 1] = b[n * 2 + 1]!;
+      hub[(o + n) * 3] = radius; hub[(o + n) * 3 + 1] = z; hub[(o + n) * 3 + 2] = 1;
+    }
+    for (let n = 0; n < wi.length; n += 3) { const at = bi.length + w * wi.length + n; index[at] = wi[n]! + o; index[at + 1] = wi[n + (side > 0 ? 1 : 2)]! + o; index[at + 2] = wi[n + (side > 0 ? 2 : 1)]! + o; }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(normal, 4, true)); g.setAttribute('aBake', new THREE.BufferAttribute(bake, 2)); g.setAttribute('aHub', new THREE.BufferAttribute(hub, 3));
+  g.setIndex(new THREE.BufferAttribute(index, 1));
+  return g;
+}
+
+/** Trees by name and distance, for example tree0l: the leaves of a broad tree seen from close by. Made by art/trees.py. */
+export const trees = new Map<string, THREE.BufferGeometry>();
+export let treeSheet: THREE.Texture;
+export async function loadTrees(): Promise<void> {
+  const [shapes, picture] = await Promise.all([fetch('./trees/trees.bin').then((r) => r.arrayBuffer()), fetch('./tex/trees.webp').then((r) => r.blob()).then((b) => createImageBitmap(b, { imageOrientation: 'flipY', colorSpaceConversion: 'none', premultiplyAlpha: 'none' }))]);
+  const length = new DataView(shapes).getUint32(0, true), list = JSON.parse(new TextDecoder().decode(new Uint8Array(shapes, 4, length))) as { name: string; points: number; indices: number; at: number }[];
+  for (const p of list) {
+    const g = new THREE.BufferGeometry(), n = p.points;
+    let at = 4 + length + p.at;
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(shapes, at, n * 3), 3)); at += n * 12;
+    g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(shapes, at, n * 4), 4, true)); at += n * 4;
+    g.setAttribute('uv', new THREE.BufferAttribute(new Uint16Array(shapes, at, n * 2), 2, true)); at += n * 4;
+    g.setAttribute('aOpen', new THREE.BufferAttribute(new Uint8Array(shapes, at, n), 1, true)); at += Math.ceil(n / 4) * 4;
+    g.setIndex(new THREE.BufferAttribute(new Uint16Array(shapes, at, p.indices), 1));
+    trees.set(p.name, g);
+  }
+  treeSheet = new THREE.Texture(picture);
+  treeSheet.flipY = false;
+  treeSheet.colorSpace = THREE.SRGBColorSpace;
+  treeSheet.anisotropy = 4;
+  treeSheet.needsUpdate = true;
+}
+
+const KINDS = { float32: Float32Array, int8: Int8Array, uint8: Uint8Array, uint16: Uint16Array, int16: Int16Array } as const;
+/** Several shapes from one file; see bundle() in art/pack.py. */
+export async function loadBundle(url: string): Promise<Map<string, THREE.BufferGeometry>> {
+  const answer = await fetch(url);
+  if (!answer.ok) throw new Error(`${url} is missing`);
+  const file = await answer.arrayBuffer(), length = new DataView(file).getUint32(0, true), at = 4 + length, out = new Map<string, THREE.BufferGeometry>();
+  const list = JSON.parse(new TextDecoder().decode(new Uint8Array(file, 4, length))) as { name: string; points: number; indices: number; index: number; wide: boolean; attrs: { name: string; type: keyof typeof KINDS; size: number; stretch: boolean; at: number }[] }[];
+  for (const p of list) {
+    const g = new THREE.BufferGeometry();
+    for (const a of p.attrs) g.setAttribute(a.name, new THREE.BufferAttribute(new KINDS[a.type](file, at + a.at, p.points * a.size), a.size, a.stretch));
+    g.setIndex(new THREE.BufferAttribute(p.wide ? new Uint32Array(file, at + p.index, p.indices) : new Uint16Array(file, at + p.index, p.indices), 1));
+    out.set(p.name, g);
+  }
+  return out;
+}
+/** Walkers a to d, near (0) and far (1). */
+export let people = new Map<string, THREE.BufferGeometry>();
+export async function loadPeople(): Promise<void> { people = await loadBundle('./people/people.bin'); }

@@ -35,6 +35,7 @@ import { Radio } from './radio.ts';
 import { RainStreaks } from './rain.ts';
 import { RoadWorld } from './roadWorld.ts';
 import { SceneView } from './scene.ts';
+import { loadModels, loadPeople, loadTrees } from './models.ts';
 import { loadSurfaces } from './surfaces.ts';
 import { TestPad } from './testPad.ts';
 import { TrafficWorld } from './trafficWorld.ts';
@@ -47,8 +48,8 @@ const SHIFT_AT = 2000;
 
 export class Game {
   static async create(canvas: HTMLCanvasElement, ui: HTMLElement, progress: (share: number) => void = () => {}): Promise<Game> {
-    const { world, ground } = await createPhysics(), game = new Game(canvas, ui, world, ground);
-    await loadSurfaces(game.view.renderer, progress);
+    const [{ world, ground }] = await Promise.all([createPhysics(), loadModels((share) => progress(share * 0.3)), loadTrees(), loadPeople()]), game = new Game(canvas, ui, world, ground);
+    await loadSurfaces(game.view.renderer, (share) => progress(0.3 + share * 0.7));
     return game;
   }
 

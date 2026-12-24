@@ -13,6 +13,8 @@ export const airUniforms = {
   /** 0..1, how hard it rains. */
   uRain: { value: 0 },
   uTime: { value: 0 },
+  /** 0..1, how windy it is. */
+  uGust: { value: 0 },
   /** Height of the ground at the car, and how built up it is there: 1 in a city, 0 in the open. */
   uBase: { value: 0 },
   uTown: { value: 1 },
@@ -40,6 +42,9 @@ export const airUniforms = {
   uWall: { value: null as THREE.Texture | null },
   uWallN: { value: null as THREE.Texture | null },
   uRooms: { value: null as THREE.Texture | null },
+  /** The street around the player's car, for its paint, glass and mirrors. */
+  uCarCube: { value: null as THREE.CubeTexture | null },
+  uCarCubeOn: { value: 0 },
   /** 1: the softest shadow edges. */
   uSoft: { value: 1 },
   /** How much detail surfaces get: 0 plain, 1 bumps and rooms behind windows, 2 everything. */
@@ -125,6 +130,8 @@ const PARS = /* glsl */ `
   vec3 gSpot; float gSeen = 1.0; float gCavity = 1.0;
   /** Share of the sun that reaches the bottom of a hollow, such as a window set back in its wall. */
   float gSunGate = 1.0;
+  /** Less than 1 where a roof hides most of what a surface could mirror, as inside a car. */
+  float gShine = 1.0;
   /** Bends the surface by a slope measured along a texture that lies on it. */
   vec3 bumped(vec3 n, vec3 p, vec2 uv, vec2 slope) {
     vec3 a = cross(dFdy(p), n), b = cross(n, dFdx(p)); vec2 dx = dFdx(uv), dy = dFdy(uv);
@@ -145,6 +152,11 @@ const PARS = /* glsl */ `
     }
     return sum / (dot(d, d) + 5.0);
   }`;
+
+const CUBE_PARS = /* glsl */ `
+  #define CAR_CUBE
+  uniform samplerCube uCarCube; uniform float uCarCubeOn;
+  vec3 around(vec3 way, float rough) { return min(textureLod(uCarCube, way, rough * 7.5).rgb, vec3(30.0)); }`;
 
 const BEGIN = 'gSpot = vFogView * mat3(viewMatrix) + cameraPosition;\n';
 
@@ -197,10 +209,18 @@ const REFLECTED = /* glsl */ `
       #ifdef USE_CLEARCOAT
         vec3 way2 = reflect(view, geometryClearcoatNormal) * mat3(viewMatrix);
         clearcoatRadiance += getIBLRadiance(geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness);
-        vec4 town2 = cityMirror(gSpot + worldNormal * 0.3, way2, 0.05);
-        clearcoatRadiance = mix(clearcoatRadiance, town2.rgb, town2.a);
-        radiance = mix(radiance, town2.rgb, town2.a);
+        #ifdef CAR_CUBE
+        if (uCarCubeOn > 0.5) { clearcoatRadiance = around(way2, material.clearcoatRoughness); radiance = around(way, material.roughness); }
+        else
+        #endif
+        { vec4 town2 = cityMirror(gSpot + worldNormal * 0.3, way2, 0.05);
+          clearcoatRadiance = mix(clearcoatRadiance, town2.rgb, town2.a);
+          radiance = mix(radiance, town2.rgb, town2.a); }
       #else
+        #ifdef CAR_CUBE
+        if (uCarCubeOn > 0.5) radiance = around(way, material.roughness);
+        else
+        #endif
         if (material.roughness < 0.45) { vec4 town = cityMirror(gSpot + worldNormal * 0.6, way, material.roughness); radiance = mix(radiance, town.rgb, town.a); }
         else radiance *= mix(0.25, 1.0, gSeen);
       #endif
@@ -208,7 +228,7 @@ const REFLECTED = /* glsl */ `
   #endif
   // What the sky does not reach is lit a little by the walls and streets around it.
   irradiance = irradiance * gSeen * gCavity + uBounce * (1.0 - gSeen) * (0.55 + 0.45 * gCavity);
-  radiance *= mix(gCavity, 1.0, 0.3);`;
+  radiance *= mix(gCavity, 1.0, 0.3) * gShine; clearcoatRadiance *= mix(gCavity, 1.0, 0.5);`;
 
 /** Street lamps light everything below them; walls get less than the ground. */
 const LAMPLIGHT = /* glsl */ `
@@ -263,20 +283,22 @@ const WET_LIGHT = /* glsl */ `
     reflectedLight.directDiffuse *= 1.0 - amount * 0.7; reflectedLight.indirectDiffuse *= 1.0 - amount * 0.7;
   }`;
 
-export interface Patch { /** How much light shines through, for leaves. */ thin?: number; vertexPars?: string; /** Moves `transformed` before it is placed. */ shape?: string; vertex?: string; pars?: string; colour?: string; rough?: string; metal?: string; normal?: string; emissive?: string }
+export interface Patch { /** Mirrors the live picture of the surroundings: only for parts of the player's car. */ cube?: boolean; /** How much light shines through, for leaves. */ thin?: number; vertexPars?: string; /** Moves `transformed` before it is placed. */ shape?: string; /** Turns `objectNormal` along with it. */ turn?: string; vertex?: string; pars?: string; colour?: string; rough?: string; metal?: string; normal?: string; emissive?: string; /** Changes the finished `material` just before it is lit. */ physical?: string; /** The very last word on `outgoingLight`. */ last?: string }
 
 /** Adds our own shading to a standard material without copying three's shaders. `floor` materials get wet. */
 export function patched<M extends THREE.MeshStandardMaterial>(material: M, key: string, p: Patch = {}, floor = false): M {
   material.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, airUniforms);
     const put = (code: string, after: string, extra?: string) => (extra ? code.replace(`#include <${after}>`, `#include <${after}>\n${extra}`) : code);
-    s.vertexShader = put(put(put(s.vertexShader, 'common', p.vertexPars), 'begin_vertex', p.shape), 'project_vertex', p.vertex);
-    let f = put(s.fragmentShader, 'common', `${p.thin ? `#define THIN ${p.thin.toFixed(2)}` : ''}\n${PARS}\n${floor ? WET_PARS : ''}\n${p.pars ?? ''}`);
+    s.vertexShader = put(put(put(put(s.vertexShader, 'common', p.vertexPars), 'begin_vertex', p.shape), 'project_vertex', p.vertex), 'beginnormal_vertex', p.turn);
+    let f = put(s.fragmentShader, 'common', `${p.thin ? `#define THIN ${p.thin.toFixed(2)}` : ''}\n${p.cube ? CUBE_PARS : ''}\n${PARS}\n${floor ? WET_PARS : ''}\n${p.pars ?? ''}`);
     f = put(f, 'color_fragment', BEGIN + (p.colour ?? '') + (floor ? WET_COLOUR : ''));
     f = put(f, 'roughnessmap_fragment', (p.rough ?? '') + (floor ? WET_ROUGH : ''));
     f = put(f, 'metalnessmap_fragment', p.metal);
     f = put(f, 'normal_fragment_maps', p.normal);
     f = f.replace('#include <lights_fragment_begin>', LIGHTS).replace('#include <lights_fragment_maps>', REFLECTED);
+    f = put(f, 'lights_physical_fragment', p.physical);
+    if (p.last) f = f.replace('#include <opaque_fragment>', `${p.last}\n#include <opaque_fragment>`);
     f = put(f, 'lights_fragment_end', LAMPLIGHT + (floor ? WET_LIGHT : ''));
     s.fragmentShader = put(f, 'emissivemap_fragment', p.emissive);
   };

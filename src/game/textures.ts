@@ -32,29 +32,6 @@ export function grainTexture(size: number, low: number, spread: number, blotches
   return t;
 }
 
-/** A clump of leaves with see-through gaps. Grey-white, so each tree can have its own green. */
-export function leafTexture(): THREE.CanvasTexture {
-  const size = 256, canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const c = canvas.getContext('2d')!, rand = mulberry32(77);
-  for (let i = 0; i < 190; i++) {
-    const a = rand() * Math.PI * 2, r = Math.sqrt(rand()) * size * 0.4, s = 10 + rand() * 11;
-    c.save();
-    c.translate(size / 2 + Math.cos(a) * r, size / 2 + Math.sin(a) * r);
-    c.rotate(rand() * Math.PI * 2);
-    const v = 120 + (i / 190) * 105 + rand() * 30;
-    c.fillStyle = `rgb(${v} ${v} ${v * 0.94})`;
-    c.beginPath();
-    c.ellipse(0, 0, s, s * 0.42, 0, 0, Math.PI * 2);
-    c.fill();
-    c.restore();
-  }
-  const t = new THREE.CanvasTexture(canvas);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
-  return t;
-}
-
 /** Soft cloudy noise that repeats without a seam; each colour channel is a different pattern. */
 export function noiseTexture(size = 256): THREE.DataTexture {
   const data = new Uint8Array(size * size * 4);

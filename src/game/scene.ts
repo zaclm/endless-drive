@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { gpuKind, gpuName, type GpuKind } from '../sim/core/gpu.ts';
 import type { SettingsRegistry } from '../sim/core/settings.ts';
 import { airUniforms, installHaze, patched } from './air.ts';
+import { CarMirror } from './carMirror.ts';
+import { MIRROR_LAYER } from './casters.ts';
 import { CityMap } from './cityMap.ts';
 import { asFloor } from './floors.ts';
 import { GpuClock } from './gpuClock.ts';
@@ -32,6 +34,8 @@ export class SceneView {
   readonly mirror = new Mirror();
   readonly shadow = new SunShadow();
   readonly city = new CityMap();
+  readonly carMirror = new CarMirror();
+
   readonly gpuTime: GpuClock;
   lamps: LampMap | null = null;
   /** How wet the road is, 0 when reflections are switched off. */
@@ -87,6 +91,8 @@ export class SceneView {
     this.scene.fog = this.fog;
     this.sky = new SkyDome(this.renderer);
     this.scene.add(this.sky.mesh, this.ambient, this.sun, this.sun.target);
+    // Lights only shine on layers they are on themselves.
+    for (const light of [this.sun, this.ambient]) light.layers.enable(MIRROR_LAYER);
 
     this.ground = new THREE.Mesh(
       new THREE.PlaneGeometry(GROUND, GROUND).rotateX(-Math.PI / 2),
@@ -112,7 +118,7 @@ export class SceneView {
       { id: 'graphics.motion', group, label: 'Motion blur', type: 'slider', default: 0.5, min: 0, max: 1, step: 0.1, format: (v) => (v ? `${Math.round(v * 100)} %` : 'off') },
     );
     settings.bind('graphics.antialias', (v) => { this.post.samples = v === '1' ? 0 : Number(v); this.post.smooth = v !== '0'; });
-    settings.bind('graphics.surface', (v) => { airUniforms.uFine.value = Number(v); });
+    settings.bind('graphics.surface', (v) => { airUniforms.uFine.value = Number(v); this.carMirror.on = v !== '0'; this.carMirror.resolution = v === '2' ? 256 : 128; });
     settings.bind('graphics.contact', (v) => { this.post.contact = Number(v); });
     settings.bind('graphics.motion', (v) => { this.post.motion = v as number; });
     settings.bind('graphics.bloom', (v) => { this.post.bloom = v as boolean; });
@@ -139,6 +145,7 @@ export class SceneView {
   /** Everything that is painted only now and then has to be painted again. */
   refresh(): void {
     this.shadow.invalidate();
+    this.carMirror.invalidate();
     this.city.dirty = true;
     if (this.lamps) this.lamps.dirty = true;
     this.sky.forget();
@@ -186,6 +193,8 @@ export class SceneView {
     const wet = this.wet > 0.01;
     this.cone.update(camera, wet);
     for (const p of pools) p.show(this.cone);
+    airUniforms.uMirrorOn.value = 0;
+    this.carMirror.render(r, this.scene, this.look.setFromMatrixPosition(this.carMatrix).setY(this.carMatrix.elements[13]! + 0.45));
     airUniforms.uMirrorOn.value = wet ? 1 : 0;
     if (wet) this.mirror.render(r, this.scene, camera);
     r.setRenderTarget(this.post.target);

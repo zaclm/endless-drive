@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MIRROR_LAYER } from './casters.ts';
 import { NOT_MIRRORED } from './mirror.ts';
 
 /** Floors come after everything that stands on them, the highest layer first. */
@@ -12,6 +13,7 @@ export const floorOrder = (layer: number): number => 100 - layer;
 export function asFloor(mesh: THREE.Mesh, layer: number): void {
   mesh.renderOrder = floorOrder(layer);
   mesh.layers.set(NOT_MIRRORED);
+  mesh.layers.enable(MIRROR_LAYER);
   const m = mesh.material as THREE.Material;
   m.stencilWrite = true;
   m.stencilRef = 1;

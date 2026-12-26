@@ -94,8 +94,9 @@ def pole():
     for y in (3, 3.4, 3.8): out.append(tube([(.13, y, 0), (.24, y, 0)], .01, 5, 'steel'))
     return out
 def planter():
-    f = lambda p: carve(box(p, (0, .3, 0), (.9, .3, .32), .03), box(p, (0, .56, 0), (.82, .12, .25), .02), .01)
-    return [thin(grow(f, (-.95, -.02, -.36), (.95, .64, .36), .035, relax=2, m=K['stone']), 420), block(1.62, .04, .5, 0, .5, 0, .005, K['soil'])]
+    # Four thick walls with soft edges. There are dozens in every street, so it has to stay light.
+    k = K['stone']; walls = [block(1.8, .6, .08, 0, .3, s * .28, .014, k) for s in (-1, 1)] + [block(.08, .6, .5, s * .86, .3, 0, .014, k) for s in (-1, 1)]
+    return walls + [block(1.66, .04, .5, 0, .5, 0, .005, K['soil'])]
 def news():
     out = [block(.46, .82, .4, 0, .62, 0, .03, K['tint']), block(.36, .3, .012, 0, .78, .204, .01, K['glass']), block(.4, .36, .008, 0, .78, .2, .01, K['black']), block(.42, .1, .3, 0, 1.06, -.02, .02, K['tint']), block(.1, .02, .04, 0, .55, .215, .005, K['silver'])]
     for x in (-.18, .18):

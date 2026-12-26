@@ -18,6 +18,15 @@ The game was rebuilt to look much better, but no graphics card has ever run it h
 
 Start the game from its desktop icon.
 
+## New on Dec 26, 2026: closer to real, and the Neighbourhood
+
+1. **The look.** Drive ten minutes by day, towards evening and in the rain. What still looks like a game to you? Name the thing (cars, trees, people, road, houses), then I know where to go on.
+2. **Sharp enough?** The picture is now put together from smaller ones. If it seems soft or leaves trails behind cars, set Graphics, "Smooth edges" to "Best" and tell me which you like better.
+3. **The Neighbourhood.** Main menu. You stand in front of Little Rosa. Stop beside somebody, press T, answer with 1 to 4. Do the texts and the people feel right?
+4. **Listening.** Stand still in front of the café for two minutes. Two of them should start talking to each other. Is it too much, too little, readable?
+5. **The camera** goes to the face while you talk. Nice, or would you rather stay behind the car? (Switch in the menu, page Neighbourhood.)
+6. **Controller:** B talks and answers, the D-pad moves the mark up and down.
+
 ## New on Dec 26, 2026: water, highway, effects
 
 1. **Water.** Drive to a harbour (white railings, boats) and to the sea. Does the water look right to you by day and at night?

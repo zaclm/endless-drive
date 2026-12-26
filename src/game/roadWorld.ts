@@ -60,6 +60,8 @@ export class RoadWorld {
     while (budget-- > 0) {
       const next = this.queue.pop();
       if (!next) break;
+      // While driving this takes two steps: first work out what stands there, then put it up.
+      if (budget < 1 && this.city?.prepare(next.cx, next.cz)) { this.queue.push(next); return true; }
       this.load(next.cx, next.cz);
       built = true;
     }

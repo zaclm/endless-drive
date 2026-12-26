@@ -74,14 +74,14 @@ export class PeopleWorld {
     sim.step(dt, viewer);
   }
 
-  draw(alpha: number, x: number, z: number, origin: { x: number; z: number }): void {
+  draw(alpha: number, x: number, z: number, origin: { x: number; z: number }, leftOut: (x: number, z: number) => boolean): void {
     const { row, source } = this;
     source.x = x;
     source.z = z;
     for (const p of this.pools.values()) p.begin(x, z);
     if (this.sim && this.on) for (const w of this.sim.walkers) {
       const px = w.lastX + (w.x - w.lastX) * alpha - x, pz = w.lastZ + (w.z - w.lastZ) * alpha - z, d = Math.hypot(px, pz);
-      if (d > FAR) continue;
+      if (d > FAR || (d < 12 && leftOut(px + x - origin.x, pz + z - origin.z))) continue;
       const yaw = w.lastYaw + (w.yaw - w.lastYaw) * alpha, size = 0.93 + 0.14 * ((w.look * 13.7) % 1), wide = size * (0.92 + 0.2 * ((w.look * 5.3) % 1)), cos = Math.cos(yaw), sin = Math.sin(yaw);
       const kind = Math.floor(((w.look * 3.1) % 1) * FIGURES.length), coat = this.coats[Math.floor(((w.look * 29.3) % 1) * this.coats.length)]!;
       const zebra = w.zebra, on = zebra ? w.d - zebra.kerb - 0.45 : 0;

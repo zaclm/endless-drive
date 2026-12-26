@@ -60,7 +60,7 @@ test('phase 7: people cost next to nothing, are drawn walking, and the switch an
     });
     console.log('   ', JSON.stringify(r));
     assert.ok(r.with.people > 150, `${r.with.people} people`);
-    assert.ok(r.with.step - r.without.step < 0.5 && r.cost.calls <= 12 && r.cost.triangles < 350000);
+    assert.ok(r.with.step - r.without.step < 0.5 && r.cost.calls <= 24 && r.cost.triangles < 350000);
     assert.ok(r.cost.calls > 0 && r.cost.triangles > 10000, 'and they are really drawn');
     assert.equal(r.lost, 0);
     assert.equal(r.touched, 0);

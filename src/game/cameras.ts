@@ -82,6 +82,7 @@ export class CameraRig {
     const fov = lerp(this.settings.num('camera.fov') + (this.settings.bool('camera.speedFov') ? fast * 14 : 0), 40, talk);
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
     this.drive(cam, pos, quat, carYaw, fast, dt);
+    this.talking = talk > 0.25;
     if (talk === 0) return;
     // Beside the car, a little to one side of them, with room below for what they say.
     const { face, there } = this, side = Math.atan2(pos.x - face.x, pos.z - face.z) + 0.32 + this.lookYaw * 0.6, far = clamp(Math.hypot(pos.x - face.x, pos.z - face.z) - 1.1, 1.9, 2.7);
@@ -89,7 +90,16 @@ export class CameraRig {
     this.facing.setFromRotationMatrix(this.aim.lookAt(there, this.tmp.set(face.x, face.y - 0.24, face.z), cam.up.set(0, 1, 0)));
     cam.position.lerp(there, talk);
     cam.quaternion.slerp(this.facing, talk);
+    this.from.copy(cam.position);
   }
+  private talking = false;
+  private from = new THREE.Vector3();
+  /** Whether somebody at this spot stands between the camera and the person you talk to. They are left out of the picture as long as they do. */
+  inTheWay = (x: number, z: number): boolean => {
+    if (!this.talking) return false;
+    const { from, face } = this, dx = face.x - from.x, dz = face.z - from.z, len = Math.hypot(dx, dz) || 1, on = ((x - from.x) * dx + (z - from.z) * dz) / len, off = Math.abs((x - from.x) * dz - (z - from.z) * dx) / len;
+    return on > -0.6 && on < len - 0.45 && off < 0.42 + 0.3 * clamp(on, 0, 2);
+  };
 
   /** Where the camera is while you drive. */
   private drive(cam: THREE.PerspectiveCamera, pos: THREE.Vector3, quat: THREE.Quaternion, carYaw: number, fast: number, dt: number): void {

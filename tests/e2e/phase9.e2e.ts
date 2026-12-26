@@ -185,7 +185,9 @@ test('phase 9: photo mode freezes the world, flies the camera, saves a large pic
     assert.equal(await page.locator('.hud').isVisible(), false);
     await page.keyboard.down('KeyS');
     await page.keyboard.down('KeyE');
+    // Time, not pictures: a fast graphics card draws a dozen of them before the camera has got going.
     await until(page, `__game.frames > ${before.frames + 12}`);
+    await page.waitForTimeout(500);
     await page.keyboard.up('KeyS');
     await page.keyboard.up('KeyE');
     const after = await state();
@@ -237,7 +239,7 @@ test('phase 9: graphics presets set everything, and changing one thing makes it 
         G.advance(3); // the city is filled in again bit by bit while driving
         G.draw(1 / 60, 0);
         G.draw(1 / 60, 16);
-        out[p] = { still: S.str('graphics.preset'), width: G.view.canvas.width, samples: G.view.post.target.samples, fog: G.view.fog.far, triangles: G.view.renderer.info.render.triangles, bloom: S.bool('graphics.bloom') };
+        out[p] = { still: S.str('graphics.preset'), width: G.view.canvas.width, samples: G.view.post.target.samples, film: G.view.post.film, fog: G.view.fog.far, triangles: G.view.renderer.info.render.triangles, bloom: S.bool('graphics.bloom') };
       }
       S.set('graphics.drawDistance', 1200);
       out.own = S.str('graphics.preset');
@@ -249,7 +251,7 @@ test('phase 9: graphics presets set everything, and changing one thing makes it 
     for (const p of ['low', 'medium', 'ultra', 'high']) assert.equal(r[p].still, p);
     assert.ok(r.low.width < r.medium.width && r.medium.width < r.high.width && r.high.width < r.ultra.width);
     assert.ok(r.low.triangles < r.high.triangles * 0.8 && r.ultra.triangles > r.high.triangles);
-    assert.deepEqual([r.low.samples, r.high.samples], [0, 4]);
+    assert.deepEqual([r.low.film, r.high.film, r.high.samples], [false, true, 0], 'High is put together from several pictures');
     assert.equal(r.own, 'custom');
     assert.deepEqual(r.reset, ['high', 900]);
     assert.deepEqual(g.errors, []);
@@ -305,7 +307,8 @@ test('phase 9: every setting can be turned off and on in the middle of a drive',
       assert.equal(stuck, 0, `left changed: ${settings}`);
     }
     console.log('   ', ids.length, 'settings', JSON.stringify(memory));
-    assert.ok(memory[2].geometries - memory[1].geometries <= 4 && memory[2].textures <= memory[1].textures + 1 && memory[2].programs <= memory[1].programs, 'switching leaves nothing behind');
+    // Each of the fifty goes to the graphics card when first seen, so a few may still come late. A real leak would add one for every switch.
+    assert.ok(memory[2].geometries - memory[1].geometries <= 15 && memory[2].textures <= memory[1].textures + 1 && memory[2].programs <= memory[1].programs, 'switching leaves nothing behind');
     assert.deepEqual(g.errors, []);
   } finally { await g.close(); }
 });

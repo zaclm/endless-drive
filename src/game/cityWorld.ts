@@ -170,6 +170,7 @@ export class CityWorld {
 
   reset(map: RoadMap): void {
     this.map = map;
+    this.ready = null;
     this.land.reset(map);
     this.sky.clear();
     this.skyAt = '';
@@ -177,8 +178,17 @@ export class CityWorld {
     this.refresh();
   }
 
+  private ready: { cx: number; cz: number; content: ReturnType<typeof cityChunk> } | null = null;
+  /** Works out what stands on a chunk before it is loaded. False if that is done already. */
+  prepare(cx: number, cz: number): boolean {
+    if (this.ready?.cx === cx && this.ready.cz === cz) return false;
+    this.ready = { cx, cz, content: cityChunk(this.map, cx, cz) };
+    return true;
+  }
   load(key: string, cx: number, cz: number, at: Vec): void {
-    const content = cityChunk(this.map, cx, cz), lists = new Map<string, InstanceList>();
+    const early = this.ready?.cx === cx && this.ready.cz === cz ? this.ready.content : null;
+    this.ready = null;
+    const content = early ?? cityChunk(this.map, cx, cz), lists = new Map<string, InstanceList>();
     const list = (id: string) => { let l = lists.get(id); if (!l) lists.set(id, (l = new InstanceList())); return l; };
     for (const p of content.parts) addPart(list(p.detail === 2 ? `${p.shape}+` : p.shape), p, at);
     for (const p of content.props) {
@@ -258,7 +268,9 @@ export class CityWorld {
 
   // Every step --------------------------------------------------------------------------
 
-  /** `budget` jobs are done per call (refilling one pool is a job), so no single step carries all the work. */
+  private row: [string, InstancePool][] | null = null;
+  private next = 0;
+  /** `budget` jobs are done per call (refilling one big pool or fourteen small ones is a job), so no single step carries all the work. */
   update(x: number, z: number, budget = 1): void {
     if (Math.hypot(x - this.at.x, z - this.at.z) > RESORT) {
       this.at.x = x;
@@ -276,14 +288,17 @@ export class CityWorld {
       this.fillLamps();
       budget--;
     }
-    for (const [id, p] of this.pools) {
-      if (budget <= 0) break;
+    // Take turns, or at speed the last ones in the row would never be reached. Most pools are small and cost next to nothing.
+    const row = (this.row ??= [...this.pools]);
+    for (let k = 0; k < row.length && budget > 0; k++) {
+      const [id, p] = row[this.next]!;
+      this.next = (this.next + 1) % row.length;
       if (!p.dirty) continue;
       this.fill(id, p);
       // The towers and their skyline copies must change hands in the same picture.
       if (id === 'box') this.fill('skyline', this.pools.get('skyline')!);
       if (id === 'cylinder') this.fill('skylineRound', this.pools.get('skylineRound')!);
-      budget--;
+      budget -= p.count > 2500 ? 1 : 0.07;
     }
     if (this.tick++ % 6 === 0) {
       this.updateColliders(x, z);

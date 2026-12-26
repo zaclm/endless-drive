@@ -581,8 +581,10 @@ export class Game {
     this.drawWeather(dt, now, inside);
     const origin = this.roads?.origin ?? ZERO;
     this.traffic?.draw(a, p.x + origin.x, p.z + origin.z, origin, this.air.sky.night);
-    this.people?.draw(a, p.x + origin.x, p.z + origin.z, origin);
-    this.cast?.draw(a, p.x + origin.x, p.z + origin.z, origin, this.air.sky.night);
+    this.people?.draw(a, p.x + origin.x, p.z + origin.z, origin, this.cameras.inTheWay);
+    this.cast?.draw(a, p.x + origin.x, p.z + origin.z, origin, this.air.sky.night, this.cameras.inTheWay);
+    // The names hang where people stand in this picture, not in the last one.
+    if (this.cast?.on) this.view.camera.updateMatrixWorld();
     this.castUi?.update((x, y, z) => this.onScreen(x - origin.x, y, z - origin.z), this.title.open || this.photo.open || this.menu.open);
     this.showNumbers();
     if (indicators.lit !== this.blinkWas) { this.blinkWas = indicators.lit; if (!this.paused) this.carAudio.click(this.blinkWas); }

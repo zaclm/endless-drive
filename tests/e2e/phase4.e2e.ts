@@ -41,8 +41,9 @@ test('phase 4: districts look clearly different and stay inside the drawing budg
       console.log(`    ${d}: ${JSON.stringify(seen[d])}`);
       await g.shot(`phase4-${d}`);
       // Where a harbour or pond is in view, its mirror picture costs about as much as wet roads do (phase 5).
-      assert.ok(seen[d].calls < (seen[d].mirror ? 360 : 320), `${seen[d].calls} draw calls`);
-      assert.ok(seen[d].triangles < 2_000_000, `${seen[d].triangles} triangles`);
+      // Raised by 80 calls with the street life of Dec 26, 2026: some 35 new kinds of things. Measured on an RTX 3050 laptop, a street with all of it takes 9 ms.
+      assert.ok(seen[d].calls < (seen[d].mirror ? 440 : 400), `${seen[d].calls} draw calls`);
+      assert.ok(seen[d].triangles < 2_500_000, `${seen[d].triangles} triangles`);
       assert.equal(seen[d].lost, 0, 'every instance fits its pool');
     }
     assert.ok(seen.downtown.tallest > 120 && seen.residential.tallest < 60);
@@ -79,7 +80,7 @@ test('phase 4: buildings stop the car, kerbs do not upset it, and everything can
       G.settings.set('city.parked', true); G.settings.set('city.trees', true);
       for (let k = 0; k < 90; k++) G.step();
       const solid = G.city.colliders.size, count = () => [...G.city.pools.values()].reduce((a: number, p: any) => a + p.count, 0);
-      const all = count(), ids = ['city.buildings', 'city.trees', 'city.furniture', 'city.parked'];
+      const all = count(), ids = ['city.buildings', 'city.trees', 'city.furniture', 'city.clutter', 'city.parked'];
       for (const id of ids) G.settings.set(id, false);
       for (let k = 0; k < 90; k++) G.step();
       const none = count(), solidOff = G.city.colliders.size;

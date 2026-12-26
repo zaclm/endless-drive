@@ -29,15 +29,36 @@ Honest limit: GTA 6 is made by thousands of people and uses ray-traced light on 
 
 ## Order of work (largest effect first)
 
-- [ ] Light, sky and colours
-- [ ] House colours, balconies, brighter glass
-- [ ] Plants
-- [ ] Street clutter: poles and wires, litter, stains, parked cars
-- [ ] Cars: paint, lamps, wheels, plates, shapes
-- [ ] People: bodies, faces, clothes
-- [ ] Measure: 60 fps at 1080p on High stays the rule
+- [x] Light, sky and colours
+- [x] House colours, balconies, brighter glass
+- [x] Plants
+- [x] Street clutter: poles and wires, litter, stains, parked cars
+- [x] Cars: paint, lamps, wheels, plates, shapes
+- [x] People: bodies, faces, clothes
+- [x] Measure: 60 fps at 1080p on High stays the rule (it needs about half the card's time it did before, see PROGRESS.md)
 
 ## Notes for whoever continues
 
 - Blender 5.3 is at `D:\Program Files\Blender Foundation\Blender 5.3`. The model workshop is `art/.venv` (`art/.venv/Scripts/python art/cars.py ...`), see `art/README.md`.
 - Pictures from fixed angles: script `look.ts` in the session's scratch folder, spots `hero`, `street`, `coast`, `shops`, `basin`.
+
+## What was done (Dec 26, 2026)
+
+- **Film drawing** (`temporal.ts`): the world is drawn at 72 percent size, each picture a hair's breadth beside the last, and put together to a full, calm picture. That pays for everything below. Setting: Graphics, "Smooth edges".
+- **Light:** real clouds with shaded sides (`clouds.ts`), blue sky, warm sun and blue shade, light from sunlit walls.
+- **Streets:** pale buildings with balconies, wires, bicycles, newspaper and post boxes, planters, cafe tables, bins, scaffolds, stains and repairs in the road (`clutter.ts`). Setting: City, clutter.
+- **Plants:** leaves as sprays, palms with fronds, hedges and flower beds.
+- **Cars:** eight models with tight gaps, lamps with depth, brakes behind the rims, print on plates and tyres.
+- **People:** faces, hair in strands, clothes with folds, hands with fingers.
+
+## What still separates us from GTA 6
+
+- Light is estimated, not traced: a red wall does not colour the pavement beside it.
+- People have calm faces: no blinking, no lips that move. They walk, sit, turn their heads and lift a hand, nothing finer.
+- Trees up close are cards with leaves painted on them.
+- Rooms behind windows are pictures.
+- Beach sand shows a pattern, and hair has visible edges from half a metre away.
+
+## Sources
+
+rockstargames.com/VI/media/screenshots, and articles about the look of the trailers at tomsguide.com, creativebloq.com, gamingbolt.com, rockstarintel.com, purexbox.com, libertycity.net, redbull.com and fandomwire.com (read on Dec 26, 2026).

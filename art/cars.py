@@ -294,7 +294,7 @@ class Sedan(Car):
         return b
     def fixed(self, h):
         out = []
-        for s in (.36,): out.append(creased(lathe([(-.06, .036), (.0, .04), (.0, .034), (-.05, .032)], 24, 2, m=M['chrome']), 35).moved((s + .06, .315, -2.33), (1.3, 1, -1)))
+        for s in (.36,): out.append(creased(lathe([(-.06, .036), (.0, .04), (.0, .034), (-.05, .032)], 24, 2, m=M['chrome']), 35).moved((s + .06, .368, -2.315), (1.3, 1, -1)))
         return out
     def lamps_inside(self, b):
         """Behind the clear lens: a dark housing, two projectors and a line of daylight lamps."""

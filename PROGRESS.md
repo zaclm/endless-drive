@@ -2,7 +2,7 @@
 
 Phases 0 to 9 are built: version 1 of the browser game is complete. Work is on the branch `autopilot`.
 
-Next: Zac plays it. Phase 10 (Godot) starts only after Zac says the game is fun to drive for an hour (PLAN.md, Stage B). On Dec 23 Zac reported that High and Ultra broke the picture, that it ran at 1 to 28 frames per second, and asked for far better graphics. The drawing was rebuilt for that (see "New look" below). The real frame rate on the RTX 3050 is still unknown: nothing here has a graphics card.
+Next: Zac looks at the new picture and at the Neighbourhood (NEEDS_ZAC.md, first list of Dec 26, 2026). Phase 10 (Godot) starts only after Zac says the game is fun to drive for an hour (PLAN.md, Stage B). What Zac asked for in their own words, and how far it is: `design/README.md`.
 
 | Phase | Status |
 | --- | --- |
@@ -17,11 +17,16 @@ Next: Zac plays it. Phase 10 (Godot) starts only after Zac says the game is fun 
 | 8 Highways and countryside | Built and tested; looks and frame rate wait for Zac |
 | 9 Polish and performance | Built and tested (two simulated hours, memory and speed flat); real frame rate, car feel and sounds wait for Zac |
 | New look (asked for by Zac after phase 9) | Built and tested on a software renderer; High and Ultra on the RTX 3050 wait for Zac |
+| Closer to real (asked for by Zac) | Built, tested and measured on Zac's laptop; his eyes decide what comes next |
+| The Neighbourhood, a mode with fifty people (asked for by Zac) | Built and tested; whether the texts and people feel right waits for Zac |
 | Windows program (the optional wrapper of phase 9, asked for by Zac) | Built and tested in a Windows environment on Linux (Wine); start on a real Windows laptop waits for Zac |
 | 10 Godot rebuild | Not started |
 | 11 Unreal rebuild (optional) | Not started |
 
 ## What exists
+
+- Closer to real (Dec 26, 2026, see `design/realism.md`): the world is drawn as a film, put together from slightly shifted pictures; new clouds, sky and light; pale houses with balconies; streets full of small things; new trees, palms and flowers; eight finely modelled cars with print on plates and tyres; people with faces, hair and folds.
+- The Neighbourhood (mode, see `design/README.md`): fifty people with a past, a wish and a secret live around the start of every city. They have their hours, sit, stroll, visit each other and talk (104 conversations). You talk to them from the car, they remember you, and you can pass on a word. Notebook and switches in the menu.
 
 - Phase 0: Vite + TypeScript + Three.js project, fixed-step game loop, lit ground plane, settings registry with save and load, pause menu generated from the registry (Esc), FPS counter.
 - Phase 1: Rapier car (0 to 100 in about 6 s, top speed about 230 km/h), keyboard, controller and wheel input with remapping, vibration, chase, hood and cockpit cameras with free look, speedometer, generated engine and tyre sound, handbrake, headlights, live tuning panel (T), test pad.
@@ -110,6 +115,25 @@ Water, highways and the new effects, Dec 26, 2026. Time per picture on Zac's lap
 | Harbour | 16.7 ms | 18.9 ms | 18.2 ms | 17.6 ms |
 | Coast | 12.1 ms | 13.0 ms | 12.3 ms | 12.8 ms |
 
+After the work towards realism, same places, same way of measuring, High at 1920 x 1080 (Dec 26, 2026, evening):
+
+| Place | Before | Closer to real |
+| --- | --- | --- |
+| Downtown | 16.3 ms | 8.3 ms |
+| Mid-rise | 16.9 ms | 9.0 ms |
+| Harbour | 20.7 ms | 9.9 ms |
+| Coast | 14.3 ms | 5.6 ms |
+
+Live at 1920 x 1080 on High with traffic, people and the fifty: 60 pictures a second in front of the café, while talking, driving through downtown and on a rainy night (1 in 100 pictures 16.8 ms). The card needed 7.4 to 8.7 ms. The rules of the fifty take about 0.012 ms per step, finding their places about 0.2 s when a city starts.
+
+Found on the way and fixed: a plain concrete planter had 9,384 triangles and made up half of everything drawn (now 220). The city used to refill one kind of thing per step, always from the front of the row, so at speed the last ones (shop signs) could stay behind; now they take turns, and small ones go fourteen at a time.
+
+Building the next stretch of city is now spread over two steps: at 183 km/h for half an hour, 5 of 108,000 steps take longer than half a frame (14 before this round).
+
+Tests on Dec 26, 2026, evening, on Zac's laptop with the graphics card drawing: all 102 rule tests and all browser tests of phases 0 to 9, graphics, water and the Neighbourhood pass (tests that time single steps were run alone). Two limits were raised on purpose: draw calls in a street from 320 to 400 (some 35 new kinds of things stand in it) and calls for passers-by from 12 to 24 (more different bodies). The simulated two-hour drive once waited 100.45 s at red lights, where the test allows 100; the next run passed with 58.6 s. Not run: the test of the Windows program (`desktop.e2e.ts`).
+
+The paragraph below is about the version before.
+
 60 pictures a second allow 16.7 ms. These runs draw without a pause, which heats the card and slows it down. In a live drive at 1920 x 1080 on High, midday, with traffic and people, it held 60 downtown, at a harbour and on the highway (1 in 100 pictures 16.8 ms). The card needed about 15.5 ms, so there is little left over. If it gets too much, "Keep it smooth" lowers the resolution. The new 4K preset took 45 to 60 ms: for photos, not for driving. Until now the game drew only 1536 x 864 on this laptop, because Windows magnifies everything by 125 percent there. It now uses all pixels of the screen, which is sharper and costs about a third more.
 
 Tests on Dec 26, 2026, on Zac's laptop: all 93 unit tests and all browser tests of phases 0 to 9, graphics and water pass, with the graphics card drawing (`REAL_GPU=1`, new: ten times faster than drawing with the processor). Not run: the test of the Windows program (`desktop.e2e.ts`). The fast drive through downtown, too slow here before, passes too.
@@ -121,9 +145,11 @@ Tests on Dec 26, 2026, on Zac's laptop: all 93 unit tests and all browser tests 
 - The installed game does not update itself. Run a newer installer over it; settings stay.
 - Doors do not open. The driving mirrors show the street, but softly and up to seven frames late.
 - City light is worked out live and is an estimate. True ray-traced light, as in big studio games, is not possible in a browser at 60 fps; it belongs to the Godot stage.
-- People have simple faces and stiff hands.
+- People have calm faces: they do not blink, and their lips do not move while they talk. Talks are text, there are no voices.
+- The fifty stay on their pavements. They do not cross the street, ride or enter a shop; who has to go somewhere else leaves out of sight.
+- A tree or lamp post can stand between the camera and the person you talk to. Turn the view a little.
 - The rooms behind windows are 16 pictures; the same ones come back.
-- The horn is only a sound. Other drivers and people do not react.
+- The horn is only a sound for other drivers and passers-by. In the Neighbourhood people do react.
 - Automatic resolution and quality were tested with made-up frame times only, never on a real graphics card.
 - All 15 starter stations played on Zac's laptop on Dec 25, 2026. Stations can go away: `npm run radio:check` shows which are on air.
 - Dec 25, 2026: Zac found the districts too similar. Mid-rise areas are now old neighbourhoods in all six city styles: lower row houses in their own colours, some with pitched roofs, front gardens, painted wooden shop fronts, big trees. Downtown has fewer trees, lit billboards, and stone and glass that no house around it has. A city code still gives the same streets, but other buildings than before. Drawing time on the RTX 3050 did not change.
@@ -139,14 +165,13 @@ Tests on Dec 26, 2026, on Zac's laptop: all 93 unit tests and all browser tests 
 - Water leaves out benches, parked cars, window frames and people from its reflections, to save time.
 - Rivers do not exist. There are harbours, ponds in parks and the sea.
 - At 180 km/h or more a crash into a harbour wall can throw the car high and leave it on its side. R puts it right.
-- Skin and cloth have better light, but the people themselves are still simple models.
 - Puddles do not mirror tree leaves up close, bushes or rain, to save time.
 - Highway crossings inside cities are flat, with traffic lights, but have a wall in the middle and green signs since Dec 26, 2026. Only the country has slip roads and exits.
 - Traffic stays on the highway: other cars do not use the slip roads or petrol stations.
 - The far hills are drawn coarsely; they sharpen about 900 m away, hidden by haze most of the time.
 - Country roads other than the highways do not exist.
 - Frame rate has only been seen on a software renderer. See NEEDS_ZAC.md.
-- The finished game grew from about 6 MB to about 25 MB because of models and surfaces.
+- The finished game grew from about 6 MB to about 43 MB because of models and surfaces. 13 MB of that are the fifty people.
 
 ## Waiting on Zac
 

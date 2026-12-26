@@ -165,6 +165,12 @@ Twelve phases, one per Opus session or small group of sessions. Each phase ends 
 - Build: four cars with different handling and sound (sedan, sports car, old Mercedes-style taxi, 4x4), set up as data so the garage can grow to 10 to 12; a detailed cockpit interior with working dials and radio display, switchable on and off; cruise control; photo mode; main menu; complete settings menu with graphics presets; dashboard and HUD options; a full performance pass; a two-hour soak test for memory leaks; optional desktop wrapper so it launches like an app.
 - Done when: a two-hour session runs with stable frame rate and memory, and every feature in the settings list can be turned off and on mid-drive.
 
+### The Neighbourhood (asked for by Zac on Dec 26, 2026, after phase 9)
+
+- Goal: fifty people with a deep background who interact with the player and with each other. A mode of its own, not the game.
+- Build: first who they are, how they look and how they behave (`design/people/`), then the mode: places found in any city, a day for everybody, visits and conversations, talking from the car, memory, a notebook, their own switches. No missions, no score.
+- Done when: Zac can stop in front of the café, talk to somebody, overhear two others, come back the next day and be recognised, and the plain game is exactly as it was.
+
 ### Phase 10: Godot rebuild
 
 - Goal: the same game with realistic lighting, as a Windows .exe.

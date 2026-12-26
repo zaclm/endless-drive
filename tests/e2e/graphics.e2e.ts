@@ -141,6 +141,8 @@ test('graphics: leaving out what cannot throw a shadow into the picture changes 
       const G = (window as any).__game, v = G.view, info = v.renderer.info, gl = v.renderer.getContext(), S = G.settings;
       v.renderer.setAnimationLoop(null);
       S.set('time.flow', false); S.set('weather.mode', 'clear'); S.set('traffic.density', 1); S.set('graphics.preset', 'high'); S.set('graphics.motion', 0);
+      S.set('graphics.antialias', '4'); // a film moves every picture by part of a pixel, so no two are the same
+      S.set('graphics.clouds', '0'); // and clouds are painted a little further with every picture
       G.autopilot = () => ({ handbrake: 1 });
       const Pool = Object.getPrototypeOf(G.city.pools.get('box')), cast = Pool.cast;
       const picture = () => { v.refresh(); for (let k = 0; k < 2; k++) G.draw(0, 1000); const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, px = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); return px; };

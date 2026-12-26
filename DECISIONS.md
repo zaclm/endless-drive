@@ -155,3 +155,17 @@ Simplest option that fits PLAN.md, newest phase last. Change any of them.
 - **4K is a preset and a resolution setting,** never chosen automatically.
 - **The preset is picked once more after this update,** so that the new effects arrive. A choice made before is therefore reset once.
 - **No Blender work was needed for this.** Better people would need it.
+
+## Closer to real, and the Neighbourhood (Dec 26, 2026, asked for by Zac)
+
+- **GTA 6 was the teacher, not the template.** Light, materials and density are learned from its pictures; no car, sign, person or place is copied.
+- **The world is drawn smaller and put together over time** (72 percent, "Film"). It costs half as much and has calmer edges than before. The other kinds of edge smoothing are still there.
+- **The graphics preset is picked once more after this update,** because the presets now contain Film. A custom choice is reset once.
+- **The fifty are a mode.** "Drive" switches them off; their 13 MB file is only read when the mode starts.
+- **Talking happens from the car.** Getting out would need a whole second game. Conversation needs a standing car within 9.5 m, and driving away in the middle of a sentence is fine.
+- **No quest log.** Words to pass on are not listed anywhere, do not run out and have no reward except what those two say to each other later.
+- **Their places are found, not built.** Every city has shops, water, homes and parks; the café is the shop front closest to the start. So the mode works with every city code, and everything still comes from the seed.
+- **They never appear or vanish in view.** Whoever has to be elsewhere walks to the end of the pavement and leaves when nobody looks.
+- **T is for talking in the mode,** and opens the tuning panel only outside of it. The panel is in the menu under Car all the same.
+- **The camera goes over to whoever you talk to** (switch: "Camera goes to who you talk to"). In the cockpit you only turn your head.
+- **Wren is "they".** Everybody else is he or she as written on their page.

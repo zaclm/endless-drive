@@ -154,6 +154,8 @@ export class Clouds {
     const clear = renderer.autoClear;
     renderer.autoClear = false;
     if (this.fresh) {
+      // All three at once, so that none has to be made in the middle of a drive.
+      for (const m of this.maps) renderer.initRenderTarget(m);
       this.fresh = false;
       this.drift.copy(this.wind);
       this.strip = 0;

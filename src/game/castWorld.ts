@@ -99,7 +99,7 @@ export class CastWorld {
     town.step(dt, viewer);
   }
 
-  draw(alpha: number, x: number, z: number, origin: { x: number; z: number }, night: number): void {
+  draw(alpha: number, x: number, z: number, origin: { x: number; z: number }, night: number, leftOut: (x: number, z: number) => boolean): void {
     const { town, source, shadows, shade, seats } = this;
     if (this.signs) { this.signs.position.set(this.base.x - origin.x, 0, this.base.z - origin.z); this.signs.material.emissiveIntensity = 0.06 + 0.75 * night; }
     if (!town || !shadows || !shade || !seats) return;
@@ -109,7 +109,7 @@ export class CastWorld {
     for (const a of town.actors) {
       const pools = this.bodies[a.k]!;
       for (const p of pools) p.begin(x, z);
-      if (a.out) this.one(a, alpha, x, z, pools);
+      if (a.out && !(a.with !== 'player' && town.distance(a) < 12 && leftOut(a.x - origin.x, a.z - origin.z))) this.one(a, alpha, x, z, pools);
       for (const p of pools) p.end(origin);
     }
     for (const p of [shadows, shade, seats]) p.end(origin);

@@ -6,6 +6,8 @@ export interface MainMenuActions {
   drive(): void;
   newCity(): void;
   lastCity(): void;
+  /** Straight out onto the open highway. */
+  highway(): void;
   settings(): void;
   /** Only where the game is a program that can be closed. */
   quit?(): void;
@@ -38,7 +40,7 @@ export class MainMenu {
     this.back = el('button', { onclick: () => { actions.lastCity(); this.refresh(); } });
     this.root.append(
       el('h1', {}, 'Endless Drive'),
-      el('nav', {}, this.go, this.back,
+      el('nav', {}, this.go, el('button', { onclick: () => actions.highway() }, 'Drive on the highway'), this.back,
         el('button', { onclick: () => { actions.newCity(); this.refresh(); } }, 'Another city'),
         el('button', { onclick: () => actions.settings() }, 'Settings'),
         actions.quit ? el('button', { onclick: () => actions.quit!() }, 'Quit') : null),

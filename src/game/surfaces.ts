@@ -15,8 +15,31 @@ export const ROOMS = 16;
 const glslList = (name: string, v: readonly number[]) => `const float ${name}[${v.length}] = float[${v.length}](${v.map((x) => x.toFixed(3)).join(', ')});`;
 const sampler = (name: string) => `uniform sampler2DArray ${name};`;
 /** Colours are stored as square roots, which keeps dark tones fine and is quick to undo. */
-export const WALL_PARS = `${sampler('uWall')} ${sampler('uWallN')} ${sampler('uRooms')} ${glslList('WALL_TILE', WALLS.map((w) => TILE[w]))}`;
-export const GROUND_PARS = `${sampler('uGround')} ${sampler('uGroundN')} ${glslList('GROUND_TILE', GROUNDS.map((g) => TILE[g]))}
+/** How deep cracks, joints and blades go, in metres. 0: too fine to be worth following. */
+const DEPTH: Record<(typeof GROUNDS)[number] | (typeof WALLS)[number], number> = {
+  asphalt: 0, asphalt_old: 0.007, pavement: 0.014, granite: 0.02, concrete: 0, grass: 0.045, gravel: 0.014,
+  plaster: 0, brick: 0.02, stone: 0.026, panel: 0.016, corrugated: 0, boards: 0.016, shingles: 0.024, roofing: 0, marble: 0,
+};
+/**
+ * Parallax: the view ray is followed into the joints of a surface until it meets something, and from
+ * there a short way towards the sun to see if the edge above throws a shadow. `slide` and `sunSlide` are
+ * how far the two rays move over the surface for each share of the depth, in tiles.
+ */
+const SINK = (stack: string, size: number): string => /* glsl */ `
+  float hollow(vec2 q, float kind, float lod) { return clamp((1.0 - textureLod(${stack}N, vec3(q, kind), lod).w) * 2.0, 0.0, 1.0); }
+  vec2 sink(vec2 q, float kind, vec2 slide, vec2 sunSlide, float lod, out float open) {
+    float was = hollow(q, kind, lod), t = 0.0, before = 0.0; open = 1.0;
+    if (was > 0.02) for (int k = 1; k <= 9; k++) {
+      t = float(k) / 9.0; float here = hollow(q + slide * t, kind, lod);
+      if (here <= t) { float over = t - here; t = mix(before, t, was / max(was + over, 1e-4)); break; }
+      was = here - t; before = t;
+    }
+    if (t > 0.06) { vec2 at = q + slide * t; for (int k = 1; k <= 4; k++) { float up = t * (1.0 - float(k) / 4.6); open = min(open, 1.0 - smoothstep(0.02, 0.16, up - hollow(at + sunSlide * (t - up), kind, lod))); } }
+    return slide * t;
+  }
+  float mipOf(vec2 qx, vec2 qy) { vec2 a = qx * ${size}.0, b = qy * ${size}.0; return max(0.0, 0.5 * log2(max(dot(a, a), dot(b, b))) - 0.6); }`;
+export const WALL_PARS = `${sampler('uWall')} ${sampler('uWallN')} ${sampler('uRooms')} ${glslList('WALL_TILE', WALLS.map((w) => TILE[w]))} ${glslList('WALL_DEPTH', WALLS.map((w) => DEPTH[w]))} ${SINK('uWall', 512)}`;
+export const GROUND_PARS = `${sampler('uGround')} ${sampler('uGroundN')} ${glslList('GROUND_TILE', GROUNDS.map((g) => TILE[g]))} ${glslList('GROUND_DEPTH', GROUNDS.map((g) => DEPTH[g]))} ${SINK('uGround', 1024)}
   const float GROUND_MEAN[${GROUNDS.length}] = float[${GROUNDS.length}](0.043, 0.07, 0.319, 0.294, 0.317, 0.058, 0.2);`;
 
 const image = async (name: string, side?: number): Promise<ImageBitmap> => {

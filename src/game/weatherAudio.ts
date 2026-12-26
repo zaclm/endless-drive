@@ -13,6 +13,7 @@ export class WeatherAudio {
   private rainTone: BiquadFilterNode;
   private patter: GainNode;
   private spray: GainNode;
+  private sprayTone: BiquadFilterNode;
   private wind: GainNode;
   private windTone: BiquadFilterNode;
   private wiper: GainNode;
@@ -51,7 +52,8 @@ export class WeatherAudio {
     this.patter = quiet();
     loop(drops).connect(this.patter);
     this.spray = quiet();
-    source.connect(filter('bandpass', 2400, 0.6)).connect(this.spray);
+    this.sprayTone = filter('bandpass', 2400, 0.6);
+    source.connect(this.sprayTone).connect(this.spray);
     this.wind = quiet();
     this.windTone = filter('bandpass', 300, 1.2);
     source.connect(this.windTone).connect(this.wind);
@@ -62,13 +64,14 @@ export class WeatherAudio {
   update(rain: number, wet: number, wind: number, blade: number, speed: number, inside: boolean, dt: number, now: number, paused: boolean): void {
     const t = this.mix.ctx.currentTime, to = (p: AudioParam, v: number, s = 0.15) => p.setTargetAtTime(v, t, s);
     if (paused) { for (const g of [this.rain, this.patter, this.spray, this.wind, this.wiper]) to(g.gain, 0); return; }
-    const v = clamp(Math.abs(speed) / 40, 0, 1);
+    const v = clamp(Math.abs(speed) / 40, 0, 1), { muffle } = this.mix;
     to(this.rain.gain, rain * (inside ? 0.16 : 0.24));
     to(this.rainTone.frequency, inside ? 1500 : 5200);
     to(this.patter.gain, rain * (inside ? 0.5 : 0.16));
-    to(this.spray.gain, wet * v ** 1.2 * (inside ? 0.14 : 0.3));
+    to(this.spray.gain, wet * v ** 1.2 * lerp(0.24, 0.1, muffle));
+    to(this.sprayTone.frequency, lerp(2400, 500, muffle));
     const gust = 0.6 + 0.4 * Math.sin(now * 0.0007) * Math.sin(now * 0.00043 + 1);
-    to(this.wind.gain, Math.max(0, wind - 0.3) * 0.55 * gust, 0.5);
+    to(this.wind.gain, Math.max(0, wind - 0.3) * lerp(0.55, 0.25, muffle) * gust, 0.5);
     to(this.windTone.frequency, lerp(220, 420, gust), 0.5);
     const swing = dt > 0 ? clamp(Math.abs(blade - this.lastBlade) / dt / 4, 0, 1) : 0;
     this.lastBlade = blade;

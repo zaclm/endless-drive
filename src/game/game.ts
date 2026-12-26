@@ -7,6 +7,8 @@ import { FixedClock, FrameStats } from '../sim/core/clock.ts';
 import { lighter } from '../sim/core/presets.ts';
 import { SettingsRegistry } from '../sim/core/settings.ts';
 import { startPoint } from '../sim/world/city.ts';
+import { CITY_NAMES } from '../sim/world/country.ts';
+import { highwayStart, inWater, nearestRoad, wayToHighway, type Spot } from '../sim/world/wayfinder.ts';
 import { lightAt } from '../sim/traffic/signals.ts';
 import { clockText } from '../sim/weather/sky.ts';
 import { wiperAngle } from '../sim/weather/weather.ts';
@@ -105,6 +107,7 @@ export class Game {
     this.world = world;
     this.floor = floor;
     this.ui = ui;
+    ui.append(this.veil);
     registerPresets(this.settings);
     this.settings.register(
       { id: 'car.model', group: 'Car', label: 'Car', type: 'choice', default: GARAGE[0]!.id, options: GARAGE.map((c) => ({ value: c.id, label: c.name })) },
@@ -156,6 +159,7 @@ export class Game {
       this.traffic = new TrafficWorld(this.view.scene, this.settings, this.world);
       this.people = new PeopleWorld(this.view.scene, this.settings);
       this.view.lamps = this.city.lamps;
+      this.view.water = (camera) => this.city!.waterAhead(camera);
       this.settings.register({ id: 'country.on', group: 'Countryside', label: 'Open country between cities', type: 'toggle', default: true, hint: 'Off: one city without end. Switching takes you back to the start of the city if you are far out.' });
       this.goToCity(normaliseSeed(query.get('seed') ?? '') || randomSeed());
       this.settings.bind('country.on', () => this.switchCountry());
@@ -168,10 +172,11 @@ export class Game {
       if (open) this.model.setCockpit(false); else { this.model.setCockpit(this.cameras.mode === 'cockpit'); this.cameras.snap(); }
       this.syncInput();
     });
-    this.menu = new PauseMenu(ui, this.settings, [{ label: 'Photo mode', run: () => this.photo.toggle(true) }, ...(this.roads ? [{ label: 'Main menu', run: () => this.showTitle() }] : []), ...(desktop ? [{ label: 'Quit game', run: () => desktop!.quit() }] : [])]);
+    this.menu = new PauseMenu(ui, this.settings, [{ label: 'Photo mode', run: () => this.photo.toggle(true) }, ...(this.roads ? [{ label: 'To the highway', run: () => this.goToHighway() }, { label: 'Main menu', run: () => this.showTitle() }] : []), ...(desktop ? [{ label: 'Quit game', run: () => desktop!.quit() }] : [])]);
     this.title = new MainMenu(ui, this.settings, {
       drive: () => this.startDriving(),
       newCity: () => this.goToCity(randomSeed()),
+      highway: () => { this.goToHighway(); this.startDriving(); },
       lastCity: () => this.goToCity(lastCity),
       settings: () => this.menu.toggle(true),
       ...(desktop && { quit: () => desktop!.quit() }),
@@ -181,7 +186,7 @@ export class Game {
     const { gpu } = this.view;
     this.menu.notes.set('Graphics', () => [el('p.status', {}, `Drawn by: ${gpu.name}`), gpuAdvice(gpu.kind, gpu.name)]);
     this.title.note(gpuAdvice(gpu.kind, gpu.name));
-    if (this.roads) this.menu.addPage(cityPage(() => this.seed, (s) => this.goToCity(s), randomSeed, this.settings));
+    if (this.roads) this.menu.addPage(cityPage(() => this.seed, (s) => this.goToCity(s), randomSeed, this.settings, () => { this.goToHighway(); this.startDriving(); this.menu.toggle(false); }));
     this.menu.addPage(garagePage(this.settings, () => { this.startDriving(); this.menu.toggle(false); this.tuning.toggle(true); }));
     this.menu.addPage(radioPage(this.radio, this.settings));
     this.menu.addPage(controlsPage(this.input, this.settings));
@@ -311,10 +316,62 @@ export class Game {
   }
 
   resetCar(): void {
-    const p = this.car.body.translation();
+    const p = this.car.body.translation(), again = this.sinceReset < 4;
+    this.sinceReset = 0;
+    if (this.roads) {
+      // Off the road, or stuck in spite of the last try: over to the nearest lane. Otherwise only back on its wheels.
+      const w = this.where, spot = this.roadBeside(w);
+      if (again || Math.hypot(spot.x - w.x, spot.z - w.z) > 9) return this.moveTo(spot);
+    }
     if (this.car.upright > 0.7 && Math.abs(this.car.speed) < 1) this.pad?.reset();
     this.car.place(p.x, p.z, undefined, this.ground(p.x, p.z) + 0.75);
     this.settle();
+  }
+
+  private sinceReset = Infinity;
+  private soaked = 0;
+  private stepCount = 0;
+
+  /** The nearest free place in a lane. */
+  private roadBeside(w: { x: number; z: number }): Spot {
+    const others = (this.traffic?.on && this.traffic.sim?.cars) || [];
+    return nearestRoad(this.roads!.map, w.x, w.z, this.car.yaw, (p) => !others.some((c) => Math.hypot(c.x - p.x, c.z - p.z) < 9));
+  }
+  /** Puts the car somewhere else, standing still, with the world around it ready. */
+  private moveTo(spot: Spot, far = false): void {
+    const { roads, city, view } = this;
+    if (!roads) return;
+    this.cruise.off();
+    if (far) { roads.shift(spot.x, spot.z); this.traffic?.jump(); this.people?.jump(); }
+    roads.update(spot.x, spot.z, Infinity);
+    city?.update(spot.x, spot.z, Infinity);
+    this.car.place(spot.x - roads.origin.x, spot.z - roads.origin.z, spot.yaw, spot.y + 0.75);
+    this.floor.setEnabled(city?.flatFloor ?? true);
+    this.settle();
+    this.soaked = 0;
+    if (far) view.refresh(); else view.post.cut();
+    // The picture opens up again out of the dark, so the jump does not jolt.
+    this.veil.classList.remove('lift');
+    void this.veil.offsetWidth;
+    this.veil.classList.add('lift');
+  }
+  private veil = el('div.veil');
+
+  /** Out on the open highway beyond the edge of the city, heading away from it. */
+  goToHighway(): void {
+    if (!this.roads) return;
+    const w = this.where;
+    this.moveTo(highwayStart(this.roads.map, w.x, w.z), true);
+  }
+
+  /** Harbours, ponds and the sea are no trap: after a moment in the water the car stands on the road again. */
+  private watchWater(dt: number): void {
+    if (!this.roads) return;
+    const w = this.where, low = this.car.body.translation().y < 1.6;
+    this.soaked = inWater(this.roads.map, w.x, w.z, low && this.city ? this.city.water.near(w.x, w.z) : []) ? this.soaked + dt : 0;
+    if (this.soaked < 0.3) return;
+    this.moveTo(this.roadBeside(w));
+    this.say('Out of the water and back on the road.');
   }
 
   /** Countryside on or off. Inside the first city the streets are the same either way, so the car can stay where it is. */
@@ -404,6 +461,8 @@ export class Game {
     this.prev.q.copy(this.next.q);
     this.read(this.next);
     this.streamWorld();
+    this.sinceReset += STEP;
+    if (++this.stepCount % 6 === 0) this.watchWater(STEP * 6);
   }
 
   private driveOthers(): void {
@@ -465,7 +524,9 @@ export class Game {
     this.lookAround();
     airUniforms.uTime.value = now / 1000 % 3600;
     this.view.follow(p, this.roads?.origin ?? ZERO);
-    this.drawWeather(dt, now, this.cameras.mode === 'cockpit' && !outside);
+    const inside = this.cameras.mode === 'cockpit' && !outside;
+    this.audio.sit(inside);
+    this.drawWeather(dt, now, inside);
     const origin = this.roads?.origin ?? ZERO;
     this.traffic?.draw(a, p.x + origin.x, p.z + origin.z, origin, this.air.sky.night);
     this.people?.draw(a, p.x + origin.x, p.z + origin.z, origin);
@@ -487,6 +548,7 @@ export class Game {
     const set = cruise.target === null ? '' : hud.speedText(cruise.target), clock = clockText(this.air.hour);
     hud.update(car.speed, car.drive.gear, car.drive.rpm / car.spec.redlineRpm);
     hud.extras(clock, model.blink.left, model.blink.right, set && `⏱ ${set}`, this.cameras.mode === 'cockpit');
+    if (this.roads && this.frames % 12 === 0) this.showWay();
     if (this.cameras.mode !== 'cockpit') return;
     dash.speed = (Math.abs(car.speed) * (unit === 'mph' ? 2.23694 : 3.6)) / cockpit.top(unit);
     dash.rpm = car.drive.rpm / cockpit.topRpm;
@@ -502,6 +564,16 @@ export class Game {
     dash.throttle = pedals.throttle;
     dash.brake = pedals.brake;
     cockpit.update(dash, this.air.sky.night);
+  }
+
+  /** Where the highway is, or where it leads. */
+  private showWay(): void {
+    if (!this.hud.wantsWay) return;
+    const w = this.where, f = this.car.forward(), way = wayToHighway(this.roads!.map, w.x, w.z, this.car.yaw);
+    // Clockwise from straight ahead, as seen from above.
+    const turn = Math.atan2(-(f.z * (way.x - w.x) - f.x * (way.z - w.z)), f.x * (way.x - w.x) + f.z * (way.z - w.z));
+    if (way.far > 0) this.hud.showWay('Highway', way.far, turn);
+    else this.hud.showWay(way.to ? CITY_NAMES[way.to.city.name]! : 'Highway', way.to?.far ?? 0, null);
   }
 
   /** Behind the main menu the camera drifts slowly from side to side in front of the car. */
@@ -539,11 +611,14 @@ export class Game {
     this.weatherAudio.update(w.rain, w.wet, w.wind, wiperAngle(air.wipers), car.speed, inside, dt, now, this.paused);
   }
 
-  private showHint(ui: HTMLElement): void { this.say('W A S D or arrows to drive · Space handbrake · C camera · X cruise control · Q and E change station · P photo · Esc menu', ui); }
+  private showHint(ui: HTMLElement): void { this.say('W A S D or arrows to drive · Space handbrake · C camera · R back to the road · X cruise control · Q and E change station · P photo · Esc menu', ui); }
   /** A line of text that goes away by itself. */
   private say(text: string, ui = this.ui): void {
     const hint = el('div.hint', { role: 'status' }, text);
-    ui.append(hint);
+    // Two messages at once stand above each other.
+    let list = ui.querySelector(':scope > .hints');
+    if (!list) ui.append(list = el('div.hints', {}));
+    list.append(hint);
     setTimeout(() => { hint.style.opacity = '0'; }, 9000);
     setTimeout(() => hint.remove(), 10500);
   }

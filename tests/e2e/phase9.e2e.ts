@@ -140,6 +140,7 @@ test('phase 9: cruise control, indicators and horn from the keyboard, and dials 
   const { page } = g;
   try {
     await page.evaluate(() => { const G = (window as any).__game; G.settings.set('camera.mode', 'cockpit'); G.car.body.setLinvel({ x: 0, y: 0, z: 16 }, true); });
+    await until(page, '__game.car.speed > 10'); // cruise control needs a moving car, and the speed is measured in the next step
     await page.keyboard.press('KeyX');
     await until(page, '__game.cruise.target !== null');
     const set = await page.evaluate(() => (window as any).__game.cruise.target);
@@ -158,8 +159,9 @@ test('phase 9: cruise control, indicators and horn from the keyboard, and dials 
     await until(page, '__game.carAudio.hornGain.gain.value > 0.1');
     await page.keyboard.up('KeyH');
     await until(page, '__game.carAudio.hornGain.gain.value < 0.02');
-    await page.keyboard.press('KeyS', { delay: 300 });
+    await page.keyboard.down('KeyS');
     await until(page, '__game.cruise.target === null');
+    await page.keyboard.up('KeyS');
     // Switched off, the keys do nothing.
     await page.evaluate(() => { const G = (window as any).__game; for (const id of ['car.cruise', 'car.blinkers']) G.settings.set(id, false); G.car.body.setLinvel({ x: 0, y: 0, z: 16 }, true); });
     await page.keyboard.press('KeyX');

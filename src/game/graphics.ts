@@ -6,14 +6,14 @@ import type { SceneView } from './scene.ts';
 export function registerPresets(settings: SettingsRegistry): void {
   settings.register(
     { id: 'graphics.preset', group: 'Graphics', label: 'Quality', type: 'choice', default: 'high', hint: 'Sets everything below at once.', options: [
-      { value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }, { value: 'ultra', label: 'Ultra' }, { value: 'custom', label: 'My own mix' }] },
+      { value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }, { value: 'ultra', label: 'Ultra' }, { value: '4k', label: '4K' }, { value: 'custom', label: 'My own mix' }] },
     // Counts up when the drawing changes so much that old choices no longer fit.
     { id: 'graphics.version', group: 'Graphics', label: 'Drawing version', type: 'data', default: '' },
     { id: 'graphics.auto', group: 'Graphics', label: 'Keep it smooth', type: 'toggle', default: true, hint: 'Lowers the resolution, and if need be the quality, when the game drops under 60 frames per second.' },
   );
 }
 
-const VERSION = '2';
+const VERSION = '3';
 
 /** Presets on top of the single graphics settings, and the automatic resolution. Create it after every feature has registered. */
 export class Graphics {

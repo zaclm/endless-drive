@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import test from 'node:test';
-import { mp3, openGame, tone, type Page } from './helpers.ts';
+import { liveWav, openGame, tone, type Page } from './helpers.ts';
 
 const radio = (page: Page) => page.evaluate(() => {
   const r = (window as any).__game.radio;
@@ -10,6 +10,13 @@ const radio = (page: Page) => page.evaluate(() => {
 });
 const until = (page: Page, fn: string, timeout = 30000) => page.waitForFunction(fn, undefined, { timeout, polling: 50 });
 const playing = (page: Page, id?: string, timeout?: number) => until(page, `(() => { const r = __game.radio; return r.tuner.status === 'playing' && r.element.currentTime > 0 && r.element.volume > 0.01 ${id ? `&& r.tuner.current === '${id}'` : ''}; })()`, timeout);
+/** Turns the dial and waits for the new station. Keys are read once per frame, so right after the press the old one is still playing. */
+const turn = async (page: Page, key: 'KeyE' | 'KeyQ') => {
+  const { id } = await radio(page);
+  await page.keyboard.press(key);
+  await until(page, `__game.radio.tuner.current !== '${id}'`);
+  await playing(page);
+};
 
 test('phase 3: five internet stations from the wheel, a dead one is skipped, favourites and last station are remembered', async () => {
   const g = await openGame({
@@ -18,9 +25,9 @@ test('phase 3: five internet stations from the wheel, a dead one is skipped, fav
   });
   try {
     await g.page.keyboard.down('KeyW');
-    await playing(g.page, 'soma-poptron');
+    await playing(g.page, 'swiss-pop');
     const heard = [await radio(g.page)];
-    for (const id of ['fip-pop', 'soma-u80s', 'rp-rock']) {
+    for (const id of ['fip-pop', 'heart-80s', 'rp-rock']) {
       await g.page.keyboard.press('KeyE');
       await until(g.page, '__game.radio.hiss.gain.value > 0.02', 5000); // static while the dial moves
       await playing(g.page, id);
@@ -29,13 +36,13 @@ test('phase 3: five internet stations from the wheel, a dead one is skipped, fav
     // FIP Rock is dead: one key press must land on the station after it, with a word about why.
     await g.page.evaluate(() => { const w = window as any; w.notes = []; w.__game.radio.onChange.push(() => w.notes.push(w.__game.radio.display().line)); });
     await g.page.keyboard.press('KeyE');
-    await playing(g.page, 'soma-seventies');
+    await playing(g.page, 'rockantenne-classic');
     heard.push(await radio(g.page));
     assert.ok((await g.page.evaluate(() => (window as any).notes)).includes('FIP Rock is off air'));
     assert.equal(new Set(heard.map((h) => h.src)).size, 5, 'five different streams played');
     assert.equal(new Set(heard.map((h) => h.name)).size, 5);
     await until(g.page, '__game.radio.hiss.gain.value < 0.005', 5000);
-    assert.equal(await g.page.locator('.radio b').textContent(), 'Left Coast 70s');
+    assert.equal(await g.page.locator('.radio b').textContent(), 'Rock Antenne Classics');
     await until(g.page, '__game.car.speed > 5');
     await g.shot('phase3-driving');
     // Going back passes over the dead station too.
@@ -51,19 +58,19 @@ test('phase 3: five internet stations from the wheel, a dead one is skipped, fav
     const b = await radio(g.page);
     assert.ok(b.time - a.time > 0.8 && !b.paused, `music moved ${b.time - a.time} s in the menu`);
     await g.page.getByRole('button', { name: 'Radio', exact: true }).click();
-    await g.page.getByRole('button', { name: 'Favourite Groove Salad' }).click();
+    await g.page.getByRole('button', { name: 'Favourite Smooth Chill' }).click();
     await g.shot('phase3-menu');
     await g.page.getByLabel('Radio volume').fill('0.2');
     await until(g.page, `__game.radio.element.volume < ${b.volume / 3}`, 5000);
     await g.page.getByLabel('Station keys use favourites only').check();
     await g.page.keyboard.press('Escape');
     await g.page.keyboard.press('KeyE');
-    await playing(g.page, 'soma-groovesalad');
+    await playing(g.page, 'smooth-chill');
     await g.page.keyboard.press('KeyE');
     await playing(g.page, 'rp-rock');
 
     await g.page.keyboard.press('KeyM');
-    assert.equal((await radio(g.page)).status, 'off');
+    await until(g.page, `__game.radio.tuner.status === 'off'`, 5000);
     assert.equal((await radio(g.page)).paused, true);
     await g.page.keyboard.press('KeyM');
     await playing(g.page, 'rp-rock');
@@ -86,11 +93,12 @@ test('phase 3: real streams over the network: endless, silent, and dropping out'
     hits[kind] = (hits[kind] ?? 0) + 1;
     if (kind === 'silent') return; // accepts the call and never says a word
     if (kind === 'missing') { res.writeHead(404).end(); return; }
-    res.writeHead(200, { 'content-type': 'audio/mpeg' });
-    const second = mp3(1);
+    res.writeHead(200, { 'content-type': 'audio/wav' });
+    // Not MP3: at that data rate Playwright's Chromium 161 takes too long to start. The game's own engine (Electron 45) does not.
+    const second = liveWav(1);
     // Real stations (Icecast) send a burst first so players can start at once, then keep to real time.
     // "slow" does not, which must still work: it is alive, just late.
-    if (kind !== 'slow') res.write(mp3(4)); else res.write(second);
+    res.write(liveWav(kind === 'slow' ? 1 : 4, true));
     let sent = 0;
     const timer = setInterval(() => { if (kind === 'drops' && ++sent > 2) { clearInterval(timer); res.destroy(); } else res.write(second); }, 1000);
     res.on('close', () => clearInterval(timer));
@@ -116,7 +124,7 @@ test('phase 3: real streams over the network: endless, silent, and dropping out'
     await playing(g.page, 'drops');
     assert.ok(hits.silent! >= 1 && hits.missing! >= 1);
     // It drops out, gets one reconnect, drops again, and the radio moves on by itself.
-    await playing(g.page, 'soma-poptron', 60000);
+    await playing(g.page, 'swiss-pop', 60000);
     assert.ok(hits.drops! >= 2, `reconnected ${hits.drops} times`);
   } finally { await g.close(); server.closeAllConnections(); server.close(); }
 });
@@ -158,9 +166,9 @@ test('phase 3: a station from your own folder joins mid-song, carries on while y
     await g.page.keyboard.press('Escape');
     const left = await radio(g.page), leftAt = Date.now();
     const visited = new Set<string>();
-    for (let i = 0; i < 5; i++) { await g.page.keyboard.press('KeyE'); await playing(g.page); visited.add((await radio(g.page)).id); }
+    for (let i = 0; i < 5; i++) { await turn(g.page, 'KeyE'); visited.add((await radio(g.page)).id); }
     assert.equal(visited.size, 5);
-    for (let i = 0; i < 5; i++) { await g.page.keyboard.press('KeyQ'); await playing(g.page); }
+    for (let i = 0; i < 5; i++) await turn(g.page, 'KeyQ');
     const back = await radio(g.page), away = (Date.now() - leftAt) / 1000;
     assert.equal(back.name, 'Night Drive');
     if (back.line === left.line) assert.ok(Math.abs(back.time - left.time - away) < 2, `was away ${away} s, song moved ${back.time - left.time} s`);

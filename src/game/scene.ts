@@ -3,7 +3,7 @@ import { gpuKind, gpuName, type GpuKind } from '../sim/core/gpu.ts';
 import type { SettingsRegistry } from '../sim/core/settings.ts';
 import { airUniforms, installHaze, patched } from './air.ts';
 import { CarMirror } from './carMirror.ts';
-import { MIRROR_LAYER, mirrored } from './casters.ts';
+import { MIRROR_LAYER, mirrored, WATERSIDE } from './casters.ts';
 import { CityMap } from './cityMap.ts';
 import { asFloor } from './floors.ts';
 import { GpuClock } from './gpuClock.ts';
@@ -11,6 +11,7 @@ import { pools, ViewCone } from './instancePool.ts';
 import type { LampMap } from './lampMap.ts';
 import { Mirror, NOT_MIRRORED } from './mirror.ts';
 import { Post } from './post.ts';
+import { Shafts } from './shafts.ts';
 import { SkyDome } from './skyDome.ts';
 import { SunShadow } from './sunShadow.ts';
 import { grainTexture } from './textures.ts';
@@ -35,11 +36,17 @@ export class SceneView {
   readonly shadow = new SunShadow();
   readonly city = new CityMap();
   readonly carMirror = new CarMirror();
+  readonly shafts = new Shafts(this.post.target.depthTexture!);
 
   readonly gpuTime: GpuClock;
   lamps: LampMap | null = null;
   /** How wet the road is, 0 when reflections are switched off. */
   wet = 0;
+  /** Finds the height of the nearest water in view. */
+  water: ((camera: THREE.PerspectiveCamera) => number | null) | null = null;
+  /** Rivers, harbours and the sea mirror what stands around them. */
+  private waterMirror = true;
+  private roadLevel = 0;
   readonly canvas: HTMLCanvasElement;
   /** The graphics card the browser gave us. */
   readonly gpu: { name: string; kind: GpuKind };
@@ -49,6 +56,8 @@ export class SceneView {
   onLost: ((lost: boolean) => void)[] = [];
   private cone = new ViewCone();
   private scale = 1;
+  /** Lines of the picture, or 0 for as many as the screen has. */
+  private lines = 0;
   private auto = 1;
   private zoom = 1;
   private reach = 900;
@@ -58,7 +67,7 @@ export class SceneView {
   openUp(open: number, height: number): void {
     this.fog.far = this.reach * (1 + 0.9 * open);
     airUniforms.uTown.value = 1 - open;
-    airUniforms.uBase.value = this.mirror.level = height;
+    airUniforms.uBase.value = this.roadLevel = height;
     // Only a safety net under the city. At road level it would show in the sliver where a tyre is pressed into the tarmac,
     // and in the country it would lie on top of valleys and the sea.
     this.ground.position.y = open > 0 ? -7 : -0.5;
@@ -70,7 +79,7 @@ export class SceneView {
   /** Draws larger than the screen for a saved picture. The largest size graphics cards take is the limit. */
   zoomOutput(v: number): void {
     const most = Math.min(this.renderer.capabilities.maxTextureSize, 8192) / Math.max(this.canvas.clientWidth, this.canvas.clientHeight, 1);
-    this.zoom = v === 1 ? 1 : Math.max(1, Math.min(v, most / this.scale));
+    this.zoom = v === 1 ? 1 : Math.max(1, Math.min(v, most / (this.sharp * this.scale)));
     this.resize();
   }
 
@@ -93,7 +102,8 @@ export class SceneView {
     this.sky = new SkyDome(this.renderer);
     this.scene.add(this.sky.mesh, this.ambient, this.sun, this.sun.target, mirrored);
     // Lights only shine on layers they are on themselves.
-    for (const light of [this.sun, this.ambient]) light.layers.enable(MIRROR_LAYER);
+    for (const light of [this.sun, this.ambient]) { light.layers.enable(MIRROR_LAYER); light.layers.enable(WATERSIDE); }
+    this.sky.mesh.layers.enable(WATERSIDE);
 
     this.ground = new THREE.Mesh(
       new THREE.PlaneGeometry(GROUND, GROUND).rotateX(-Math.PI / 2),
@@ -107,19 +117,27 @@ export class SceneView {
 
     const group = 'Graphics';
     settings.register(
+      { id: 'graphics.resolution', group, label: 'Resolution', type: 'choice', default: '0', options: [{ value: '0', label: 'Same as the screen' }, { value: '1440', label: '1440 lines' }, { value: '2160', label: '4K, 2160 lines' }], hint: 'More lines than your screen has still make the picture calmer and finer, but cost a lot of speed.' },
       { id: 'graphics.scale', group, label: 'Render scale', type: 'slider', default: 1, min: 0.5, max: 2, step: 0.05, unit: '×', hint: 'Lower this first if the game is not smooth.' },
       { id: 'graphics.drawDistance', group, label: 'Draw distance', type: 'slider', default: 900, min: 400, max: 1600, step: 100, unit: ' m' },
       { id: 'graphics.antialias', group, label: 'Smooth edges', type: 'choice', default: '4', options: [{ value: '0', label: 'Off' }, { value: '1', label: 'Fast' }, { value: '2', label: 'Good' }, { value: '4', label: 'Best' }] },
-      { id: 'graphics.surface', group, label: 'Surface detail', type: 'choice', default: '2', options: [{ value: '0', label: 'Plain' }, { value: '1', label: 'Normal' }, { value: '2', label: 'Full' }], hint: 'Bumps, rooms behind windows and reflections of the city.' },
+      { id: 'graphics.surface', group, label: 'Surface detail', type: 'choice', default: '3', options: [{ value: '0', label: 'Plain' }, { value: '1', label: 'Normal' }, { value: '2', label: 'Full' }, { value: '3', label: 'Full, with depth' }], hint: 'Bumps, rooms behind windows, reflections of the city, and joints and cracks one can look into.' },
+      { id: 'graphics.water', group, label: 'Water', type: 'choice', default: '2', options: [{ value: '0', label: 'Plain' }, { value: '1', label: 'Reflections' }, { value: '2', label: 'Full' }], hint: 'Sea, harbours and ponds. Full adds light playing on the bottom and on quay walls.' },
       { id: 'graphics.shadows', group, label: 'Shadows', type: 'toggle', default: true },
       { id: 'graphics.shadowSize', group, label: 'Shadow sharpness', type: 'choice', default: '2048', options: [{ value: '1024', label: 'Soft and fast' }, { value: '2048', label: 'Normal' }, { value: '4096', label: 'Sharp' }] },
       { id: 'graphics.contact', group, label: 'Contact shadows', type: 'choice', default: '2', options: [{ value: '0', label: 'Off' }, { value: '1', label: 'Fast' }, { value: '2', label: 'Best' }], hint: 'The soft dark where things touch.' },
+      { id: 'graphics.air', group, label: 'Light in the air', type: 'choice', default: '1', options: [{ value: '0', label: 'Off' }, { value: '1', label: 'On' }, { value: '2', label: 'Best' }], hint: 'Beams of sun, street lamps and headlights in haze and fog.' },
+      { id: 'graphics.rim', group, label: 'Light along edges', type: 'slider', default: 1, min: 0, max: 2, step: 0.1, unit: '×', hint: 'The bright outline of people, trees and cars against the sky.' },
       { id: 'graphics.bloom', group, label: 'Glow around lights', type: 'toggle', default: true },
       { id: 'graphics.bloomStrength', group, label: 'Glow strength', type: 'slider', default: 1, min: 0, max: 2, step: 0.1, unit: '×' },
       { id: 'graphics.motion', group, label: 'Motion blur', type: 'slider', default: 0.5, min: 0, max: 1, step: 0.1, format: (v) => (v ? `${Math.round(v * 100)} %` : 'off') },
     );
     settings.bind('graphics.antialias', (v) => { this.post.samples = v === '1' ? 0 : Number(v); this.post.smooth = v !== '0'; });
-    settings.bind('graphics.surface', (v) => { airUniforms.uFine.value = Number(v); this.carMirror.on = v !== '0'; this.carMirror.resolution = v === '2' ? 256 : 128; });
+    settings.bind('graphics.surface', (v) => { airUniforms.uFine.value = Number(v); this.carMirror.on = v !== '0'; this.carMirror.resolution = Number(v) >= 2 ? 256 : 128; });
+    settings.bind('graphics.resolution', (v) => { this.lines = Number(v); this.resize(); });
+    settings.bind('graphics.air', (v) => { this.shafts.quality = Number(v); });
+    settings.bind('graphics.rim', (v) => { airUniforms.uRim.value = v as number; });
+    settings.bind('graphics.water', (v) => { this.waterMirror = v !== '0'; airUniforms.uCaustics.value = v === '2' ? 1 : 0; });
     settings.bind('graphics.contact', (v) => { this.post.contact = Number(v); });
     settings.bind('graphics.motion', (v) => { this.post.motion = v as number; });
     settings.bind('graphics.bloom', (v) => { this.post.bloom = v as boolean; });
@@ -131,14 +149,18 @@ export class SceneView {
     addEventListener('resize', () => this.resize());
   }
 
+  /** Drawn pixels for each pixel of the page, before the render scale. */
+  private get sharp(): number { return this.lines ? this.lines / Math.max(this.canvas.clientHeight || innerHeight, 1) : devicePixelRatio || 1; }
   resize(): void {
     const w = this.canvas.clientWidth || innerWidth;
     const h = this.canvas.clientHeight || innerHeight;
-    this.renderer.setPixelRatio(this.scale * (this.zoom > 1 ? this.zoom : this.auto));
+    // Windows often magnifies everything. A page is then told a smaller screen than there is, so that has to be undone.
+    this.renderer.setPixelRatio(this.sharp * this.scale * (this.zoom > 1 ? this.zoom : this.auto));
     this.renderer.setSize(w, h, false);
     const size = this.renderer.getDrawingBufferSize(this.size);
     this.post.setSize(size.x, size.y);
     this.mirror.setSize(size.x, size.y);
+    this.shafts.setSize(size.x, size.y);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -191,16 +213,24 @@ export class SceneView {
     this.lamps?.render(r, camera.position.x, camera.position.z, this.look);
     this.city.render(r, camera.position.x, camera.position.z);
     this.shadow.render(r, camera, this.sunward, this.sun.intensity);
-    const wet = this.wet > 0.01;
-    this.cone.update(camera, wet);
+    const wet = this.wet > 0.01, water = this.waterMirror ? this.water?.(camera) ?? null : null, mirrors = wet || water !== null;
+    this.cone.update(camera, mirrors);
     for (const p of pools) p.show(this.cone);
-    airUniforms.uMirrorOn.value = 0;
+    const sea = airUniforms.uSeaMirror.value;
+    airUniforms.uMirrorOn.value = airUniforms.uSeaMirror.value = 0;
     this.carMirror.render(r, this.scene, this.look.setFromMatrixPosition(this.carMatrix).setY(this.carMatrix.elements[13]! + 0.45), this.shadow.busy);
+    if (mirrors) {
+      this.mirror.level = wet ? this.roadLevel : water!;
+      this.mirror.render(r, this.scene, camera, wet, water !== null);
+    }
     airUniforms.uMirrorOn.value = wet ? 1 : 0;
-    if (wet) this.mirror.render(r, this.scene, camera);
+    // Fades in within a moment, so nothing flips when a harbour comes into view.
+    airUniforms.uSeaMirror.value = water === null ? 0 : Math.min(1, sea + (dt > 0 ? dt * 5 : 1));
     r.setRenderTarget(this.post.target);
     r.render(this.scene, camera);
-    this.post.finish(r, { camera, car: this.inverse.copy(this.carMatrix).invert(), dt: at[15] ? dt : 0, seed: now });
+    const air = this.shafts.on;
+    if (air) this.shafts.render(r, camera, now);
+    this.post.finish(r, { air: air ? this.shafts.texture : null, camera, car: this.inverse.copy(this.carMatrix).invert(), dt: at[15] ? dt : 0, seed: now });
     this.gpuTime.end();
   }
 }

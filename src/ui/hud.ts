@@ -17,6 +17,10 @@ export class Hud {
   private radioName = el('b');
   private radioLine = el('span');
   private clock = el('div.clock');
+  private way = el('div.way');
+  private wayArrow = el('i', {}, '↑');
+  private wayName = el('b');
+  private wayFar = el('span');
   private lamps = { left: el('i.lamp', {}, '◀'), cruise: el('i.lamp.cruise'), right: el('i.lamp', {}, '▶') };
   private inside = false;
   private settings: SettingsRegistry;
@@ -28,6 +32,7 @@ export class Hud {
       { id: 'hud.speed', group: 'Display', label: 'Speedometer', type: 'toggle', default: true },
       { id: 'hud.radio', group: 'Display', label: 'Radio', type: 'toggle', default: true },
       { id: 'hud.clock', group: 'Display', label: 'Clock', type: 'toggle', default: false },
+      { id: 'hud.way', group: 'Display', label: 'Way to the highway', type: 'toggle', default: true, hint: 'A small green sign: where the nearest highway is, or which city it leads to.' },
       { id: 'hud.cockpit', group: 'Display', label: 'Also in the cockpit view', type: 'toggle', default: false, hint: 'The cockpit has its own dials and radio.' },
       { id: 'hud.size', group: 'Display', label: 'Size', type: 'slider', default: 1, min: 0.7, max: 1.6, step: 0.05, unit: '×' },
       { id: 'hud.unit', group: 'Display', label: 'Speed in', type: 'choice', default: 'km/h', options: [{ value: 'km/h', label: 'km/h' }, { value: 'mph', label: 'mph' }] },
@@ -40,8 +45,9 @@ export class Hud {
     dial.append(el('div.lamps', {}, this.lamps.left, this.lamps.cruise, this.lamps.right));
     this.root.append(dial);
     this.radio.append(this.radioBar, this.radioName, this.radioLine);
-    ui.append(this.root, this.radio, this.clock);
-    for (const id of ['hud.on', 'hud.speed', 'hud.radio', 'hud.clock', 'hud.cockpit']) settings.bind(id, () => this.arrange());
+    this.way.append(this.wayArrow, this.wayName, this.wayFar);
+    ui.append(this.root, this.radio, this.clock, this.way);
+    for (const id of ['hud.on', 'hud.speed', 'hud.radio', 'hud.clock', 'hud.way', 'hud.cockpit']) settings.bind(id, () => this.arrange());
     settings.bind('hud.size', (v) => ui.style.setProperty('--hud', String(v)));
     settings.bind('hud.unit', (v) => { this.unit = v as 'mph'; this.unitNode.textContent = v as string; });
   }
@@ -51,6 +57,19 @@ export class Hud {
     this.root.hidden = !(on && s.bool('hud.speed'));
     this.radio.hidden = !(on && s.bool('hud.radio'));
     this.clock.hidden = !(on && s.bool('hud.clock'));
+    this.way.hidden = !(on && s.bool('hud.way') && this.wayName.textContent);
+    this.wantsWay = on && s.bool('hud.way');
+  }
+  wantsWay = false;
+
+  /** A place, the metres to it, and the direction clockwise from straight ahead; null when the road simply leads there. */
+  showWay(name: string, metres: number, turn: number | null): void {
+    const miles = this.unit === 'mph', big = miles ? metres / 1609 : metres / 1000;
+    const far = metres < 1 ? '' : big >= 1 ? `${big < 10 ? big.toFixed(1) : Math.round(big)} ${miles ? 'mi' : 'km'}` : miles ? `${Math.round(metres / 91.44) * 100} yd` : `${Math.max(10, Math.round(metres / 10) * 10)} m`;
+    if (this.wayName.textContent !== name) this.wayName.textContent = name;
+    if (this.wayFar.textContent !== far) this.wayFar.textContent = far;
+    this.wayArrow.style.transform = `rotate(${(((turn ?? 0) * 180) / Math.PI).toFixed(0)}deg)`;
+    if (this.way.hidden) this.arrange();
   }
 
   /** Clock, indicators, cruise speed, and whether we look from inside the car. */

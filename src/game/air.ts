@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { CITY_PARS, SUN_PARS } from './shading.ts';
 import { noiseTexture } from './textures.ts';
+import { waveTexture } from './water.ts';
 
 export const airUniforms = {
   /** 0 by day, 1 at night: windows, lamps and signs light up. */
@@ -31,6 +32,10 @@ export const airUniforms = {
   uMirror: { value: null as THREE.Texture | null },
   uMirrorMatrix: { value: new THREE.Matrix4() },
   uMirrorOn: { value: 0 },
+  /** How much of the mirrored picture water uses instead of the plain sky, how bright the light on its bottom is, and its waves. */
+  uSeaMirror: { value: 0 },
+  uCaustics: { value: 1 },
+  uWaves: { value: null as THREE.Texture | null },
   /** Shadows of the sun: three zones in one picture, the way into each, the size of a shadow pixel in each, and the pixels across one zone. */
   uSunMap: { value: null as THREE.Texture | null },
   uSunMatrix: { value: [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()] },
@@ -47,7 +52,9 @@ export const airUniforms = {
   uCarCubeOn: { value: 0 },
   /** 1: the softest shadow edges. */
   uSoft: { value: 1 },
-  /** How much detail surfaces get: 0 plain, 1 bumps and rooms behind windows, 2 everything. */
+  /** How strong the light along the edges of people, trees and things is. */
+  uRim: { value: 1 },
+  /** How much detail surfaces get: 0 plain, 1 bumps and rooms behind windows, 2 sharper mirrors too, 3 cracks and joints with real depth. */
   uFine: { value: 2 },
   /** The city from above, and the square it covers: centre x, z and size. */
   uCity: { value: null as THREE.Texture | null },
@@ -71,6 +78,7 @@ export const airUniforms = {
  */
 export function installHaze(): void {
   airUniforms.uNoise.value ??= noiseTexture();
+  airUniforms.uWaves.value ??= waveTexture();
   THREE.ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\nuniform float uBase;\nvarying vec3 vFogView;\nvarying float vFogHeight;\n#endif';
   THREE.ShaderChunk.fog_vertex = `#ifdef USE_FOG
     vFogView = mvPosition.xyz;
@@ -117,27 +125,8 @@ export const LAMP_AT = /* glsl */ `
     return mix(vec3(0.17, 0.1, 0.05) * uTown, texture2D(uLamps, uv).rgb, smoothstep(0.0, 0.07, min(e.x, e.y)));
   }`;
 
-/** Everything a surface needs to know about where it stands and what shines on it. */
-const PARS = /* glsl */ `
-  #define HAS_NIGHT
-  uniform float uNight; uniform float uLit; uniform float uWet; uniform float uRain; uniform float uTime; uniform vec2 uOrigin; uniform sampler2D uNoise;
-  uniform vec4 uHeadAt; uniform vec3 uHeadDir; uniform vec3 uHeadSide;
-  ${LAMP_AT}
-  ${NOISE}
-  ${SUN_PARS}
-  ${CITY_PARS}
-  /** Place in drawing coordinates, share of the sky it sees, and the dark in the cracks of its own surface. */
-  vec3 gSpot; float gSeen = 1.0; float gCavity = 1.0;
-  /** Share of the sun that reaches the bottom of a hollow, such as a window set back in its wall. */
-  float gSunGate = 1.0;
-  /** Less than 1 where a roof hides most of what a surface could mirror, as inside a car. */
-  float gShine = 1.0;
-  /** Bends the surface by a slope measured along a texture that lies on it. */
-  vec3 bumped(vec3 n, vec3 p, vec2 uv, vec2 slope) {
-    vec3 a = cross(dFdy(p), n), b = cross(n, dFdx(p)); vec2 dx = dFdx(uv), dy = dFdy(uv);
-    vec3 t = a * dx.x + b * dy.x, w = a * dx.y + b * dy.y; float k = 1.0 / sqrt(max(max(dot(t, t), dot(w, w)), 1e-24));
-    return normalize(n + (t * slope.x + w * slope.y) * k);
-  }
+/** Needs uHeadAt, uHeadDir and uHeadSide. */
+export const HEADLIGHT = /* glsl */ `
   /** Light of the car's own low beams: wide, brightest just below a sharp upper edge that rises to the right. */
   float headlight(vec3 at, out vec3 to) {
     vec3 d = uHeadAt.xyz - at; to = d;
@@ -153,6 +142,31 @@ const PARS = /* glsl */ `
     return sum / (dot(d, d) + 5.0);
   }`;
 
+/** Everything a surface needs to know about where it stands and what shines on it. */
+const PARS = /* glsl */ `
+  #define HAS_NIGHT
+  uniform float uNight; uniform float uLit; uniform float uWet; uniform float uRain; uniform float uTime; uniform vec2 uOrigin; uniform sampler2D uNoise;
+  uniform vec4 uHeadAt; uniform vec3 uHeadDir; uniform vec3 uHeadSide;
+  ${LAMP_AT}
+  ${NOISE}
+  ${SUN_PARS}
+  ${CITY_PARS}
+  /** Place in drawing coordinates, share of the sky it sees, and the dark in the cracks of its own surface. */
+  vec3 gSpot; float gSeen = 1.0; float gCavity = 1.0;
+  /** Share of the sun that reaches the bottom of a hollow, such as a window set back in its wall. */
+  float gSunGate = 1.0;
+  /** Less than 1 where a roof hides most of what a surface could mirror, as inside a car. */
+  float gShine = 1.0;
+  /** How far light spreads under the surface, as in skin, and how much light catches its edges. */
+  float gScatter = 0.0; float gRim = 0.0; uniform float uRim;
+  /** Bends the surface by a slope measured along a texture that lies on it. */
+  vec3 bumped(vec3 n, vec3 p, vec2 uv, vec2 slope) {
+    vec3 a = cross(dFdy(p), n), b = cross(n, dFdx(p)); vec2 dx = dFdx(uv), dy = dFdy(uv);
+    vec3 t = a * dx.x + b * dy.x, w = a * dx.y + b * dy.y; float k = 1.0 / sqrt(max(max(dot(t, t), dot(w, w)), 1e-24));
+    return normalize(n + (t * slope.x + w * slope.y) * k);
+  }
+  ${HEADLIGHT}`;
+
 const CUBE_PARS = /* glsl */ `
   #define CAR_CUBE
   uniform samplerCube uCarCube; uniform float uCarCubeOn;
@@ -162,6 +176,7 @@ const BEGIN = 'gSpot = vFogView * mat3(viewMatrix) + cameraPosition;\n';
 
 /** Replaces the light loops of three.js: one sun with its own shadows, one pair of headlights, and nothing that is not there. */
 const LIGHTS = /* glsl */ `
+  vec3 gLitBy = vec3(0.0);
   vec3 geometryPosition = -vViewPosition, geometryNormal = normal, geometryViewDir = normalize(vViewPosition), geometryClearcoatNormal = vec3(0.0);
   #ifdef USE_CLEARCOAT
     geometryClearcoatNormal = clearcoatNormal;
@@ -181,9 +196,15 @@ const LIGHTS = /* glsl */ `
       { float lit = sunAt(gSpot, worldNormal * 0.4);
         reflectedLight.directDiffuse += directLight.color * lit * BRDF_Lambert(material.diffuseContribution) * (max(facing * 0.7 + 0.3, 0.0) + THIN * pow(saturate(dot(-directLight.direction, geometryViewDir)), 3.0) * 2.2 * vec3(1.0, 1.05, 0.45)); }
     #else
-      if (facing > 0.0 && directLight.color.g > 0.0) {
-        directLight.color *= sunAt(gSpot, worldNormal) * gSunGate;
-        RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+      if (directLight.color.g > 0.0 && (facing > 0.0 || gScatter > 0.0)) {
+        directLight.color *= sunAt(gSpot, worldNormal) * gSunGate; gLitBy = directLight.color;
+        if (facing > 0.0) RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+        if (gScatter > 0.0) {
+          // Under skin red light travels furthest, so the edge of a shadow on it is soft and warm.
+          const vec3 SPREAD = vec3(0.5, 0.2, 0.11); vec3 soft = max((facing + SPREAD) / (1.0 + SPREAD), 0.0) - max(facing, 0.0);
+          reflectedLight.directDiffuse += gLitBy * BRDF_Lambert(material.diffuseContribution) * max(soft, 0.0) * gScatter;
+          reflectedLight.directDiffuse += gLitBy * vec3(0.5, 0.09, 0.035) * 0.3183 * gScatter * pow(saturate(dot(-directLight.direction, geometryViewDir)), 3.0) * saturate(1.0 - abs(facing)) * 0.5;
+        }
       }
     #endif
   #endif
@@ -228,7 +249,15 @@ const REFLECTED = /* glsl */ `
   #endif
   // What the sky does not reach is lit a little by the walls and streets around it.
   irradiance = irradiance * gSeen * gCavity + uBounce * (1.0 - gSeen) * (0.55 + 0.45 * gCavity);
-  radiance *= mix(gCavity, 1.0, 0.3) * gShine; clearcoatRadiance *= mix(gCavity, 1.0, 0.5);`;
+  radiance *= mix(gCavity, 1.0, 0.3) * gShine; clearcoatRadiance *= mix(gCavity, 1.0, 0.5);
+  if (gRim * uRim > 0.0) {
+    // Seen along its edge, cloth, bark and leaves catch the light from behind them.
+    float edge = pow(1.0 - saturate(dot(nonPerturbedNormal, geometryViewDir)), 4.0) * gRim * uRim * gCavity;
+    #if NUM_DIR_LIGHTS > 0
+      reflectedLight.directSpecular += edge * (uWallLight * 0.5 * gSeen + directionalLights[0].color * pow(saturate(dot(-directionalLights[0].direction, geometryViewDir)), 2.0) * 0.3 * gSeen * (0.35 + 0.65 * step(0.001, gLitBy.g + max(-dot(geometryNormal, directionalLights[0].direction), 0.0))));
+    #endif
+    if (uNight > 0.0) reflectedLight.directSpecular += edge * lampAt(gSpot) * uNight * 0.5 * (1.0 - smoothstep(4.5, 12.0, vFogHeight));
+  }`;
 
 /** Street lamps light everything below them; walls get less than the ground. */
 const LAMPLIGHT = /* glsl */ `
@@ -240,6 +269,8 @@ const LAMPLIGHT = /* glsl */ `
 const WET_PARS = /* glsl */ `
   uniform sampler2D uMirror; uniform mat4 uMirrorMatrix; uniform float uMirrorOn;
   float gPuddle = 0.0; vec2 gWorld;
+  /** 1 where the surface is open water, which rain does not soak. */
+  float gWater = 0.0;
   // Rings where raindrops land.
   vec2 rings(vec2 p) {
     vec2 sum = vec2(0.0);
@@ -255,15 +286,15 @@ const WET_PARS = /* glsl */ `
 /** Darkens soaked ground and finds the puddles. Runs right after the surface colour is known. */
 const WET_COLOUR = /* glsl */ `
   gWorld = gSpot.xz + uOrigin;
-  if (uWet > 0.0) {
+  if (uWet > 0.0 && gWater < 0.5) {
     float low = texture2D(uNoise, gWorld / 64.0).r * 0.7 + texture2D(uNoise, gWorld * (73.0 / 1024.0)).g * 0.3;
     gPuddle = smoothstep(0.6, 0.72, low + 0.04 * uWet) * smoothstep(0.35, 0.95, uWet);
     diffuseColor.rgb *= mix(1.0, 0.5, uWet) * mix(1.0, 0.7, gPuddle);
   }`;
-const WET_ROUGH = 'roughnessFactor = mix(roughnessFactor, mix(0.42, 0.08, gPuddle), uWet);';
+const WET_ROUGH = 'roughnessFactor = mix(roughnessFactor, mix(0.42, 0.08, gPuddle), uWet * (1.0 - gWater));';
 /** The mirrored street, smeared upwards the way rough wet tarmac does it. */
 const WET_LIGHT = /* glsl */ `
-  if (uWet > 0.0 && uMirrorOn > 0.0) {
+  if (uWet > 0.0 && uMirrorOn > 0.0 && gWater < 0.5) {
     float dist = length(vFogView);
     float slant = clamp(dot(normalize(-vFogView), normal), 0.0, 1.0);
     float shine = 0.035 + 0.965 * pow(1.0 - slant, 5.0);

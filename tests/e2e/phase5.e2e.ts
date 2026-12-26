@@ -154,3 +154,33 @@ test('phase 5: braking takes longer in the rain, rain can be heard and switched 
     assert.deepEqual(g.errors, []);
   } finally { await g.close(); }
 });
+
+test('phase 5: a closed car keeps out the noise of driving fast, in the dry and in a storm', async () => {
+  const g = await openGame({ path: '?map=pad', viewport: { width: 256, height: 144 } });
+  try {
+    const r = await g.page.evaluate(async () => {
+      const G = (window as any).__game, { ctx, master } = G.audio, meter = ctx.createAnalyser(), data = new Float32Array(32768);
+      G.view.renderer.setAnimationLoop(null);
+      meter.fftSize = data.length;
+      master.connect(meter);
+      await ctx.resume();
+      /** Loudness in dB at 120 km/h. */
+      const level = async (rain: number, camera: string) => {
+        G.settings.set('camera.mode', camera);
+        for (let k = 0; k < 2; k++) G.draw(1 / 60, 3000 + k * 16); // the game itself notices where the camera is
+        for (let k = 0; k < 10; k++) { G.carAudio.update(3100, 0.45, 33.3, 0, 0, false); G.weatherAudio.update(rain, rain, rain * 0.6, 0, 33.3, camera === 'cockpit', 1 / 60, 1000, false); await new Promise((ok) => setTimeout(ok, 50)); }
+        await new Promise((ok) => setTimeout(ok, 1000));
+        meter.getFloatTimeDomainData(data);
+        return 10 * Math.log10(data.reduce((a, v) => a + v * v, 0) / data.length);
+      };
+      const out = { dry: [await level(0, 'chase'), await level(0, 'cockpit')], storm: [await level(1, 'chase'), await level(1, 'cockpit')], hood: await level(0, 'hood') };
+      G.settings.set('sound.cabin', 0);
+      return { ...out, off: await level(0, 'cockpit') };
+    });
+    console.log('   ', JSON.stringify(r));
+    for (const [outside, inside] of [r.dry, r.storm]) assert.ok(outside! - inside! > 5 && outside! - inside! < 14, `inside is ${(outside! - inside!).toFixed(1)} dB quieter`);
+    assert.ok(Math.abs(r.hood - r.dry[0]!) < 1.5, 'the hood camera is outside');
+    assert.ok(Math.abs(r.off - r.dry[0]!) < 1.5, 'the slider at 0 switches it off');
+    assert.deepEqual(g.errors, []);
+  } finally { await g.close(); }
+});

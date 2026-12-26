@@ -101,6 +101,19 @@ Old and new drawing side by side, same street at rush hour, 640 x 360, software 
 | High | 373 ms | 508 ms | 263 / 265 | 1.30 / 1.15 million |
 | Ultra | 556 ms | 672 ms | 301 / 299 | 1.36 / 1.17 million |
 
+Water, highways and the new effects, Dec 26, 2026. Time per picture on Zac's laptop (RTX 3050 Laptop, 1920 x 1080, High, dry, midday, no traffic or people), old and new build in turns:
+
+| Place | Before | Now | Now without light beams | Now with plain water |
+| --- | --- | --- | --- | --- |
+| Downtown | 14.6 ms | 14.9 ms | 14.3 ms | 14.7 ms |
+| Mid-rise | 14.1 ms | 15.6 ms | 15.0 ms | 15.4 ms |
+| Harbour | 16.7 ms | 18.9 ms | 18.2 ms | 17.6 ms |
+| Coast | 12.1 ms | 13.0 ms | 12.3 ms | 12.8 ms |
+
+60 pictures a second allow 16.7 ms. These runs draw without a pause, which heats the card and slows it down. In a live drive at 1920 x 1080 on High, midday, with traffic and people, it held 60 downtown, at a harbour and on the highway (1 in 100 pictures 16.8 ms). The card needed about 15.5 ms, so there is little left over. If it gets too much, "Keep it smooth" lowers the resolution. The new 4K preset took 45 to 60 ms: for photos, not for driving. Until now the game drew only 1536 x 864 on this laptop, because Windows magnifies everything by 125 percent there. It now uses all pixels of the screen, which is sharper and costs about a third more.
+
+Tests on Dec 26, 2026, on Zac's laptop: all 93 unit tests and all browser tests of phases 0 to 9, graphics and water pass, with the graphics card drawing (`REAL_GPU=1`, new: ten times faster than drawing with the processor). Not run: the test of the Windows program (`desktop.e2e.ts`). The fast drive through downtown, too slow here before, passes too.
+
 ## Known issues
 
 - The installer is not signed, because a certificate costs money every year. Windows warns once ("Windows protected your PC", More info, Run anyway).
@@ -112,15 +125,23 @@ Old and new drawing side by side, same street at rush hour, 640 x 360, software 
 - The rooms behind windows are 16 pictures; the same ones come back.
 - The horn is only a sound. Other drivers and people do not react.
 - Automatic resolution and quality were tested with made-up frame times only, never on a real graphics card.
-- The 15 starter addresses and the live directory search have never been reached from the build machine. Run `npm run radio:check`.
+- All 15 starter stations played on Zac's laptop on Dec 25, 2026. Stations can go away: `npm run radio:check` shows which are on air.
+- Dec 25, 2026: Zac found the districts too similar. Mid-rise areas are now old neighbourhoods in all six city styles: lower row houses in their own colours, some with pitched roofs, front gardens, painted wooden shop fronts, big trees. Downtown has fewer trees, lit billboards, and stone and glass that no house around it has. A city code still gives the same streets, but other buildings than before. Drawing time on the RTX 3050 did not change.
+- Dec 26, 2026: engine, road, tyres and wind are about 7 dB quieter and duller in the cockpit, where they used to sound the same as outside. Slider under Sound, "Quieter inside the car". Road and spray are slightly quieter outside too.
+- Station search works with the real directory (Dec 25, 2026), but it also lists stations that do not play here: 27 of 114 results for "deep house" and "lofi", all from one German network. The radio calls them off air and moves on.
+- Live MP3 stations start at once in the Windows program and in Chrome 159, but not within 10 seconds in Edge 159 or Playwright's Chromium 161. The browser version of the game may change station slowly there.
 - Internet stations show their genre, not the song, because browsers cannot read it.
 - Far lane paint can shimmer a little, because roads have no level of detail yet.
 - Shadows of cars, trees and lamps reach 130 m, those of houses about 470 m ahead.
 - Lamp posts and sign posts are not solid, on purpose.
 - Trees and small things change detail at set distances, which can be seen if you look for it.
 - Lamp light goes through buildings and trees, because it is painted from above.
+- Water leaves out benches, parked cars, window frames and people from its reflections, to save time.
+- Rivers do not exist. There are harbours, ponds in parks and the sea.
+- At 180 km/h or more a crash into a harbour wall can throw the car high and leave it on its side. R puts it right.
+- Skin and cloth have better light, but the people themselves are still simple models.
 - Puddles do not mirror tree leaves up close, bushes or rain, to save time.
-- Highway crossings inside cities are flat, with traffic lights. Only the country has slip roads and exits.
+- Highway crossings inside cities are flat, with traffic lights, but have a wall in the middle and green signs since Dec 26, 2026. Only the country has slip roads and exits.
 - Traffic stays on the highway: other cars do not use the slip roads or petrol stations.
 - The far hills are drawn coarsely; they sharpen about 900 m away, hidden by haze most of the time.
 - Country roads other than the highways do not exist.

@@ -126,6 +126,14 @@ export class Atmosphere {
     u.uWallLight.value.setRGB(...s.ambientSky).multiplyScalar(0.55).add(this.tint.setRGB(...s.horizon).multiplyScalar(0.35));
     u.uWallSun.value.copy(this.light).multiplyScalar(s.lightPower * 0.3);
 
+    // Even clear air holds a little dust, more of it while the sun is low.
+    const { shafts } = view, low = 1 - clamp(view.sunward.y / 0.55, 0, 1);
+    shafts.density = 0.0006 + 0.0014 * low * (1 - w.cloud * 0.6) + 0.011 * fog + 0.003 * w.rain;
+    shafts.height = lerp(38, 16, clamp(fog, 0, 1));
+    shafts.sun.copy(this.light).multiplyScalar(s.lightPower * 1.45 * (1 - 0.55 * clamp(fog, 0, 1)));
+    // The haze already has the light of the sky, so only a little is added.
+    shafts.sky.setRGB(...s.horizon).multiplyScalar(0.06);
+
     u.uNight.value = night;
     u.uLit.value = windowsLit(this.hour);
     u.uWet.value = w.wet;

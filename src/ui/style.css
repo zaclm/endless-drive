@@ -72,7 +72,8 @@ select, input[type='text'], input[type='search'] { background: #1d232d; border: 
 .meters meter { width: 100%; }
 .binds > div { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 0.6rem; align-items: center; padding: 0.3rem 0; }
 .binds .head { color: var(--dim); font-size: 13px; }
-.hint { position: absolute; left: 0; right: 0; bottom: 34px; text-align: center; text-shadow: 0 1px 4px rgb(0 0 0 / 0.8); transition: opacity 1s; }
+.hints { position: absolute; left: 0; right: 0; bottom: 34px; display: grid; gap: 8px; pointer-events: none; }
+.hint { text-align: center; text-shadow: 0 1px 4px rgb(0 0 0 / 0.8); transition: opacity 1s; }
 .inline { display: flex; align-items: center; gap: 0.75rem; margin: 0.5rem 0; }
 .inline input[type='text'], .inline input[type='search'] { flex: 1; }
 .seed { font-size: 1.6rem; font-weight: 600; letter-spacing: 0.08em; color: var(--accent); user-select: text; }
@@ -99,7 +100,14 @@ select, input[type='text'], input[type='search'] { background: #1d232d; border: 
 .lamp.on, .lamp.cruise { opacity: 1; }
 .lamp.cruise { color: var(--accent); min-width: 2.6rem; text-align: center; font-variant-numeric: tabular-nums; }
 .clock { zoom: var(--hud, 1); position: absolute; top: 14px; left: 26px; font-size: 22px; font-variant-numeric: tabular-nums; text-shadow: 0 1px 4px rgb(0 0 0 / 0.8); }
-.shooting > :is(.hud, .radio, .clock, .fps, .hint), .titled > :is(.hud, .radio, .clock, .hint) { display: none; }
+.way { zoom: var(--hud, 1); position: absolute; top: 14px; left: 26px; display: flex; align-items: center; gap: 0.6rem; padding: 0.35rem 0.8rem 0.35rem 0.6rem; border-radius: 6px; background: rgb(15 91 60 / 0.82); border: 1.5px solid rgb(255 255 255 / 0.7); color: #fff; font-size: 15px; font-variant-numeric: tabular-nums; }
+.way i { font-style: normal; font-weight: 700; font-size: 18px; line-height: 1; transition: transform 0.25s linear; }
+.way b { font-weight: 600; letter-spacing: 0.02em; }
+.clock:not([hidden]) ~ .way { top: 52px; }
+.veil { position: absolute; inset: 0; background: #0a0c10; opacity: 0; }
+.veil.lift { animation: lift 0.8s ease-out; }
+@keyframes lift { from { opacity: 1; } to { opacity: 0; } }
+.shooting > :is(.hud, .radio, .clock, .way, .fps, .hints), .titled > :is(.hud, .radio, .clock, .way, .hints) { display: none; }
 
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0.6rem; margin-bottom: 0.75rem; }
 .card { display: grid; gap: 0.2rem; text-align: left; align-content: start; padding: 0.75rem 0.9rem; border-radius: 8px; }

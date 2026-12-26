@@ -3,12 +3,12 @@ import * as THREE from 'three';
 import { SEA } from '../sim/world/country.ts';
 import { buildLand, LandBuffer, landShape, LAND_INDEX, LAND_VERTS, type WildBlock } from '../sim/world/land.ts';
 import { CHUNK, type RoadMap, type Vec } from '../sim/world/roads.ts';
-import { MIRROR_LAYER } from './casters.ts';
+import { MIRROR_LAYER, WATERSIDE } from './casters.ts';
 import { landMaterial } from './cityMaterials.ts';
 import { NOT_MIRRORED } from './mirror.ts';
 
 type LandMesh = THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
-interface Live extends Vec { cx: number; cz: number; blocks: WildBlock[]; mesh: LandMesh | null }
+interface Live extends Vec { cx: number; cz: number; blocks: WildBlock[]; mesh: LandMesh | null; /** Part of this piece lies under the sea. */ sea: boolean }
 
 /** How far away hills are drawn, in chunks, and how many points that grid has along one side. */
 const FAR = 22, SIDE = FAR * 2 + 1;
@@ -47,6 +47,7 @@ export class LandWorld {
     m.matrixAutoUpdate = false;
     m.layers.set(NOT_MIRRORED);
     m.layers.enable(MIRROR_LAYER);
+    m.layers.enable(WATERSIDE);
     this.group.add(m);
   }
 
@@ -61,13 +62,14 @@ export class LandWorld {
   }
 
   load(key: string, cx: number, cz: number, at: Vec, blocks: WildBlock[]): void {
-    const live: Live = { cx, cz, x: at.x, z: at.z, blocks, mesh: null };
+    const live: Live = { cx, cz, x: at.x, z: at.z, blocks, mesh: null, sea: false };
     this.live.set(key, live);
     this.farDue = true;
     if (!blocks.length) return;
     const b = this.buffer;
     b.verts = b.indices = 0;
     for (const w of blocks) buildLand(this.map, w, at, b);
+    for (let k = 0; k < b.verts * 3 && !live.sea; k += 3) live.sea = b.extra[k]! < -0.2;
     const mesh = (live.mesh = this.spare.pop() ?? this.create());
     fill(mesh.geometry, b, b.verts, b.indices);
     mesh.visible = true;
@@ -103,6 +105,19 @@ export class LandWorld {
     this.dress(mesh);
     return mesh;
   }
+
+  /** Distance to the nearest sea in view, or Infinity. */
+  seaAhead(eye: THREE.Vector3, view: THREE.Frustum, reach: number): number {
+    let best = Infinity;
+    for (const c of this.live.values()) {
+      if (!c.sea) continue;
+      this.ball.center.set(c.x - this.origin.x, SEA, c.z - this.origin.z);
+      const far = Math.hypot(this.ball.center.x - eye.x, this.ball.center.z - eye.z) - this.ball.radius;
+      if (far < Math.min(reach, best) && view.intersectsSphere(this.ball)) best = far;
+    }
+    return best;
+  }
+  private ball = new THREE.Sphere(new THREE.Vector3(), CHUNK * 0.75);
 
   // The horizon -------------------------------------------------------------------------
 

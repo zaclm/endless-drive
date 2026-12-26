@@ -34,7 +34,7 @@ Simplest option that fits PLAN.md, newest phase last. Change any of them.
 ## Phase 3
 
 - **Stations play through a plain audio element**, not through the game's sound mixer. Most stations forbid the mixer and would go silent. Volume still follows Overall volume and Radio volume.
-- **Starter list:** 15 stations from SomaFM, Radio Paradise and FIP. The addresses come from memory and web search and have not been tried live. Each station has one or two backup addresses. There is no mainstream chart pop in the list, so use the search for that.
+- **Starter list:** 15 stations from Radio Paradise, FIP, Swiss radio, Global (Heart, Capital, Smooth), Rock Antenne and 1.FM. Each has a backup address. On Dec 25, 2026 all 30 addresses played in the game's own engine on Zac's laptop. The first list also had eight SomaFM stations; SomaFM refused every address from Zac's connection (error 403), so they were replaced.
 - **Dead station rule:** nothing heard for 9 seconds (22 if data is trickling in) means try the backup address, then skip on in the direction you were going. A station that cuts out gets one reconnect. A dead one is passed over for 5 minutes. If everything is dead, it shows "No signal" and tries again after 45 seconds.
 - **Song names show for My Music only** (from the file name). Browsers cannot read song names inside internet streams, so those show the genre.
 - **My Music** has one station per folder, shuffled, joining mid-song. The first time you tune in it guesses a point in the song. After that the station keeps running while you listen elsewhere.
@@ -140,3 +140,18 @@ Simplest option that fits PLAN.md, newest phase last. Change any of them.
 - **No automatic updates,** no accounts, nothing is sent anywhere.
 - **Tested with Microsoft's own shader compiler.** The program ships it, and it ran here in Wine: all shaders compile without errors or warnings, and the pictures match. This was the largest unknown of the new look.
 - **The base ground lies half a metre under the city now.** At road level a green rim showed under the tyres.
+
+## Water, highways and effects (Dec 26, 2026, asked for by Zac)
+
+- **Harbours and ponds are real hollows now.** Before, water was a flat floor at street level that one could drive on. Harbours lie 1.35 m below the quay, with walls, jetties and floating boats.
+- **Nobody gets stuck in water.** An invisible wall stands along harbour edges. Whoever still gets in is back on the nearest road after a moment, without any penalty. R does the same from anywhere off the road.
+- **Highways are easier to find.** They always existed, but nothing pointed to them. There is a button in the main menu and in the pause menu, green signs over the road, HIGHWAY signs on avenues, and a small sign on screen (Display, "Way to the highway").
+- **Shops: 144 names instead of 48,** dealt out so that no name comes twice in the same block or the ones next to it.
+- **What was already there from Zac's list:** procedural noise, normal and roughness maps, ambient occlusion, soft sun shadows in three cascades, emissive bloom, ACES film colours. **New:** planar reflections and caustics on water, parallax depth in joints and cracks, light under the skin, light along edges, and light beams in haze and fog. Each has a switch or slider under Graphics.
+- **Light beams are worked out at half resolution** with 12 steps (20 on Best) and then smoothed. They read the same shadow maps as everything else.
+- **Parallax only within 9 to 20 metres** and only on surfaces with deep joints. Further away nobody can see it.
+- **All 48 pieces of water are made at the start** (5 MB), because making them on the way costs time while driving. A wide city needs up to 40 at once.
+- **Water mirrors only from 150 metres on,** small ponds later still. Beside water a street may use 360 draw calls instead of 320.
+- **4K is a preset and a resolution setting,** never chosen automatically.
+- **The preset is picked once more after this update,** so that the new effects arrive. A choice made before is therefore reset once.
+- **No Blender work was needed for this.** Better people would need it.

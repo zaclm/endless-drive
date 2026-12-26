@@ -7,7 +7,7 @@ import type { Place } from '../sim/world/districts.ts';
 import { lightAt, LENS } from '../sim/traffic/signals.ts';
 import { CHUNK, type RoadMap, type Vec } from '../sim/world/roads.ts';
 import { facadeMaterial, groundMaterial, leafMaterial, propMaterial, signMaterial, woodMaterial } from './cityMaterials.ts';
-import type { CasterKind } from './casters.ts';
+import { WATERSIDE, type CasterKind } from './casters.ts';
 import { InstanceList, InstancePool, STRIDE, type Source } from './instancePool.ts';
 import { fleetMaterial } from './carMaterials.ts';
 import { FLEET, props, trees, treeSheet, wholeCar } from './models.ts';
@@ -18,6 +18,8 @@ import { GLOW_STRIDE, LampMap } from './lampMap.ts';
 import { NOT_MIRRORED } from './mirror.ts';
 import { asFloor, fit, lastFirst } from './floors.ts';
 import { signArea, signAtlas } from './signs.ts';
+import { WaterWorld } from './waterWorld.ts';
+import { SEA } from '../sim/world/country.ts';
 
 /** Things of one sort in a chunk, and which pools draw them at which distances. */
 interface Layer { pool: string; from: number; to: number; list: string; group: Group }
@@ -62,6 +64,7 @@ export class CityWorld {
   private skyDue = false;
   readonly lamps = new LampMap();
   readonly land: LandWorld;
+  readonly water: WaterWorld;
   /** False once the car is on hills, where the flat floor must not hold it up. */
   flatFloor = true;
   private lampsDue = true;
@@ -69,6 +72,7 @@ export class CityWorld {
   constructor(scene: THREE.Scene, settings: SettingsRegistry, world: RAPIER.World, anisotropy: number) {
     this.world = world;
     this.land = new LandWorld(scene, world);
+    this.water = new WaterWorld(scene);
     this.groundMat = groundMaterial();
     scene.add(this.group);
     this.makePools(anisotropy);
@@ -151,6 +155,7 @@ export class CityWorld {
     pool('sign', plate, signMaterial(signAtlas(anisotropy)), 4000, false);
     layer('sign', 'signs', 'sign', 0, 380);
     layer('roadSign', 'furniture', 'sign', 0, 220);
+    for (const [id, p] of this.pools) if (/^(box|gable|wedge|cylinder|skyline.*|sign|boat|crane|mast|tank|.*Far|.*Dot)$/.test(id)) p.mesh.layers.enable(WATERSIDE);
   }
 
   // Chunks ---------------------------------------------------------------------------
@@ -170,7 +175,7 @@ export class CityWorld {
     for (const p of content.parts) addPart(list(p.detail === 2 ? `${p.shape}+` : p.shape), p, at);
     for (const p of content.props) {
       const parked = (CARS as readonly string[]).includes(p.kind), name = parked ? modelOf(p.kind as (typeof CARS)[number], Math.floor(p.seed * 997)) : p.kind, colour = name === 'taxi' ? 0xe3ab22 : p.colour;
-      const add = (id: string, w: number, h: number) => list(id).add(p.x - at.x, p.y, p.z - at.z, p.yaw, w, h, h, colour, parked ? [0, 0, 0, p.seed * 6] : [1, 0, 0, 0]);
+      const add = (id: string, w: number, h: number) => list(id).add(p.x - at.x, p.y, p.z - at.z, p.yaw, w, h, h, colour, parked ? [0, 0, 0, p.seed * 6] : [1, 0, 0, p.kind === 'boat' ? 1 + p.seed * 6 : 0]);
       // The scale of a signal is the length of its arm; the pole stays as it is.
       if (p.kind === 'signal') { add('signal', 1, 1); add('signalArm', p.scale, 1); } else add(name, p.scale, p.scale);
     }
@@ -193,6 +198,7 @@ export class CityWorld {
     this.live.set(key, live);
     this.loads++;
     this.land.load(key, cx, cz, at, content.wild);
+    this.water.load(key, at, content.pools);
     this.place(live);
     this.lampsDue = true;
     this.touch(packed.keys());
@@ -205,6 +211,7 @@ export class CityWorld {
     this.spare.push(c.ground);
     this.live.delete(key);
     this.land.unload(key);
+    this.water.unload(key);
     this.touch(c.lists.keys());
   }
 
@@ -213,6 +220,7 @@ export class CityWorld {
     this.origin.z = z;
     for (const c of this.live.values()) this.place(c);
     this.land.shift(x, z);
+    this.water.shift(x, z);
     for (const p of this.pools.values()) p.place(this.origin);
     this.lampsDue = true;
     this.clearColliders();
@@ -220,6 +228,16 @@ export class CityWorld {
 
   /** The kind of area at plan coordinates (u, v). */
   areaAt(u: number, v: number): Place { return this.map.placeNear(u, v); }
+
+  /** Height of the nearest water in view, or null. */
+  waterAhead(camera: THREE.PerspectiveCamera): number | null {
+    const eye = camera.position;
+    this.view.setFromProjectionMatrix(this.look.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    const pool = this.water.seen(eye, this.view, 150), sea = this.land.seaAhead(eye, this.view, 900);
+    return pool && pool.far < sea ? pool.level : sea < Infinity ? SEA : null;
+  }
+  private view = new THREE.Frustum();
+  private look = new THREE.Matrix4();
 
   /** Marks the pools these lists feed for refilling. */
   private touch(lists: Iterable<string>): void {
@@ -434,5 +452,5 @@ export class CityWorld {
 }
 
 function addPart(l: InstanceList, p: Part, at: Vec): void {
-  l.add(p.x - at.x, p.y, p.z - at.z, p.yaw, p.w, p.h, p.d, p.colour, [LOOKS[p.look], p.seed, p.shop ? 1 : 0, p.shape === 'cylinder' ? 1 : 0]);
+  l.add(p.x - at.x, p.y, p.z - at.z, p.yaw, p.w, p.h, p.d, p.colour, [LOOKS[p.look], p.seed, p.shop ? (p.painted ? 2 : 1) : 0, p.shape === 'cylinder' ? 1 : 0]);
 }

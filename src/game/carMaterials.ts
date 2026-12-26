@@ -48,7 +48,7 @@ export function fleetMaterial(): THREE.MeshStandardMaterial {
     pars: `varying float vBake; flat varying float vStuff; varying vec3 vPlace; varying vec4 vLook; ${tables(CAR_STUFF.map((n) => CARS[n]))} ${DUST} int kind; float gR; float gM;`,
     colour: /* glsl */ `
       { kind = int(vStuff + 0.5); vec4 s = STUFF[kind]; vec2 t = STUFF2[kind]; vec3 own = diffuseColor.rgb;
-        diffuseColor.rgb = t.y > 0.5 ? own : s.rgb; gR = s.w; gM = t.x; gCavity = vBake;
+        diffuseColor.rgb = t.y > 0.5 ? own : s.rgb; gR = s.w; gM = t.x; gCavity = vBake; gRim = 0.3;
         float n = texture2D(uNoise, vPlace.zy * 0.7 + own.rg).r, dirt = kind == ${id('glass')} ? 0.0 : dust(vPlace, n);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.115, 0.095), dirt * 0.5); gR = mix(gR, 0.8, dirt * 0.8);
         // Light upholstery and a dark dash behind the glass, just enough to look like a cabin.

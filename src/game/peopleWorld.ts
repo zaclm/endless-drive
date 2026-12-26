@@ -54,6 +54,9 @@ export class PeopleWorld {
     this.fresh = true;
   }
 
+  /** The player is suddenly somewhere else. */
+  jump(): void { this.sim?.clear(); this.fresh = true; }
+
   /** One step, right after the traffic. `cars` is null while there is none. */
   step(dt: number, viewer: Viewer, hour: number, rain: number, time: number, cars: Traffic | null): void {
     const { sim } = this;

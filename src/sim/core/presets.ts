@@ -3,10 +3,11 @@ import type { SettingValue } from './settings.ts';
 
 /** What each graphics preset sets. All of them set the same things. */
 export const PRESETS = {
-  low: { 'graphics.scale': 0.75, 'graphics.antialias': '1', 'graphics.drawDistance': 700, 'graphics.detail': 0.6, 'graphics.surface': '0', 'graphics.shadows': true, 'graphics.shadowSize': '1024', 'graphics.contact': '0', 'graphics.bloom': true, 'graphics.motion': 0, 'weather.reflections': false },
-  medium: { 'graphics.scale': 0.85, 'graphics.antialias': '1', 'graphics.drawDistance': 900, 'graphics.detail': 0.8, 'graphics.surface': '1', 'graphics.shadows': true, 'graphics.shadowSize': '1024', 'graphics.contact': '1', 'graphics.bloom': true, 'graphics.motion': 0.5, 'weather.reflections': true },
-  high: { 'graphics.scale': 1, 'graphics.antialias': '4', 'graphics.drawDistance': 900, 'graphics.detail': 1, 'graphics.surface': '2', 'graphics.shadows': true, 'graphics.shadowSize': '2048', 'graphics.contact': '2', 'graphics.bloom': true, 'graphics.motion': 0.5, 'weather.reflections': true },
-  ultra: { 'graphics.scale': 1.25, 'graphics.antialias': '4', 'graphics.drawDistance': 1300, 'graphics.detail': 1.5, 'graphics.surface': '2', 'graphics.shadows': true, 'graphics.shadowSize': '4096', 'graphics.contact': '2', 'graphics.bloom': true, 'graphics.motion': 0.5, 'weather.reflections': true },
+  low: { 'graphics.resolution': '0', 'graphics.scale': 0.75, 'graphics.antialias': '1', 'graphics.drawDistance': 700, 'graphics.detail': 0.6, 'graphics.surface': '0', 'graphics.shadows': true, 'graphics.shadowSize': '1024', 'graphics.contact': '0', 'graphics.bloom': true, 'graphics.motion': 0, 'weather.reflections': false, 'graphics.water': '0', 'graphics.air': '0', 'graphics.rim': 1 },
+  medium: { 'graphics.resolution': '0', 'graphics.scale': 0.85, 'graphics.antialias': '1', 'graphics.drawDistance': 900, 'graphics.detail': 0.8, 'graphics.surface': '1', 'graphics.shadows': true, 'graphics.shadowSize': '1024', 'graphics.contact': '1', 'graphics.bloom': true, 'graphics.motion': 0.5, 'weather.reflections': true, 'graphics.water': '1', 'graphics.air': '0', 'graphics.rim': 1 },
+  high: { 'graphics.resolution': '0', 'graphics.scale': 1, 'graphics.antialias': '4', 'graphics.drawDistance': 900, 'graphics.detail': 1, 'graphics.surface': '3', 'graphics.shadows': true, 'graphics.shadowSize': '2048', 'graphics.contact': '2', 'graphics.bloom': true, 'graphics.motion': 0.5, 'weather.reflections': true, 'graphics.water': '2', 'graphics.air': '1', 'graphics.rim': 1 },
+  ultra: { 'graphics.resolution': '0', 'graphics.scale': 1.25, 'graphics.antialias': '4', 'graphics.drawDistance': 1300, 'graphics.detail': 1.5, 'graphics.surface': '3', 'graphics.shadows': true, 'graphics.shadowSize': '4096', 'graphics.contact': '2', 'graphics.bloom': true, 'graphics.motion': 0.5, 'weather.reflections': true, 'graphics.water': '2', 'graphics.air': '2', 'graphics.rim': 1 },
+  '4k': { 'graphics.resolution': '2160', 'graphics.scale': 1, 'graphics.antialias': '2', 'graphics.drawDistance': 1300, 'graphics.detail': 1.5, 'graphics.surface': '3', 'graphics.shadows': true, 'graphics.shadowSize': '4096', 'graphics.contact': '2', 'graphics.bloom': true, 'graphics.motion': 0.5, 'weather.reflections': true, 'graphics.water': '2', 'graphics.air': '2', 'graphics.rim': 1 },
 } as const satisfies Record<string, Record<string, SettingValue>>;
 export type PresetName = keyof typeof PRESETS;
 
@@ -18,7 +19,7 @@ export function presetOf(get: (id: string) => SettingValue): PresetName | 'custo
 
 /** Where to start on a graphics card nobody has chosen a preset for. */
 export const presetFor = (kind: GpuKind): PresetName => (kind === 'builtin' || kind === 'software' ? 'low' : 'high');
-export const lighter = (p: PresetName | 'custom'): PresetName | null => (p === 'ultra' ? 'high' : p === 'high' || p === 'custom' ? 'medium' : p === 'medium' ? 'low' : null);
+export const lighter = (p: PresetName | 'custom'): PresetName | null => (p === '4k' ? 'ultra' : p === 'ultra' ? 'high' : p === 'high' || p === 'custom' ? 'medium' : p === 'medium' ? 'low' : null);
 
 const WINDOW = 1.5, SLOW = 18.6, FINE = 17.4, LEAST = 0.6;
 

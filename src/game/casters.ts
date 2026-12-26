@@ -5,6 +5,8 @@ import * as THREE from 'three';
 export const CASTER_LAYER = 2, HEIGHT_LAYER = 3;
 /** What the player's car mirrors: light versions of the things around it. */
 export const MIRROR_LAYER = 4;
+/** What can be made out in water: houses, trees, boats, hills, quay walls and the sky. Benches, cars and window frames are lost in the ripples. */
+export const WATERSIDE = 5;
 export type CasterKind = 'solid' | 'building' | 'leaf' | 'person';
 
 /** All casters live in here. The shadow pass draws this scene and nothing else. */

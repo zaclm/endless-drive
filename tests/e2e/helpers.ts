@@ -26,7 +26,8 @@ export async function openGame(options: { path?: string; args?: string[]; viewpo
   const server = await preview({ preview: { port: 0, host: '127.0.0.1' }, logLevel: 'error' });
   const url = server.resolvedUrls!.local[0]! + (options.path ?? '');
   const browser = await loadPlaywright().chromium.launch({
-    args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required', ...(options.args ?? [])],
+    // Drawn by the processor, so that it works on any machine. With REAL_GPU=1 on Windows the graphics card draws: much faster, and easier on the computer.
+    args: [...(process.env.REAL_GPU ? ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--force_high_performance_gpu', '--enable-gpu'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']), '--autoplay-policy=no-user-gesture-required', ...(options.args ?? [])],
   });
   const context = await browser.newContext({ viewport: options.viewport ?? { width: 1280, height: 720 } });
   // No test touches the internet: every outside address answers with a one-minute tone unless a test says otherwise.
@@ -39,7 +40,7 @@ export async function openGame(options: { path?: string; args?: string[]; viewpo
   });
   if (!options.asPlayer) await context.addInitScript(() => {
     const key = 'endless-drive.settings.v1', saved = JSON.parse(localStorage.getItem(key) ?? '{}');
-    localStorage.setItem(key, JSON.stringify({ 'menu.start': false, 'graphics.auto': false, 'graphics.version': '2', ...saved }));
+    localStorage.setItem(key, JSON.stringify({ 'menu.start': false, 'graphics.auto': false, 'graphics.version': '3', ...saved }));
   });
   const page: Page = await context.newPage();
   const errors: string[] = [];
@@ -72,9 +73,8 @@ function wavHeader(rate: number, bytes: number): Buffer {
   return b;
 }
 
-/** Valid MP3 (128 kbps, 44.1 kHz, silent): the format real stations send. */
-export function mp3(seconds: number): Buffer {
-  const frame = Buffer.alloc(417); // header, then zeros: a legal frame of silence
-  frame.writeUInt32BE(0xfffb9064, 0);
-  return Buffer.concat(Array.from({ length: Math.round((seconds * 44100) / 1152) }, () => frame));
+/** Part of a live broadcast without an end. The first part carries the header. As many bytes per second as a CD, because Chromium 161 plays a live stream only after a few hundred kilobytes. */
+export function liveWav(seconds: number, first = false): Buffer {
+  const rate = 176400, sound = Buffer.alloc(rate * seconds, 128); // silence
+  return first ? Buffer.concat([wavHeader(rate, 0x7fff0000), sound]) : sound;
 }

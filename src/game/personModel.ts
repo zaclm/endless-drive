@@ -32,14 +32,14 @@ export function personMaterial(): THREE.MeshStandardMaterial {
     vertex: 'vPart = aPaint.y; vBake = aPaint.x / 255.0; vWho = aLook.zw; vPlace = position;',
     pars: `flat varying float vPart; varying float vBake; varying vec2 vWho; varying vec3 vPlace; float gR = 0.9; float gFold = 0.0;
       vec3 pickOne(float h, vec3 a, vec3 b, vec3 c, vec3 d) { return h < 0.35 ? a : h < 0.6 ? b : h < 0.8 ? c : d; }`,
-    colour: `{ int zone = int(vPart + 0.5); gCavity = vBake;
+    colour: `{ int zone = int(vPart + 0.5); gCavity = max(vBake, 0.45); gRim = 0.35; if (zone == 3) gScatter = 1.0;
       if (zone == 1) gFold = 1.0;
       else if (zone == 2) { diffuseColor.rgb = pickOne(vWho.x, vec3(0.02, 0.032, 0.07), vec3(0.018, 0.018, 0.02), vec3(0.2, 0.15, 0.095), vec3(0.075, 0.075, 0.085)); gFold = 0.8; }
       else if (zone == 3) { diffuseColor.rgb = mix(vec3(0.5, 0.27, 0.18), vec3(0.085, 0.042, 0.026), pow(fract(vWho.y * 7.3), 1.5)); gR = 0.55; }
       else if (zone == 4) { diffuseColor.rgb = pickOne(vWho.y, vec3(0.012, 0.01, 0.009), vec3(0.05, 0.025, 0.013), vec3(0.24, 0.15, 0.065), vec3(0.28, 0.27, 0.26)); gR = 0.6; }
       else if (zone == 5) { diffuseColor.rgb = fract(vWho.x * 5.3) < 0.7 ? vec3(0.02, 0.017, 0.015) : vec3(0.55, 0.54, 0.52); gR = 0.45; }
-      else if (zone == 6) { diffuseColor.rgb = pickOne(fract(vWho.x * 3.7), vec3(0.025), vec3(0.16, 0.065, 0.025), vec3(0.05, 0.075, 0.05), vec3(0.03, 0.045, 0.09)); gR = 0.6; }
-      else if (zone == 7) diffuseColor.rgb = pickOne(fract(vWho.y * 5.1), vec3(0.6), vec3(0.25, 0.32, 0.42), vec3(0.45, 0.1, 0.08), vec3(0.08));
+      else if (zone == 6) { diffuseColor.rgb = pickOne(fract(vWho.x * 3.7), vec3(0.13, 0.12, 0.105), vec3(0.16, 0.065, 0.025), vec3(0.05, 0.075, 0.05), vec3(0.03, 0.045, 0.09)); gR = 0.6; }
+      else if (zone == 7) diffuseColor.rgb = pickOne(fract(vWho.y * 5.1), vec3(0.6), vec3(0.25, 0.32, 0.42), vec3(0.45, 0.1, 0.08), vec3(0.34, 0.33, 0.31));
       else diffuseColor.rgb = vec3(0.1); }`,
     rough: 'roughnessFactor = gR;',
     // Folds in cloth, mostly running downwards.

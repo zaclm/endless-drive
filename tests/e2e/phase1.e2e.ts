@@ -7,6 +7,8 @@ const state = (page: Page) => page.evaluate(() => {
   const p = g.car.body.translation();
   return { x: p.x, z: p.z, speed: g.car.speed, yaw: g.car.yaw, camera: g.cameras.mode, gear: g.car.drive.gear };
 });
+/** Keys are read once per picture, and software drawing can be slow, so wait for the result and not for a fixed time. */
+const until = (page: Page, what: string) => page.waitForFunction(what, undefined, { timeout: 15000 });
 
 test('phase 1: keyboard drives the car, cameras, headlights, sound and speedometer work', async () => {
   const g = await openGame({ path: '?map=pad' });
@@ -32,17 +34,14 @@ test('phase 1: keyboard drives the car, cameras, headlights, sound and speedomet
     await g.page.keyboard.up('KeyW');
     await g.page.waitForTimeout(600);
     await g.page.keyboard.press('KeyC');
-    await g.page.waitForTimeout(400);
-    assert.equal((await state(g.page)).camera, 'hood');
+    await until(g.page, `__game.cameras.mode === 'hood'`);
     await g.shot('phase1-hood');
     await g.page.keyboard.press('KeyC');
-    await g.page.waitForTimeout(400);
-    assert.equal((await state(g.page)).camera, 'cockpit');
+    await until(g.page, `__game.cameras.mode === 'cockpit'`);
     await g.shot('phase1-cockpit');
     await g.page.keyboard.press('KeyC');
     await g.page.keyboard.press('KeyL');
-    await g.page.waitForTimeout(200);
-    assert.equal(await g.page.evaluate(() => (window as any).__game.model.headlightsOn), false);
+    await until(g.page, '__game.model.headlightsOn === false');
 
     await g.page.keyboard.press('KeyT');
     await g.page.getByLabel('Rear grip').fill('0.8');
@@ -77,9 +76,9 @@ test('phase 1: a controller drives, vibrates and can be remapped; a wheel is rec
     const before = await state(g.page);
     await g.page.evaluate(() => { (window as any).fake.axes[0] = -1; });
     await press(0, 1);
-    await g.page.waitForTimeout(1500);
-    assert.ok(Math.sin((await state(g.page)).yaw - before.yaw) > 0.1, 'stick left turns left');
-    assert.ok(await g.page.evaluate(() => (window as any).rumbles) > 0, 'handbrake slide vibrates');
+    // Stick left turns left, and the slide with the handbrake vibrates.
+    await until(g.page, `Math.sin(__game.car.yaw - ${before.yaw}) > 0.1`);
+    await until(g.page, 'rumbles > 0');
     await press(7, 0); await press(0, 0);
 
     await press(9, 1);
@@ -101,7 +100,7 @@ test('phase 1: a controller drives, vibrates and can be remapped; a wheel is rec
     await g.page.waitForFunction(() => document.querySelector('.status')?.textContent?.includes('steering wheel'));
     await g.page.keyboard.press('Escape');
     await g.page.evaluate(() => { const w = window as any; w.fake.axes[2] = -1; w.fake.axes[0] = 0.2; });
-    await g.page.waitForTimeout(300);
+    await until(g.page, '__game.input.drive.throttle === 1');
     const d = await g.page.evaluate(() => ({ ...(window as any).__game.input.drive }));
     assert.equal(d.throttle, 1);
     assert.equal(d.directSteer, true);

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { patched } from './air.ts';
 import { GROUND_PARS, WALL_PARS } from './surfaces.ts';
+import { WATER_LAST, WATER_NORMAL, WATER_PARS, WATER_ROUGH } from './water.ts';
 
 // Buildings ------------------------------------------------------------------------
 
@@ -30,12 +31,16 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
       flat varying vec4 vLook; varying vec3 vWall; varying vec2 vSize; varying float vBase; varying float vSlope; varying vec3 vAlong;
       ${WALL_PARS}
       float gRough = 0.86; float gMetal = 0.0; vec3 gLit = vec3(0.0); vec2 gTilt = vec2(0.0); vec3 gFace = vec3(0.0, 0.0, 1.0); vec3 gT; vec3 gB;
+      float gNear = 0.0; vec2 gSlide = vec2(0.0); vec2 gSunSlide = vec2(0.0);
       const float PLASTER = 0.0, BRICK = 1.0, STONE = 2.0, PANEL = 3.0, RIBS = 4.0, BOARDS = 5.0, SHINGLES = 6.0, ROOFING = 7.0, MARBLE = 8.0;
       /** Lays a surface on the wall: colour factor (about 1 on average), and its bumps, roughness and cracks into the globals. */
       vec3 cover(float kind, vec2 at, float fine) {
-        vec2 q = at / WALL_TILE[int(kind)];
-        vec3 c = texture(uWall, vec3(q, kind)).rgb;
-        if (fine > 0.0) { vec4 n = texture(uWallN, vec3(q, kind)); gTilt = (n.xy * 2.0 - 1.0) * fine; gRough = mix(0.85, n.z, fine); gCavity *= mix(1.0, n.w, fine); }
+        vec2 q = at / WALL_TILE[int(kind)], qx = dFdx(q), qy = dFdy(q); float deep = WALL_DEPTH[int(kind)] * gNear * step(0.001, fine); vec3 c; vec4 n = vec4(0.5, 0.5, 0.9, 1.0);
+        if (deep > 0.0) {
+          float open, k = deep / WALL_TILE[int(kind)]; q += sink(q, kind, gSlide * k, gSunSlide * k, mipOf(qx, qy), open); gSunGate = min(gSunGate, mix(1.0, open, 0.8 * gNear));
+          c = textureGrad(uWall, vec3(q, kind), qx, qy).rgb; n = textureGrad(uWallN, vec3(q, kind), qx, qy);
+        } else { c = texture(uWall, vec3(q, kind)).rgb; if (fine > 0.0) n = texture(uWallN, vec3(q, kind)); }
+        if (fine > 0.0) { gTilt = (n.xy * 2.0 - 1.0) * fine; gRough = mix(0.85, n.z, fine); gCavity *= mix(1.0, n.w, fine); }
         return c * c * 2.0;
       }
       /** The picture of a room, seen from \`from\` on the glass (0..1 across and up) along \`way\` (sizes of the window per window depth). */
@@ -58,6 +63,10 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
         vec3 eye = -vFogView / dist; vec3 seen3 = vec3(dot(eye, gT), dot(eye, gB), max(dot(eye, face), 0.04));
         // How far the view slides along the wall for every metre it goes in.
         vec2 lean = -seen3.xy / seen3.z;
+        if (uFine > 2.5) {
+          gNear = 1.0 - smoothstep(11.0, 20.0, dist); vec3 sunV = mat3(viewMatrix) * uSunward;
+          gSlide = -seen3.xy / max(seen3.z, 0.16); gSunSlide = vec2(dot(sunV, gT), dot(sunV, gB)) / max(dot(sunV, face), 0.2);
+        }
         float close = (1.0 - smoothstep(90.0, 170.0, dist)) * step(0.5, uFine), fine = (1.0 - smoothstep(35.0, 110.0, dist)) * min(uFine, 1.0);
         float pick = hash1(vec2(seed * 91.7, 3.1));
         if (vWall.z > 0.5 && look1 != 8) {
@@ -101,7 +110,8 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
           float h = hash1(id + seed * 137.0), h2 = hash1(id.yx * 1.7 + seed * 53.0);
           // The opening: left, bottom, right, top as shares of the cell; how deep it is; frame width; panes across and up.
           vec4 hole; float deep = 0.16, bar = 0.05; vec2 panes = vec2(1.0); float kind = PLASTER; vec3 frame = vec3(0.09, 0.095, 0.1); float tint = 0.0; bool blank = false;
-          if (shop) { hole = vec4(0.055, 0.1, 0.945, 0.7); deep = 0.28; bar = 0.06; panes = vec2(3.0, 1.0); kind = pick < 0.4 ? MARBLE : pick < 0.7 ? STONE : look1 == 9 ? BRICK : PANEL; frame = mix(vec3(0.045), vec3(0.3, 0.2, 0.11), step(0.75, pick)); }
+          if (shop && vLook.z > 1.5) { hole = vec4(0.1, 0.2, 0.9, 0.68); deep = 0.2; bar = 0.05; panes = vec2(4.0, 1.0); kind = BOARDS; frame = vec3(0.62, 0.58, 0.48); }
+          else if (shop) { hole = vec4(0.055, 0.1, 0.945, 0.7); deep = 0.28; bar = 0.06; panes = vec2(3.0, 1.0); kind = pick < 0.4 ? MARBLE : pick < 0.7 ? STONE : look1 == 9 ? BRICK : PANEL; frame = mix(vec3(0.045), vec3(0.3, 0.2, 0.11), step(0.75, pick)); }
           else if (look1 == 9) { hole = vec4(0.27, 0.24, 0.73, 0.82); deep = 0.2; panes = vec2(1.0, 2.0); kind = BRICK; frame = pick < 0.5 ? vec3(0.62, 0.6, 0.55) : vec3(0.07, 0.08, 0.075); }
           else if (look1 == 7) { hole = vec4(0.27, 0.3, 0.73, 0.78); deep = 0.09; panes = vec2(2.0, 2.0); kind = BOARDS; frame = vec3(0.75); blank = h2 < 0.24; }
           else if (look1 == 2) { hole = vec4(0.0, 0.32, 1.0, 0.86); deep = 0.14; kind = PANEL; bar = 0.04; tint = 0.1; }
@@ -112,6 +122,8 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
           float inside = blank ? 0.0 : span(f.x, hole.x, hole.z, w.x) * span(f.y, hole.y, hole.w, w.y);
           vec2 flat2 = vec2(vWall.x, up);
           vec3 tone = shop && kind != BRICK ? mix(vec3(0.2, 0.2, 0.21), wall, kind == STONE ? 0.8 : kind == MARBLE ? 0.12 : 0.25) : wall;
+          // Old wooden shop fronts: green, blue, wine red, ochre or teal.
+          if (shop && vLook.z > 1.5) tone = pick < 0.24 ? vec3(0.032, 0.07, 0.046) : pick < 0.46 ? vec3(0.03, 0.048, 0.09) : pick < 0.66 ? vec3(0.105, 0.028, 0.028) : pick < 0.82 ? vec3(0.29, 0.19, 0.08) : vec3(0.036, 0.082, 0.086);
 
           // The wall itself, with sills, lintels, bands between floors, and rain streaks under the windows.
           vec3 skin = tone * cover(kind, flat2, fine);
@@ -128,7 +140,7 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
           }
           if (shop) {
             // Sign board above the panes, plinth below.
-            float board = span(f.y, 0.72, 0.965, w.y); skin = mix(skin, mix(vec3(0.05), tone, 0.25), board * 0.85); gTilt *= 1.0 - board; gRough = mix(gRough, 0.45, board);
+            float board = span(f.y, 0.72, 0.965, w.y); skin = mix(skin, vLook.z > 1.5 ? tone * 0.8 : mix(vec3(0.05), tone, 0.25), board * 0.85); gTilt *= 1.0 - board; gRough = mix(gRough, 0.45, board);
             skin *= 1.0 - 0.5 * smoothstep(0.985, 0.999, f.y);
           }
           float base = vBase < 1.0 ? 1.0 : 0.0;
@@ -137,7 +149,7 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
           float edgeTop = vSize.y - vWall.y; skin *= 1.0 - 0.4 * fine * smoothstep(0.62, 0.55, edgeTop) * smoothstep(0.45, 0.52, edgeTop);
 
           if (inside > 0.0) {
-            vec2 tiltWall = gTilt; float roughWall = gRough, cavityWall = gCavity;
+            vec2 tiltWall = gTilt; float roughWall = gRough, cavityWall = gCavity, gateWall = gSunGate; gSunGate = 1.0;
             vec2 p = f * size2, lo = hole.xy * size2, hi = hole.zw * size2, q = p + lean * deep * close;
             vec3 c; vec2 cut = clamp(q, lo, hi);
             // Where sunlight comes in: its slant along the wall for every metre of depth.
@@ -198,7 +210,7 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
                 c = mix(c, mix(c, vec3(0.32, 0.38, 0.4), 0.35), rail); gLit *= 1.0 - rail * 0.3; c = mix(c, vec3(0.45), top); gRough = mix(gRough, 0.12, rail * 0.6);
               }
             }
-            wall = mix(skin, c, inside); gLit *= inside; gMetal *= inside; gRough = mix(roughWall, gRough, inside); gTilt = mix(tiltWall, gTilt, inside); gCavity = mix(cavityWall, gCavity, inside); gSunGate = mix(1.0, gSunGate, inside); gFace = mix(vec3(0.0, 0.0, 1.0), gFace, inside);
+            wall = mix(skin, c, inside); gLit *= inside; gMetal *= inside; gRough = mix(roughWall, gRough, inside); gTilt = mix(tiltWall, gTilt, inside); gCavity = mix(cavityWall, gCavity, inside); gSunGate = mix(gateWall, gSunGate, inside); gFace = mix(vec3(0.0, 0.0, 1.0), gFace, inside);
           } else wall = skin;
         }
         diffuseColor.rgb = wall;
@@ -218,11 +230,13 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
  */
 export function propMaterial(): THREE.MeshStandardMaterial {
   return patched(new THREE.MeshStandardMaterial({ roughness: 0.7 }), 'prop', {
-    vertexPars: 'attribute vec3 aMask; attribute vec3 aColour; attribute vec4 aLook; varying vec3 vMask; varying vec3 vPaint; varying vec4 vLook;',
+    vertexPars: 'attribute vec3 aMask; attribute vec3 aColour; attribute vec4 aLook; varying vec3 vMask; varying vec3 vPaint; varying vec4 vLook; uniform float uTime; uniform float uGust;',
+    // aLook.w is only set for boats, which rise, roll and pitch a little.
+    shape: 'if (aLook.w > 0.5) { float t = uTime * 0.9 + aLook.w * 3.1, big = 0.6 + uGust; transformed.y += (0.055 * sin(t) + 0.02 * sin(t * 2.3) + transformed.x * 0.03 * sin(t * 0.8 + 1.0) + transformed.z * 0.012 * sin(t * 0.6)) * big; transformed.x -= transformed.y * 0.03 * sin(t * 0.8 + 1.0) * big; }',
     vertex: 'vMask = aMask; vPaint = aColour; vLook = aLook;',
     pars: 'varying vec3 vMask; varying vec3 vPaint; varying vec4 vLook;',
     // Weather leaves its marks on everything that stands outside.
-    colour: 'diffuseColor.rgb = mix(vec3(1.0), diffuseColor.rgb, vMask.x) * vPaint * (0.82 + 0.32 * texture2D(uNoise, gSpot.xy * 0.41 + gSpot.zz * 0.37).r);',
+    colour: 'gRim = 0.35; diffuseColor.rgb = mix(vec3(1.0), diffuseColor.rgb, vMask.x) * vPaint * (0.82 + 0.32 * texture2D(uNoise, gSpot.xy * 0.41 + gSpot.zz * 0.37).r);',
     rough: 'roughnessFactor = mix(0.85, 0.1, vMask.z);',
     metal: 'metalnessFactor = vMask.z * 0.35;',
     // Glow 2, 3, 4 are the lenses of a traffic light, 5 and 6 a car's indicators; aLook.y says which
@@ -254,7 +268,7 @@ export function leafMaterial(map: THREE.Texture): THREE.MeshStandardMaterial {
         diffuseColor.rgb = mix(leaf.rgb * 1.35 * tint, leaf.rgb * 0.8, wood);
         // Small pictures lose their fine edges; without help trees would get thinner with distance.
         diffuseColor.a = leaf.a * (1.0 + lod * 0.24);
-        gCavity = vOpen; }`,
+        gCavity = vOpen; gRim = 0.08; }`,
     // Cards face every way; light them all from their place on the crown.
     normal: 'normal = normalize(vNormal);',
   });
@@ -269,7 +283,7 @@ export function woodMaterial(): THREE.MeshStandardMaterial {
     colour: /* glsl */ `
       { vec2 q = vec2(atan(vAround.x, vAround.z) * 0.55, vPlace.y * 0.32); float a = texture2D(uNoise, q * vec2(3.0, 1.0)).g, b = texture2D(uNoise, q * vec2(3.0, 1.0) + vec2(0.012, 0.0)).g, moss = texture2D(uNoise, q * 0.6).r;
         float crack = smoothstep(0.32, 0.6, a); gBark = vec2((a - b) * 9.0, 0.0);
-        diffuseColor.rgb = mix(vec3(0.045, 0.036, 0.028), vec3(0.17, 0.14, 0.11), crack) * (0.75 + 0.5 * moss); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.07, 0.085, 0.035), 0.4 * smoothstep(0.55, 0.75, moss) * smoothstep(2.5, 0.2, vPlace.y)); gCavity = vOpen * (0.6 + 0.4 * crack); }`,
+        diffuseColor.rgb = mix(vec3(0.045, 0.036, 0.028), vec3(0.17, 0.14, 0.11), crack) * (0.75 + 0.5 * moss); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.07, 0.085, 0.035), 0.4 * smoothstep(0.55, 0.75, moss) * smoothstep(2.5, 0.2, vPlace.y)); gCavity = vOpen * (0.6 + 0.4 * crack); gRim = 0.35; }`,
     normal: 'normal = normalize(normal + (viewMatrix * vec4(vAround.z, 0.0, -vAround.x, 0.0)).xyz * gBark.x * 0.5);',
   });
 }
@@ -293,11 +307,25 @@ const LAY = /* glsl */ `
   ${GROUND_PARS}
   const float TAR = 0.0, OLD = 1.0, SLABS = 2.0, SETTS = 3.0, CONCRETE = 4.0, LAWN = 5.0, GRAVEL = 6.0;
   float gRough = 0.9; vec2 gBump = vec2(0.0); vec2 gLay = vec2(0.0);
+  /** How near the surface is for its joints to show depth, and how far the view and the sun slide over it for every metre down. */
+  float gNear = 0.0; vec2 gSlide = vec2(0.0); vec2 gSunSlide = vec2(0.0);
+  /** p: place seen from the eye, n: direction of the surface, both as the camera sees them; uv: metres along the surface. */
+  void lean(vec3 p, vec3 n, vec2 uv, float dist) {
+    vec3 dx = dFdx(p), dy = dFdy(p), a = cross(dy, n), b = cross(n, dx); vec2 ux = dFdx(uv), uy = dFdy(uv); float det = dot(dx, a);
+    gNear = uFine > 2.5 && abs(det) > 1e-13 ? 1.0 - smoothstep(9.0, 17.0, dist) : 0.0;
+    if (gNear <= 0.0) return;
+    vec3 gu = (a * ux.x + b * uy.x) / det, gv = (a * ux.y + b * uy.y) / det, e = p / dist, s = mat3(viewMatrix) * uSunward;
+    gSlide = vec2(dot(gu, e), dot(gv, e)) / max(-dot(e, n), 0.16); gSunSlide = vec2(dot(gu, s), dot(gv, s)) / max(dot(s, n), 0.2);
+  }
   /** One surface laid out on the ground: its colour, with bumps, roughness and cracks into the globals. */
   vec3 lay(float kind, vec2 at, float fine) {
-    vec2 q = at / GROUND_TILE[int(kind)]; vec3 c = texture(uGround, vec3(q, kind)).rgb;
-    gLay = at;
-    if (fine > 0.0) { vec4 n = texture(uGroundN, vec3(q, kind)); gBump = (n.xy * 2.0 - 1.0) * fine; gRough = mix(0.9, n.z, fine); gCavity = mix(1.0, n.w, fine); } else { gBump = vec2(0.0); gRough = 0.9; gCavity = 1.0; }
+    vec2 q = at / GROUND_TILE[int(kind)], qx = dFdx(q), qy = dFdy(q); gLay = at;
+    float deep = GROUND_DEPTH[int(kind)] * gNear * step(0.001, fine); vec3 c; vec4 n = vec4(0.5, 0.5, 0.9, 1.0);
+    if (deep > 0.0) {
+      float open, k = deep / GROUND_TILE[int(kind)]; q += sink(q, kind, gSlide * k, gSunSlide * k, mipOf(qx, qy), open); gSunGate = min(gSunGate, mix(1.0, open, 0.8 * gNear));
+      c = textureGrad(uGround, vec3(q, kind), qx, qy).rgb; n = textureGrad(uGroundN, vec3(q, kind), qx, qy);
+    } else { c = texture(uGround, vec3(q, kind)).rgb; if (fine > 0.0) n = texture(uGroundN, vec3(q, kind)); }
+    gBump = (n.xy * 2.0 - 1.0) * fine; gRough = mix(0.9, n.z, fine); gCavity = mix(1.0, n.w, fine);
     return c * c;
   }
   /** Far away a repeating pattern shows as stripes, so it gives way to its average. */
@@ -317,6 +345,7 @@ export function roadMaterial(over: THREE.MeshStandardMaterialParameters = {}): T
       {
         vec2 w = gSpot.xz + uOrigin; float dist = length(vFogView), fine = (1.0 - smoothstep(28.0, 95.0, dist)) * min(uFine, 1.0), kind = vColor.a;
         float cls = floor((vRoad.x + 50.0) / 100.0), x = vRoad.x - cls * 100.0, along = vRoad.y;
+        lean(vFogView, normalize(vNormal), w, dist);
         float big = texture2D(uNoise, w / 128.0).r, mid = texture2D(uNoise, w / 37.0).g;
         // Old and new tarmac in long stretches.
         float old = smoothstep(0.54, 0.66, big * 0.7 + mid * 0.3);
@@ -332,8 +361,9 @@ export function roadMaterial(over: THREE.MeshStandardMaterialParameters = {}): T
           float tracks = exp(-pow((abs(in1) - 0.78) / 0.3, 2.0)) * on, oil = exp(-in1 * in1 / 0.09) * on;
           float patchy = 0.4 + 0.9 * texture2D(uNoise, vec2(x * 0.12, along / 90.0)).b;
           c *= 1.0 - 0.2 * tracks * patchy; gRough -= 0.13 * tracks * patchy; gBump *= 1.0 - 0.35 * tracks; c *= 1.0 - 0.34 * oil * patchy;
-          // Dust and grit collect along the kerb.
-          float edge = (cls < 0.5 ? 5.6 : cls < 1.5 ? 8.6 : 14.2) - abs(x); c = mix(c, vec3(0.13, 0.12, 0.1), 0.4 * exp(-edge * 2.6) * mid * 1.6);
+          // Dust and grit collect along the kerb. Never past it: with smooth edges the graphics card also asks for places just outside a far, thin road,
+          // where this would grow without end and draw a white line on the horizon.
+          float edge = (cls < 0.5 ? 5.6 : cls < 1.5 ? 8.6 : 14.2) - abs(x); c = mix(c, vec3(0.13, 0.12, 0.1), 0.4 * exp(-max(edge, 0.0) * 2.6) * mid * 1.6);
           float way = x < 0.0 ? 0.0 : 7.0;
           // Long joints between two strips of tarmac, sealed with bitumen; only on some stretches.
           float seam = side - k * lane - 0.12 + 0.1 * (texture2D(uNoise, vec2(along / 40.0, k * 0.37 + way * 0.1)).g - 0.5), some = step(0.62, hash1(vec2(floor(along / 73.0), k + way + cls * 9.0)));
@@ -380,7 +410,7 @@ export function groundMaterial(): THREE.MeshStandardMaterial {
       {
         int kind = int(vKind + 0.5);
         float dist = length(vFogView), fine = (1.0 - smoothstep(28.0, 95.0, dist)) * min(uFine, 1.0), big = texture2D(uNoise, vM / 61.0).r, mid = texture2D(uNoise, vM / 19.0).g;
-        vec3 c;
+        vec3 c; lean(vFogView, normalize(vNormal), vM, dist);
         if (kind == 1) {
           c = lay(LAWN, vM, fine); vec3 other = lay(LAWN, vM.yx * 0.37 + 5.0, 0.0); gLay = vM;
           c = calm(mix(c, other, 0.35), LAWN, vec3(0.045, 0.077, 0.012), dist) * mix(vec3(0.75, 0.95, 0.9), vec3(1.45, 1.2, 1.0), big) * (0.7 + 0.6 * mid);
@@ -392,9 +422,8 @@ export function groundMaterial(): THREE.MeshStandardMaterial {
           c = calm(lay(CONCRETE, vM, fine), CONCRETE, vec3(1.0, 0.97, 0.91), dist) * (0.62 + 0.55 * big);
           vec2 q = vM / 5.0, px = fwidth(q); c *= 0.55 + 0.45 * span(fract(q.x), 0.004, 0.996, px.x) * span(fract(q.y), 0.004, 0.996, px.y);
         } else if (kind == 4) {
+          // Only seen in the paint of the car. The real water lies lower; see waterWorld.ts.
           c = vec3(0.012, 0.05, 0.058); gRough = 0.05; gLay = vM;
-          vec2 p = vM * 0.55; float t = uTime;
-          gBump = vec2(vnoise(p + t * vec2(0.5, 0.3)) - vnoise(p * 1.9 - t * vec2(0.35, 0.6)), vnoise(p * 1.3 + 9.0 - t * vec2(0.4, 0.2)) - vnoise(p * 2.3 + t * vec2(0.3, 0.5))) * 0.16 / (1.0 + fwidth(vM.x) * 5.0 + fwidth(vM.y) * 5.0);
         } else if (kind == 6) { c = lay(OLD, vM, fine); c = mix(c, vec3(0.68), smoothstep(0.8, 0.6, mid)); }
         else {
           // Kerb stones, a metre and a half long.
@@ -412,7 +441,7 @@ export function landMaterial(): THREE.MeshStandardMaterial {
   return patched(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), 'land', {
     vertexPars: 'attribute vec3 aExtra; varying vec3 vExtra;',
     vertex: 'vExtra = aExtra;',
-    pars: `varying vec3 vExtra; ${LAY}`,
+    pars: `varying vec3 vExtra; ${LAY} ${WATER_PARS}`,
     colour: /* glsl */ `
       {
         vec2 w = gSpot.xz + uOrigin; float dist = length(vFogView), fine = (1.0 - smoothstep(30.0, 110.0, dist)) * min(uFine, 1.0);
@@ -422,27 +451,58 @@ export function landMaterial(): THREE.MeshStandardMaterial {
         if (vExtra.y > 1.5) { gRough = 0.38; }
         else if (vExtra.x < 0.0) {
           // Water: green over sand, dark further out, with foam that comes and goes at the edge.
-          float deep = -vExtra.x, t = uTime;
-          c = mix(vec3(0.05, 0.16, 0.15), vec3(0.008, 0.04, 0.06), smoothstep(0.0, 4.5, deep));
-          vec2 p = w * 0.21;
-          gBump = vec2(vnoise(p + t * vec2(0.35, 0.2)) - vnoise(p * 1.9 - t * vec2(0.25, 0.4)), vnoise(p * 1.3 + 9.0 - t * vec2(0.3, 0.15)) - vnoise(p * 2.3 + t * vec2(0.2, 0.35))) * 0.2 / (1.0 + dist * 0.012);
-          float edge = 0.35 + 0.3 * sin(t * 0.6 + big * 9.0);
-          c = mix(c, vec3(0.6, 0.63, 0.62), smoothstep(edge, edge * 0.3, deep) * smoothstep(0.35, 0.65, mid) * 0.8);
-          gRough = 0.06;
+          ripple(w, 0.0, -vExtra.x, 9.0, dist); c = vec3(1.0);
         } else {
           // Lush hollows and dry patches, big enough to see from the road.
           float dry = smoothstep(0.35, 0.75, texture2D(uNoise, w / 420.0).r * 0.65 + texture2D(uNoise, w.yx / 57.0).r * 0.35);
           float green = smoothstep(0.9, 1.25, c.g / max(c.r, 0.001));
-          vec3 lawn = lay(LAWN, w, fine) / vec3(0.045, 0.077, 0.014); vec2 b1 = gBump; float r1 = gRough;
-          vec3 earth = lay(GRAVEL, w, fine) / vec3(0.236, 0.196, 0.147); gBump = mix(gBump, b1, green); gRough = mix(gRough, r1, green);
+          lean(vFogView, normalize(vNormal), w, dist);
+          // Each surface twice, turned and at another size, mixed by large soft patches. That way no pattern repeats in rows.
+          vec2 w2 = vec2(w.x * 0.57 - w.y * 0.42, w.x * 0.42 + w.y * 0.57); float swap = smoothstep(0.38, 0.62, texture2D(uNoise, w / 23.27).b * 0.6 + texture2D(uNoise, w / 7.31).a * 0.4);
+          vec3 lawn = mix(lay(LAWN, w, fine), lay(LAWN, w2, 0.0), swap * smoothstep(3.0, 14.0, dist)) / vec3(0.045, 0.077, 0.014); vec2 b1 = gBump; float r1 = gRough;
+          vec3 earth = mix(lay(GRAVEL, w2, 0.0), lay(GRAVEL, w, fine), 1.0 - swap * smoothstep(3.0, 14.0, dist)) / vec3(0.236, 0.196, 0.147); earth = mix(vec3(1.0), earth, 0.55); gBump = mix(gBump, b1, green); gRough = mix(gRough, r1, green);
           if (vExtra.y < 0.5) c = mix(c * vec3(0.72, 0.84, 0.7), c * vec3(1.45, 1.12, 0.85), dry);
-          c *= mix(vec3(1.0), mix(earth, mix(vec3(lawn.g), lawn, 0.4), green), mix(0.9, 0.25, smoothstep(50.0, 220.0, dist))) * (0.72 + 0.5 * mid) * (0.8 + 0.4 * big);
+          c *= mix(vec3(1.0), mix(earth, mix(vec3(lawn.g), lawn, 0.4), green), mix(0.9, 0.12, smoothstep(22.0, 130.0, dist))) * (0.72 + 0.5 * mid) * (0.8 + 0.4 * big);
           if (vExtra.y > 0.5) { float f = fract(vExtra.z / 1.5), wide = fwidth(vExtra.z) / 1.5; c *= 0.5 + 0.7 * span(f, 0.22, 0.8, wide); }
-          c *= mix(0.75, 1.0, smoothstep(0.0, 1.0, vExtra.x));
+          // Beaches: fine sand, dark where the last wave ran over it.
+          float beach = smoothstep(2.6, 1.1, vExtra.x + (mid - 0.5) * 1.2) * step(-6.5, gSpot.y);
+          if (beach > 0.0) { float ripple2 = texture2D(uNoise, w * vec2(0.19, 0.07)).r; c = mix(c, vec3(0.44, 0.36, 0.235) * (0.72 + 0.35 * mid + 0.2 * ripple2), beach); gBump *= 1.0 - 0.8 * beach; gCavity = mix(gCavity, 1.0, beach); gRough = mix(gRough, 0.95, beach);
+            float run = smoothstep(0.42 + 0.14 * sin(uTime * 0.55 + big * 11.0), 0.1, vExtra.x); c *= mix(vec3(1.0), vec3(0.46, 0.43, 0.4), run * beach); gRough = mix(gRough, 0.32, run * beach); }
         }
         diffuseColor.rgb = c;
       }`,
-    rough: 'roughnessFactor = gRough;',
-    normal: LAID,
+    rough: `roughnessFactor = gRough; ${WATER_ROUGH}`,
+    normal: LAID + WATER_NORMAL,
+    last: WATER_LAST,
+  }, true);
+}
+
+/** Harbour basins and ponds: the water, and the walls that hold it. See poolMesh.ts for aPool. */
+export function poolMaterial(): THREE.MeshStandardMaterial {
+  return patched(new THREE.MeshStandardMaterial({ roughness: 0.9 }), 'pool', {
+    vertexPars: 'attribute vec4 aPool; varying vec4 vPool;',
+    vertex: 'vPool = aPool;',
+    pars: `varying vec4 vPool; ${LAY} ${WATER_PARS}`,
+    colour: /* glsl */ `
+      {
+        vec2 w = gSpot.xz + uOrigin; float dist = length(vFogView);
+        if (vPool.x < 0.5) { ripple(w, 1.0, vPool.z, vPool.y, dist); diffuseColor.rgb = vec3(1.0); }
+        else {
+          // Blocks of stone with a dark, green, wet band where the water licks at them.
+          float fine = (1.0 - smoothstep(28.0, 95.0, dist)) * min(uFine, 1.0), high = vPool.y, wave = 0.05 * sin(uTime * 0.9 + vPool.w * 0.7), mid = texture2D(uNoise, vec2(vPool.w / 23.0, high * 0.11)).g;
+          vec2 at = vec2(vPool.w, high); vec3 c = lay(SLABS, at * vec2(1.0, 1.5), fine) * (0.55 + 0.5 * mid); gLay = at;
+          float wet = smoothstep(0.42 + 0.3 * mid, 0.08, high + wave), weed = smoothstep(0.3 + 0.35 * mid, 0.0, high + wave);
+          c = mix(c, c * vec3(0.34, 0.37, 0.33), wet); c = mix(c, vec3(0.03, 0.045, 0.02), weed * 0.75); gRough = mix(gRough, 0.3, wet);
+          // The wall stands in the shade of its own edge near the water.
+          gCavity *= 0.6 + 0.4 * smoothstep(0.0, 1.0, high);
+          diffuseColor.rgb = c;
+        }
+      }`,
+    rough: `roughnessFactor = gRough; ${WATER_ROUGH}`,
+    normal: LAID + WATER_NORMAL,
+    // Sunlight that bounces off the waves dances on the wall above them.
+    last: `${WATER_LAST} else if (uCaustics > 0.0) {
+      vec2 q = vec2(vPool.w, vPool.y * 1.6); float t = uTime, net = min(texture2D(uWaves, q * 0.105 + t * vec2(0.021, 0.013)).a, texture2D(uWaves, q.yx * 0.141 - t * vec2(0.017, 0.024)).a);
+      outgoingLight += diffuseColor.rgb * uWallSun * smoothstep(0.7, 2.2, net) * exp(-vPool.y * 0.9) * 2.4 * uCaustics * gSeen; }`,
   }, true);
 }

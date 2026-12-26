@@ -1,10 +1,11 @@
 /** Open country: the shape and colour of the ground between the roads, and everything that stands on it. */
 import { clamp, lerp } from '../core/maths.ts';
 import { mulberry32 } from '../core/rng.ts';
-import { CAR_PAINT, Frame, leafOf, pick, range, type BlockContent, type PropKind } from './city.ts';
+import { CAR_PAINT, Frame, leafOf, medianWall, pick, range, type BlockContent, type PropKind } from './city.ts';
 import { BIOMES, SEA, STOP_DEPTH, STOP_LENGTH, type Country, type Spot, type Stop, type Stretch } from './country.ts';
 import { hash, hash01, noise2 } from './noise.ts';
 import { ROADS, type Axis, type RoadMap, type Vec } from './roads.ts';
+import { BOARD_TEXTS, HIGHWAY_SHOPS } from './shops.ts';
 
 /** Cells of the ground grid across a block: ten metres each way. */
 const NU = 10, NV = 20;
@@ -151,7 +152,7 @@ const GROWTH: readonly { n: number; kinds: readonly PropKind[]; scale: [number, 
 ];
 
 export function landThings(map: RoadMap, b: WildBlock): BlockContent {
-  const out: BlockContent = { parts: [], props: [], signs: [], solids: [], patches: [] };
+  const out: BlockContent = { parts: [], props: [], signs: [], solids: [], patches: [], pools: [] };
   const c = map.country!, r = mulberry32(hash(map.seed, 82, b.i, b.j)), { stretch: t } = b.near, w = c.mix(t, b.near.s);
   const open = c.wild((b.u0 + b.u1) / 2, (b.v0 + b.v1) / 2, t.town);
   let sum = r(), kind = 0;
@@ -208,7 +209,7 @@ function farm(map: RoadMap, b: WildBlock, out: BlockContent, r: Rand, stand: (u:
 /** One board beside the road: rows of text. */
 export interface Board { s: number; sign: 1 | -1; rows: { place?: number; km?: number; guide?: number }[] }
 /** Texts on the guide signs, by number. Names of towns come after those of the cities. */
-export const GUIDE_TEXT = ['WELCOME TO', 'FUEL · FOOD', 'REST AREA', 'EXIT  ↗'] as const;
+export const GUIDE_TEXT = ['WELCOME TO', 'FUEL · FOOD', 'REST AREA', 'EXIT  ↗', 'HIGHWAY'] as const;
 const TOWN_NAME_FROM = 32;
 
 /** Every sign along one stretch for one direction of travel, in no special order. */
@@ -241,6 +242,12 @@ function roadside(map: RoadMap, b: WildBlock, out: BlockContent, r: Rand): void 
     const p = beside(map, axis, line, s, side * d), q = map.point(axis, line, s), dx = q.dx * sign, dz = q.dz * sign;
     return new Frame(out, p.x, p.z, face === 'traffic' ? Math.atan2(-dx, -dz) : Math.atan2(dz, -dx), 1, 1, c.roadHeight(axis, line, s));
   };
+  // The wall down the middle, built once for both directions.
+  // It is made of short pieces, like a real one, so it follows the hills.
+  if (side === 1) for (let s = lo; s < hi - 0.5; s += 4) {
+    const m = Math.min(s + 2, hi), q = map.point(axis, line, m), y = c.roadHeight(axis, line, m);
+    medianWall(new Frame(out, q.x, q.z, Math.atan2(q.dx, q.dz), 1, 1, y), 3.97, 0.3);
+  }
   for (const q of boards(t, sign)) if (q.s >= lo && q.s < hi) board(frame(q.s, HALF + 5.4, 'traffic'), q);
   for (const p of t.stops) if (p.sign === sign && p.s >= lo && p.s < hi) stop(frame(p.s, 45, 'road'), p, mulberry32(hash(map.seed, 83, Math.round(p.s), line)));
   const s = lerp(lo, hi, r()), busy = t.stops.some((p) => Math.abs(p.s - s) < 700) || boards(t, sign).some((q) => Math.abs(q.s - s) < 160);
@@ -254,7 +261,7 @@ function roadside(map: RoadMap, b: WildBlock, out: BlockContent, r: Rand): void 
     const f = frame(s, HALF + 13, 'traffic');
     for (const x of [-3.2, 3.2]) f.part('box', x, -0.8, -0.3, 0.3, 4.8, 0.3, 0x5a4b3c, 'plain');
     f.part('box', 0, 3.4, -0.2, 10.4, 3, 0.25, 0x3a3d40, 'plain');
-    f.sign('billboard', Math.floor(r() * 16), 0, 4.9, 0, 10, 2.5, true);
+    f.sign('billboard', Math.floor(r() * BOARD_TEXTS.length), 0, 4.9, 0, 10, 2.5, true);
   }
   // Rails can be bumped into.
   const n = axis === 0 ? NV : NU;
@@ -295,7 +302,7 @@ function stop(f: Frame, p: Stop, r: Rand): void {
     f.part('box', 0, 0, -11.5, 22, 4.3, 9, 0xe6e2d8, 'punched', { seed: r(), shop: true });
     f.part('box', 0, 4.2, -11.5, 22.4, 0.7, 9.4, paint, 'plain');
     f.solid(0, -11.5, 22, 9, 5);
-    f.sign('shop', pick(r, [6, 7, 12, 38, 32]), 0, 3.9, -6.9, 7, 1.35);
+    f.sign('shop', pick(r, HIGHWAY_SHOPS), 0, 3.9, -6.9, 7, 1.35);
     f.part('box', 32, 0, 13.4, 0.5, 9.4, 0.5, 0xc8caca, 'plain');
     f.part('box', 32, 6.4, 13.4, 0.36, 3, 4.2, paint, 'plain');
     f.sign('guide', 1, 32.45, 8.4, 13.4, 3.9, 0.9, true, Math.PI / 2);

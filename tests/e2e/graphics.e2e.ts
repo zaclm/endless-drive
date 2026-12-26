@@ -232,6 +232,8 @@ test('graphics: no base ground shows under the tyres, from the very first pictur
         G.start = () => {
           const v = G.view, gl = v.renderer.getContext(), out: number[] = [];
           const picture = () => { v.render(1000, 0); const px = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4); gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, px); return px; };
+          // Without live reflections in the paint, which change from picture to picture.
+          G.settings.set('graphics.preset', 'low');
           let t = performance.now();
           G.last = t;
           for (let k = 0; k < 4; k++) {
@@ -259,5 +261,35 @@ test('graphics: no base ground shows under the tyres, from the very first pictur
     // It used to be 146 to 488. A single pixel can be a hairline seam between two pieces of road.
     assert.equal(seen.length, 4);
     assert.ok(Math.max(...seen) <= 4);
+  } finally { await g.close(); }
+});
+
+test('graphics: far roads, thinner than a pixel, draw no glowing lines on the horizon', { timeout: 120000 }, async () => {
+  const g = await openGame({ path: '?seed=ZAC', viewport: { width: 960, height: 540 } });
+  try {
+    const r = await g.page.evaluate(() => {
+      const G = (window as any).__game, v = G.view, R = v.renderer, S = G.settings, map = G.roads.map, T = v.post.target;
+      R.setAnimationLoop(null);
+      S.set('graphics.preset', 'high'); S.set('graphics.antialias', '4'); S.set('time.flow', false); S.set('time.hour', 19.25); S.set('weather.mode', 'clear'); S.set('car.headlights', false);
+      G.autopilot = () => ({ handbrake: 1 });
+      const p = map.point(0, map.lineNear(0, map.unwarp(G.where.x, G.where.z).u) - 9, 130), x = p.x - p.dz * 2, z = p.z + p.dx * 2;
+      G.roads.shift(x, z); G.roads.update(x, z, Infinity); G.city.update(x, z, Infinity);
+      G.car.place(0, 0, Math.atan2(p.dx, p.dz), map.heightAt(x, z) + 0.75);
+      G.advance(0.2);
+      // Only the ground, so lamps and lit windows, which may be bright, are not in the picture.
+      v.scene.traverse((o: any) => { if (o.material && !o.material.stencilWrite) o.layers.mask = 0; });
+      for (let k = 0; k < 2; k++) G.draw(1 / 60, 1000 + k * 16);
+      // The unclipped picture around the horizon, as 16 bit numbers: 0x3c00 is 1, and they sort like the brightness they stand for.
+      const w = T.width, y = Math.floor(T.height * 0.58), h = Math.floor(T.height * 0.1), px = new Uint16Array(w * h * 4);
+      R.readRenderTargetPixels(T, 0, y, w, h, px);
+      let glowing = 0, seen = 0;
+      for (let i = 0; i < px.length; i += 4) { if (px[i + 1]! > 0) seen++; if (px[i + 1]! > 0x3c00) glowing++; }
+      return { glowing, seen: seen / (w * h) };
+    });
+    console.log('   ', r);
+    // The sky is hidden too, so about two thirds are left.
+    assert.ok(r.seen > 0.5, 'the ground was drawn');
+    assert.equal(r.glowing, 0);
+    assert.deepEqual(g.errors, []);
   } finally { await g.close(); }
 });

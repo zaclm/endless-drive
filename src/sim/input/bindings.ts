@@ -14,7 +14,7 @@ export const ACTIONS = [
   { id: 'blinkLeft', label: 'Indicate left' },
   { id: 'blinkRight', label: 'Indicate right' },
   { id: 'photo', label: 'Photo mode' },
-  { id: 'reset', label: 'Put car upright' },
+  { id: 'reset', label: 'Back onto the road' },
   { id: 'radioNext', label: 'Next station' },
   { id: 'radioPrev', label: 'Previous station' },
   { id: 'radioUp', label: 'Radio louder' },

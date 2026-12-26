@@ -77,6 +77,9 @@ export class TrafficWorld {
     this.unhand();
   }
 
+  /** The player is suddenly somewhere else: fill the streets there at once. */
+  jump(): void { this.sim?.clear(); this.unhand(); this.fresh = true; }
+
   /** One step. Run before the physics world, so bumps are felt in the same step. */
   step(dt: number, viewer: Viewer, hour: number, wet: number, origin: { x: number; z: number }): void {
     this.time += dt;

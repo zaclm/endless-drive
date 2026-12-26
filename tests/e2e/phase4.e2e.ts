@@ -23,7 +23,7 @@ const visit = (district: string) => {
     const parts = near.flatMap((c: any) => c.content.parts), props = near.flatMap((c: any) => c.content.props);
     const lost = [...G.city.pools.values()].reduce((a: number, q: any) => a + q.lost, 0);
     return {
-      calls: info.calls, triangles: info.triangles, lost, instances: [...G.city.pools.values()].reduce((a: number, q: any) => a + q.count, 0),
+      calls: info.calls, mirror: G.view.water?.(G.view.camera) != null, triangles: info.triangles, lost, instances: [...G.city.pools.values()].reduce((a: number, q: any) => a + q.count, 0),
       tallest: Math.round(Math.max(...parts.map((q: any) => q.y + q.h))), trees: props.filter((q: any) => q.kind === 'tree').length, glass: parts.filter((q: any) => q.look === 'curtain').length,
       siding: parts.filter((q: any) => q.look === 'siding').length, metal: parts.filter((q: any) => q.look === 'metal').length,
     };
@@ -40,7 +40,8 @@ test('phase 4: districts look clearly different and stay inside the drawing budg
       assert.ok(seen[d], `found ${d}`);
       console.log(`    ${d}: ${JSON.stringify(seen[d])}`);
       await g.shot(`phase4-${d}`);
-      assert.ok(seen[d].calls < 320, `${seen[d].calls} draw calls`);
+      // Where a harbour or pond is in view, its mirror picture costs about as much as wet roads do (phase 5).
+      assert.ok(seen[d].calls < (seen[d].mirror ? 360 : 320), `${seen[d].calls} draw calls`);
       assert.ok(seen[d].triangles < 2_000_000, `${seen[d].triangles} triangles`);
       assert.equal(seen[d].lost, 0, 'every instance fits its pool');
     }

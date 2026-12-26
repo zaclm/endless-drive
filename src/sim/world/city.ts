@@ -4,11 +4,13 @@
  */
 import { mulberry32 } from '../core/rng.ts';
 import { blockAt, KERB, PAVEMENT, planBlock, sidePoint, type Block, type BlockPlan, type SideIndex } from './blocks.ts';
-import type { Character } from './country.ts';
+import { CITY_GAP, type Character } from './country.ts';
 import { streetName, type District } from './districts.ts';
 import { landThings, wildBlock, type WildBlock } from './land.ts';
 import { hash } from './noise.ts';
 import { ROADS, type Axis, type Dir, type RoadMap, type Vec } from './roads.ts';
+import { dealer } from './shops.ts';
+import { cityAhead } from './wayfinder.ts';
 
 export type Shape = 'box' | 'gable' | 'wedge' | 'cylinder';
 /** How a surface is dressed. The renderer turns these into window patterns and materials. */
@@ -26,6 +28,8 @@ export interface Part {
   seed: number;
   /** Shop windows on the ground floor. */
   shop: boolean;
+  /** Old shop fronts of painted wood instead of stone and glass. */
+  painted?: boolean;
   /** 0: seen from kilometres away. 1: the building itself. 2: small detail, only drawn nearby. */
   detail: 0 | 1 | 2;
 }
@@ -41,11 +45,13 @@ export interface Sign { set: 'shop' | 'billboard' | 'street' | 'road' | 'guide' 
 export interface Solid { x: number; z: number; /** Height of its foot, 0 unless given. */ y?: number; yaw: number; hw: number; hd: number; h: number; /** Goes away with things of this sort when they are switched off. A building unless given. */ sort?: 'building' | 'tree' | 'car' | 'furniture' }
 export type PatchKind = 'paving' | 'grass' | 'asphalt' | 'concrete' | 'water' | 'path' | 'paint';
 export interface Patch { kind: PatchKind; points: Vec[] }
+/** Water in a hollow of the ground: a harbour basin or a pond. Heights in metres, below the street. */
+export interface Pool { kind: 'basin' | 'pond'; points: Vec[]; /** Height of the water. */ level: number; /** How deep the water is. */ deep: number }
 /** One set of lights for traffic arriving along arm `dir` of junction (i, j). */
 export interface SignalHead { i: number; j: number; dir: Dir; x: number; y: number; z: number; yaw: number }
 
-export interface BlockContent { parts: Part[]; props: Prop[]; signs: Sign[]; solids: Solid[]; patches: Patch[]; style?: Style }
-export interface CityChunk extends Omit<BlockContent, 'patches' | 'style'> { /** Open land in this chunk, which has no kerbs. */ wild: WildBlock[]; blocks: { block: Block; patches: Patch[] }[]; signals: SignalHead[]; /** Colour of the street lamps here. */ lamplight: readonly [number, number, number] }
+export interface BlockContent { parts: Part[]; props: Prop[]; signs: Sign[]; solids: Solid[]; patches: Patch[]; pools: Pool[]; style?: Style; /** Hands out shop names and billboards without repeats. */ names?: ReturnType<typeof dealer> }
+export interface CityChunk extends Omit<BlockContent, 'patches' | 'style' | 'names'> { /** Open land in this chunk, which has no kerbs. */ wild: WildBlock[]; blocks: { block: Block; patches: Patch[] }[]; signals: SignalHead[]; /** Colour of the street lamps here. */ lamplight: readonly [number, number, number] }
 
 const WALLS = {
   downtown: [0x8e9299, 0xa7a49c, 0x6d737c, 0xb8b2a6, 0x5a6470, 0x9a8f86, 0xc2c4c6, 0x4c5560],
@@ -63,10 +69,12 @@ interface Style {
   glass: readonly number[];
   /** Height of towers against the usual. */
   tall: number;
-  /** Share of old brick houses, and how many floors the ordinary houses have. */
-  old: number; floors: [least: number, more: number];
+  /** The old neighbourhoods around downtown: share of brick houses, how many floors, colours of the plaster ones, share with a pitched roof. */
+  old: number; floors: [least: number, more: number]; rows: readonly number[]; pitched: number;
   /** Share of shop fronts with a sign, and with a second one sticking out. */
   signs: number; blades: number;
+  /** Share of downtown towers with a lit billboard over the street. */
+  screens: number;
   trees: Partial<Record<District, readonly PropKind[]>>;
   leaves: readonly number[];
   lamp: readonly [number, number, number];
@@ -74,23 +82,23 @@ interface Style {
 const GREEN = [0x6f8f3e, 0x5f8238, 0x7d9a45, 0x557a3c, 0x8a9a48, 0x6a8a4a];
 const CLASSIC: Style = {
   walls: WALLS, towers: ['curtain', 'curtain', 'ribbon', 'fins', 'punched', 'punched'], glass: [0x5d6b78, 0x4a5a63, 0x6b7a80, 0x3f4a58, 0x77848c],
-  tall: 1, old: 0.6, floors: [3, 5.4], signs: 0.78, blades: 0.16, trees: {}, leaves: GREEN, lamp: [1.5, 0.88, 0.42],
+  tall: 1, old: 0.6, floors: [3, 2.8], rows: [0xe0c9a0, 0xbd9880, 0xb8c0a8, 0xd2b394, 0xe6dcc6], pitched: 0.4, signs: 0.78, blades: 0.16, screens: 0.2, trees: {}, leaves: GREEN, lamp: [1.5, 0.88, 0.42],
 };
 const PASTEL = [0xe8c9b0, 0xe6d3a8, 0xf0e4d0, 0xd9b8a0, 0xc9d8cf, 0xe3b9a4, 0xf2ead8];
 const STYLES: Record<Character, Style> = {
   classic: CLASSIC,
   // Pale towers of glass, white light, planted avenues.
-  glass: { ...CLASSIC, walls: { ...WALLS, downtown: [0xd5d9dc, 0xbfc6cb, 0xe4e6e6, 0x9fa9b0], plaster: [0xe6e6e2, 0xcfd3d3, 0xd9d2c6], siding: [0xe9e9e6, 0xcfd6d8, 0xb9c0c2, 0xddd6ca] }, towers: ['curtain', 'curtain', 'curtain', 'ribbon', 'fins'], glass: [0x7fa6b8, 0x6f9fb0, 0x8fb3b8, 0x5f8ba6, 0xa3c0c4], tall: 1.3, old: 0.05, floors: [4, 5], lamp: [1.05, 1.08, 1.12] },
-  // Low, old and red, with autumn trees.
-  brick: { ...CLASSIC, walls: { ...WALLS, downtown: [0x8d4a36, 0x7a4334, 0x9b6b4a, 0xa08a72, 0x6f3b30], siding: [0xc9b79a, 0x9a4b38, 0xa9785a, 0xd9cdb8], roof: [0x3e3a38, 0x54382c, 0x4a4644] }, towers: ['brick', 'brick', 'brick', 'punched'], tall: 0.42, old: 1, floors: [3, 3.4], leaves: [0xc8792c, 0xb9562a, 0xd29a38, 0x9c4a26, 0x8a8a3c, 0xd4863a], lamp: [1.7, 0.82, 0.3] },
-  // Pastel walls and palms everywhere.
-  sunny: { ...CLASSIC, walls: { ...WALLS, downtown: PASTEL, plaster: PASTEL, brick: PASTEL, siding: PASTEL, roof: [0xa65a3c, 0xb5674a, 0x9a5238, 0xc07a55], modern: PASTEL }, towers: ['balcony', 'balcony', 'punched', 'ribbon'], tall: 0.6, old: 0, floors: [2, 3.4], trees: { downtown: ['palm'], midrise: ['palm'], residential: ['palm', 'palm', 'tree'], industrial: ['palm'] }, leaves: [0x8a9a48, 0x7d9a45, 0x93a552], lamp: [1.45, 0.98, 0.55] },
+  glass: { ...CLASSIC, walls: { ...WALLS, downtown: [0xd5d9dc, 0xbfc6cb, 0xe4e6e6, 0x9fa9b0], plaster: [0xe6e6e2, 0xcfd3d3, 0xd9d2c6], siding: [0xe9e9e6, 0xcfd6d8, 0xb9c0c2, 0xddd6ca] }, towers: ['curtain', 'curtain', 'curtain', 'ribbon', 'fins'], glass: [0x7fa6b8, 0x6f9fb0, 0x8fb3b8, 0x5f8ba6, 0xa3c0c4], tall: 1.3, old: 0.35, floors: [3, 3], rows: [0xd9c3a5, 0xc8a58a, 0xa8b5a0, 0xe0d4c0, 0xb89a80], pitched: 0.3, screens: 0.3, lamp: [1.05, 1.08, 1.12] },
+  // Low, old and red around a downtown of pale limestone, with autumn trees.
+  brick: { ...CLASSIC, walls: { ...WALLS, downtown: [0xc9bda4, 0xb5a88f, 0xd4cab4, 0xa3977f, 0x8f8878], siding: [0xc9b79a, 0x9a4b38, 0xa9785a, 0xd9cdb8], roof: [0x3e3a38, 0x54382c, 0x4a4644] }, towers: ['punched', 'punched', 'fins', 'ribbon'], glass: [0x5b625e, 0x6a6f68], tall: 0.42, old: 0.9, floors: [2, 2.8], pitched: 0.6, screens: 0.08, leaves: [0xc8792c, 0xb9562a, 0xd29a38, 0x9c4a26, 0x8a8a3c, 0xd4863a], lamp: [1.7, 0.82, 0.3] },
+  // White hotels and turquoise glass downtown, sweet-coloured houses around it, palms everywhere.
+  sunny: { ...CLASSIC, walls: { ...WALLS, downtown: [0xf2efe6, 0xe6e8e6, 0xdfe6ea, 0xf0e8d8], plaster: PASTEL, brick: PASTEL, siding: PASTEL, roof: [0xa65a3c, 0xb5674a, 0x9a5238, 0xc07a55], modern: PASTEL }, towers: ['balcony', 'balcony', 'curtain', 'ribbon'], glass: [0x7fb6b8, 0x8fc0bc, 0x6fa6b0], tall: 0.6, old: 0, floors: [2, 2.2], rows: [0xd3a08c, 0xdcbb80, 0xa3c4ae, 0x9db8c4, 0xcfa6a4, 0xe8d8b0], pitched: 0.6, trees: { downtown: ['palm'], midrise: ['palm'], residential: ['palm', 'palm', 'tree'], industrial: ['palm'] }, leaves: [0x8a9a48, 0x7d9a45, 0x93a552], lamp: [1.45, 0.98, 0.55] },
   // A working port: weathered brick, steel and grey concrete.
-  harbour: { ...CLASSIC, walls: { ...WALLS, downtown: [0x6d737c, 0x84786c, 0x5a6470, 0x94867a, 0x4f5a5e], plaster: [0xa9b0ae, 0x8e9a9e, 0xb9b2a2], siding: [0x7f98a6, 0xa9b9b9, 0x8c3f34, 0xd3d3cb, 0x5e7a86] }, towers: ['punched', 'punched', 'ribbon', 'brick'], tall: 0.72, old: 0.75, floors: [2, 4], leaves: [0x6a7f4e, 0x5b7046, 0x7a8752], lamp: [1.1, 1.02, 0.85] },
-  // Dark towers and signs on every corner.
-  neon: { ...CLASSIC, walls: { ...WALLS, downtown: [0x3a3f4a, 0x4c4456, 0x2f3640, 0x5a5566, 0x3f3a44], plaster: [0x6d6a74, 0x57606b, 0x7d7478] }, towers: ['curtain', 'fins', 'fins', 'ribbon', 'punched'], glass: [0x353f52, 0x3f3a58, 0x2c4450, 0x4a4660], tall: 1.45, old: 0.25, floors: [4, 6], signs: 1, blades: 0.75, lamp: [1.15, 0.8, 1.15] },
+  harbour: { ...CLASSIC, walls: { ...WALLS, downtown: [0x6d737c, 0x84786c, 0x5a6470, 0x94867a, 0x4f5a5e], plaster: [0xa9b0ae, 0x8e9a9e, 0xb9b2a2], siding: [0x7f98a6, 0xa9b9b9, 0x8c3f34, 0xd3d3cb, 0x5e7a86] }, towers: ['punched', 'punched', 'ribbon', 'ribbon'], tall: 0.72, old: 0.65, floors: [2, 2.8], rows: [0x9fb5bd, 0xd8c79a, 0xa67c72, 0x7f98a6, 0xd8d5cc], pitched: 0.6, screens: 0.1, leaves: [0x6a7f4e, 0x5b7046, 0x7a8752], lamp: [1.1, 1.02, 0.85] },
+  // Dark towers and signs on every corner, with warm old streets around them.
+  neon: { ...CLASSIC, walls: { ...WALLS, downtown: [0x3a3f4a, 0x4c4456, 0x2f3640, 0x5a5566, 0x3f3a44], plaster: [0x6d6a74, 0x57606b, 0x7d7478] }, towers: ['curtain', 'fins', 'fins', 'ribbon', 'punched'], glass: [0x353f52, 0x3f3a58, 0x2c4450, 0x4a4660], tall: 1.45, old: 0.45, floors: [3, 2.8], rows: [0xa67f6c, 0xc0a07c, 0x8fa08c, 0xa69092, 0xd0b48c], pitched: 0.4, signs: 1, blades: 0.75, screens: 0.7, lamp: [1.15, 0.8, 1.15] },
   // A few shops and houses along the highway.
-  town: { ...CLASSIC, tall: 0.3, old: 0.7, floors: [1, 1.9], signs: 0.9, blades: 0.1 },
+  town: { ...CLASSIC, tall: 0.3, pitched: 0.6, old: 0.7, floors: [1, 1.9], signs: 0.9, blades: 0.1 },
 };
 export const styleOf = (c: Character): Pick<Style, 'lamp' | 'tall'> => STYLES[c];
 export const CAR_PAINT: readonly number[] = [0xd8dadc, 0x1b1d20, 0x8a8f94, 0xb9bcc0, 0x27405f, 0x7d1c20, 0x3c4a3d, 0xc8c2b2, 0x5b6470, 0x9c5a2c];
@@ -103,6 +111,9 @@ export class Frame {
   readonly y: number;
   private out: BlockContent;
   get style(): Style { return this.out.style ?? CLASSIC; }
+  /** The next shop name or billboard text for this block. */
+  shopName(): number { return this.out.names?.shop() ?? 0; }
+  boardText(): number { return this.out.names?.board() ?? 0; }
   constructor(out: BlockContent, x: number, z: number, yaw: number, w: number, d: number, y = 0) {
     this.y = y;
     this.out = out; this.x = x; this.z = z; this.yaw = yaw; this.w = w; this.d = d;
@@ -111,9 +122,9 @@ export class Frame {
     const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
     return { x: this.x + x * c + z * s, z: this.z - x * s + z * c };
   }
-  part(shape: Shape, x: number, y: number, z: number, w: number, h: number, d: number, colour: number, look: Look, more: Partial<Pick<Part, 'seed' | 'shop' | 'detail'>> & { turn?: number } = {}): void {
+  part(shape: Shape, x: number, y: number, z: number, w: number, h: number, d: number, colour: number, look: Look, more: Partial<Pick<Part, 'seed' | 'shop' | 'painted' | 'detail'>> & { turn?: number } = {}): void {
     const p = this.at(x, z);
-    this.out.parts.push({ shape, x: p.x, y: y + this.y, z: p.z, yaw: this.yaw + (more.turn ?? 0), w, h, d, colour, look, seed: more.seed ?? 0.5, shop: more.shop ?? false, detail: more.detail ?? 1 });
+    this.out.parts.push({ shape, x: p.x, y: y + this.y, z: p.z, yaw: this.yaw + (more.turn ?? 0), w, h, d, colour, look, seed: more.seed ?? 0.5, shop: more.shop ?? false, ...(more.painted && { painted: true }), detail: more.detail ?? 1 });
   }
   solid(x: number, z: number, w: number, d: number, h: number): void {
     const p = this.at(x, z);
@@ -127,6 +138,11 @@ export class Frame {
   sign(set: Sign['set'], art: number, x: number, y: number, z: number, w: number, h: number, glow = true, turn = 0): void {
     const p = this.at(x, z);
     this.out.signs.push({ set, art, x: p.x, y: y + this.y, z: p.z, yaw: this.yaw + turn, w, h, glow });
+  }
+  /** Sinks water into the ground. The flat patch below it is what mirrors and far views show. */
+  pool(kind: Pool['kind'], points: Vec[], level: number, deep: number): void {
+    this.out.patches.push({ kind: 'water', points });
+    this.out.pools.push({ kind, points, level, deep });
   }
   area(kind: PatchKind, points: Vec[]): void { this.out.patches.push({ kind, points }); }
   patch(kind: PatchKind, x: number, z: number, w: number, d: number): void {
@@ -205,7 +221,7 @@ class Land {
 
 /** What stands on a block. Depends only on the seed and the block, so the far skyline and the near street always agree. */
 export function fillBlock(map: RoadMap, b: BlockPlan): BlockContent {
-  const out: BlockContent = { parts: [], props: [], signs: [], solids: [], patches: [], style: STYLES[b.character] };
+  const out: BlockContent = { parts: [], props: [], signs: [], solids: [], patches: [], pools: [], style: STYLES[b.character], names: dealer(map.seed, b.i, b.j) };
   const r = mulberry32(hash(map.seed, 41, b.i, b.j));
   const { district } = b.place;
   if (district === 'country') return out;
@@ -318,6 +334,8 @@ function tower(f: Frame, r: Rand, density: number): void {
   } else f.part('box', 0, 0, 0, w, height, d, colour, look, { seed, shop: true, detail: tall });
   roof(f, r, 0, topY, topW, topD, height > 90);
   awnings(f, r, w, d);
+  // Lit billboard between the shop signs and the lowest set-back.
+  if (r() < style.screens && w > 16) { const wide = Math.min(12, w * 0.5); r(); f.sign('billboard', f.boardText(), range(r, -0.2, 0.2) * w, 7.4, d / 2 + 0.2, wide, wide / 4, true); }
 }
 
 /** Plant rooms, cooling units and masts, so no roof is just a flat lid. */
@@ -330,30 +348,45 @@ function roof(f: Frame, r: Rand, x: number, y: number, w: number, d: number, tal
 }
 
 /** Shop signs and awnings along the street front. */
-function awnings(f: Frame, r: Rand, w: number, d: number): void {
+function awnings(f: Frame, r: Rand, w: number, d: number, blades = f.style.blades): void {
   const n = Math.max(1, Math.floor(w / 9));
   for (let k = 0; k < n; k++) {
-    const x = -w / 2 + ((k + 0.5) * w) / n, wide = Math.min(6.5, w / n - 1.4), art = Math.floor(r() * 48);
+    const x = -w / 2 + ((k + 0.5) * w) / n, wide = Math.min(6.5, w / n - 1.4), art = f.shopName();
+    r(); // Names were once drawn by chance here. Keeping the draw keeps every known city as it was.
     if (r() < f.style.signs) f.sign('shop', art, x, 3.95, d / 2 + 0.16, wide, wide / 5.2);
     if (r() < 0.4) f.part('wedge', x, 3, d / 2 + 0.75, wide, 0.55, 1.5, pick(r, [0x8c2f2b, 0x2f5a4a, 0x31486e, 0xb58a3a, 0x40434a]), 'plain', { detail: 2 });
-    if (r() < f.style.blades) f.sign('shop', art, x + wide / 2 + 0.4, 5.6, d / 2 + 1, 1.8, 0.7, true, Math.PI / 2);
+    if (r() < blades) f.sign('shop', art, x + wide / 2 + 0.4, 5.6, d / 2 + 1, 1.8, 0.7, true, Math.PI / 2);
   }
 }
 
+/** A house in an old row: a shop at the pavement, or a home behind a small front garden. */
 function terrace(f: Frame, r: Rand): void {
-  const { style } = f, floors = style.floors[0] + Math.floor(r() * style.floors[1]), h = floors * 3.3 + 1.2, seed = r();
-  const old = r() < style.old, look: Look = old ? 'brick' : pick(r, ['punched', 'balcony', 'ribbon'] as const);
-  const colour = pick(r, old ? style.walls.brick : style.walls.plaster), shop = r() < 0.62;
-  const w = f.w + 0.3, d = f.d;
-  f.solid(0, 0, w, d, 10);
-  f.part('box', 0, 0, 0, w, h, d, colour, look, { seed, shop });
-  // Cornice or parapet.
-  f.part('box', 0, h - 0.5, 0, w + (old ? 0.5 : 0.2), old ? 0.9 : 0.7, d + (old ? 0.7 : 0.2), old ? 0xb9a88e : 0x8d8f90, 'plain');
-  if (shop) awnings(f, r, w, d);
-  else for (let x = -w / 2 + 4; x < w / 2 - 2; x += 9) f.part('box', x, 0, d / 2 + 0.8, 1.9, 0.5, 1.6, 0xa09c94, 'plain', { detail: 2 });
-  if (old && r() < 0.3) f.prop('tank', range(r, -0.25, 0.25) * w, -d * 0.2, 0, 0.42, 0x7a5238, r(), h);
-  else f.part('box', range(r, -0.3, 0.3) * w, h, -d * 0.2, 3, 2.6, 3.4, 0x8a8a88, 'plain');
-  for (let k = 0; k < 2; k++) f.part('box', range(r, -0.4, 0.4) * w, h, range(r, -0.3, 0.3) * d, 1.5, 1.1, 1.2, 0xa6a9ab, 'metal', { detail: 2 });
+  const { style } = f, floors = style.floors[0] + Math.floor(r() * style.floors[1]), seed = r();
+  const old = r() < style.old, look: Look = old ? 'brick' : r() < 0.8 ? 'punched' : 'balcony';
+  const colour = pick(r, old ? style.walls.brick : style.rows), shop = r() < 0.34, pitched = r() < style.pitched;
+  const garden = shop ? 0 : 2.4, h = floors * 3.3 + 1.2, w = f.w + 0.3, d = f.d - garden, z = -garden / 2, face = z + d / 2;
+  f.solid(0, z, w, d, 10);
+  f.part('box', 0, 0, z, w, h, d, colour, look, { seed, shop, painted: shop });
+  if (pitched) {
+    f.part('gable', 0, h, z, w + 0.1, range(r, 3.4, 5), d + 0.9, pick(r, style.walls.roof), 'shingle', { seed });
+    f.part('box', range(r, -0.38, 0.38) * w, h + 1, z - d * 0.12, 1.1, 4.6, 0.9, old ? 0x7a4838 : 0x9a8f80, 'plain');
+  } else {
+    // Cornice or parapet, and what stands on a flat roof.
+    f.part('box', 0, h - 0.5, z, w + (old ? 0.5 : 0.2), old ? 0.9 : 0.7, d + (old ? 0.7 : 0.2), old ? 0xb9a88e : 0xd8d0c0, 'plain');
+    if (old && r() < 0.3) f.prop('tank', range(r, -0.25, 0.25) * w, z - d * 0.2, 0, 0.42, 0x7a5238, r(), h);
+    else f.part('box', range(r, -0.3, 0.3) * w, h, z - d * 0.2, 3, 2.6, 3.4, 0x8a8a88, 'plain');
+    for (let k = 0; k < 2; k++) f.part('box', range(r, -0.4, 0.4) * w, h, z + range(r, -0.3, 0.3) * d, 1.5, 1.1, 1.2, 0xa6a9ab, 'metal', { detail: 2 });
+  }
+  if (shop) return awnings(f, r, w, d, style.blades * 0.3);
+  // Front garden: grass, a hedge, and steps up to every door.
+  const edge = f.d / 2 + 0.5, deep = edge - face, n = Math.max(1, Math.round(w / 9));
+  f.patch('grass', 0, (edge + face) / 2, w, deep);
+  for (let k = 0; k < n; k++) {
+    const x = ((k + 0.5) / n - 0.5) * w;
+    f.patch('path', x, (edge + face) / 2, 1.9, deep);
+    f.part('box', x, 0, face + 0.8, 1.9, 0.5, 1.6, 0xa09c94, 'plain', { detail: 2 });
+    for (const side of [-1, 1]) if (r() < 0.8) f.prop('bush', x + side * range(r, 2.4, 3.2), face + 1.2, r() * 6, range(r, 0.6, 0.95), pick(r, style.leaves), r());
+  }
 }
 
 export const leafOf = (r: Rand, c: Character): number => pick(r, STYLES[c].leaves);
@@ -404,7 +437,7 @@ function warehouse(f: Frame, r: Rand): void {
   } else if (form < 0.75) f.part('gable', 0, h, 0, w + 0.6, 2.4, d + 0.6, 0x7d8284, 'metal', {});
   else for (let k = 0; k < 4; k++) f.part('box', (k - 1.5) * w * 0.22, h, 0, 2.4, 1.6, d * 0.3, 0x9ea2a4, 'metal');
   if (r() < 0.45) f.part('cylinder', w * 0.36, h, -d * 0.3, 2.4, range(r, 9, 22), 2.4, 0xa6573f, 'plain', { detail: 1 });
-  if (r() < 0.6) f.sign('billboard', Math.floor(r() * 16), -w * 0.22, h - 1.9, d / 2 + 0.1, Math.min(10, w * 0.35), Math.min(10, w * 0.35) / 4, false);
+  if (r() < 0.6) { r(); f.sign('billboard', f.boardText(), -w * 0.22, h - 1.9, d / 2 + 0.1, Math.min(10, w * 0.35), Math.min(10, w * 0.35) / 4, false); }
   for (let x = -w / 2 + 7; x < w / 2 - 4; x += 9) if (r() < 0.45) f.prop(r() < 0.6 ? 'truck' : 'van', x, d / 2 + 5.4, r() < 0.7 ? Math.PI : 0, 1, r() < 0.6 ? 0xdcdcd8 : pick(r, CAR_PAINT), r());
 }
 
@@ -436,16 +469,19 @@ function quayHouse(f: Frame, r: Rand): void {
   awnings(f, r, w, f.d - 2);
 }
 
-/** A harbour basin with a promenade, railings, palms and boats. */
+/** Height of the water in a harbour, measured from the street. */
+const BASIN = -1.35;
+/** A harbour basin with a promenade, railings, palms, jetties and boats. */
 function basin(f: Frame, r: Rand): void {
   f.patch('paving', 0, 0, f.w, f.d);
   const w = f.w - 13, d = f.d - 13;
   if (w < 12 || d < 10) return;
   f.patch('concrete', 0, 0, w + 0.9, d + 0.9);
-  f.patch('water', 0, 0, w, d);
+  f.pool('basin', [f.at(-w / 2, -d / 2), f.at(w / 2, -d / 2), f.at(w / 2, d / 2), f.at(-w / 2, d / 2)], BASIN, 4.5);
   for (const p of [-1, 1]) {
-    f.solid(p * (w / 2 + 0.3), 0, 0.3, d, 1.1);
-    f.solid(0, p * (d / 2 + 0.3), w, 0.3, 1.1);
+    // Taller than the railing looks: a car that hits it at speed must not climb over into the water.
+    f.solid(p * (w / 2 + 0.3), 0, 0.7, d + 1.3, 6);
+    f.solid(0, p * (d / 2 + 0.3), w + 1.3, 0.7, 6);
     for (const y of [0.55, 1.02]) {
       f.part('box', p * (w / 2 + 0.3), y, 0, 0.06, 0.06, d, 0xdfe3e4, 'plain', { detail: 2 });
       f.part('box', 0, y, p * (d / 2 + 0.3), w, 0.06, 0.06, 0xdfe3e4, 'plain', { detail: 2 });
@@ -455,7 +491,15 @@ function basin(f: Frame, r: Rand): void {
     for (let x = -w / 2 + 3; x < w / 2; x += range(r, 9, 13)) f.prop('palm', x, p * (d / 2 + 3.4), r() * 6, range(r, 0.85, 1.2), 0x7d9a4a, r());
     for (let x = -w / 2 + 8; x < w / 2; x += 18) f.prop('bench', x, p * (d / 2 + 2), p > 0 ? Math.PI : 0);
   }
-  for (let x = -w / 2 + 7; x < w / 2 - 6; x += range(r, 7, 13)) if (r() < 0.75) f.prop('boat', x, (r() < 0.5 ? -1 : 1) * (d / 2 - 5.2), r() < 0.5 ? 0 : Math.PI, range(r, 0.8, 1.15), pick(r, [0xf2f2ee, 0xe6e9ec, 0x2d4a6a, 0xb23b30]), r(), 0);
+  for (let x = -w / 2 + 7; x < w / 2 - 6; x += range(r, 7, 13)) if (r() < 0.75) {
+    const side = r() < 0.5 ? -1 : 1, turn = r() < 0.5 ? 0 : Math.PI, size = range(r, 0.8, 1.15), paint = pick(r, [0xf2f2ee, 0xe6e9ec, 0x2d4a6a, 0xb23b30]);
+    f.prop('boat', x, side * (d / 2 - 5.2), turn, size, paint, r(), BASIN - 0.18);
+    // A floating jetty beside the boat, with a post at its end.
+    if (d < 24) continue;
+    f.part('box', x + 2.3, BASIN + 0.18, side * (d / 2 - 4.6), 1.15, 0.24, 9.2, 0x8a6a48, 'plain', { detail: 1 });
+    f.part('box', x + 2.3, BASIN - 0.1, side * (d / 2 - 4.6), 0.9, 0.3, 9, 0x3a3f42, 'plain', { detail: 2 });
+    f.part('cylinder', x + 2.95, BASIN - 0.2, side * (d / 2 - 8.9), 0.24, 1.9, 0.24, 0x4d3f32, 'plain', { detail: 2 });
+  }
   if (r() < 0.3) f.prop('crane', w * 0.3, d / 2 + 4, Math.PI, 1, pick(r, [0xd08a2c, 0x3f7fae, 0xb5452f]), r());
 }
 
@@ -466,8 +510,9 @@ function park(land: Land, r: Rand): void {
   f.patch('path', range(r, -0.2, 0.2) * f.w, 0, 2.6, f.d + 2);
   const pond = r() < 0.6 && f.d > 34 && f.w > 60, px = f.w * 0.3;
   if (pond) {
-    const ring = (s: number, kind: PatchKind) => f.area(kind, Array.from({ length: 18 }, (_, k) => { const a = (k / 18) * Math.PI * 2; return f.at(px + Math.cos(a) * 13 * s * (1 + 0.14 * Math.sin(a * 3)), -f.d * 0.24 + Math.sin(a) * f.d * 0.17 * s); }));
-    ring(1.09, 'concrete'); ring(1, 'water');
+    const shore = (s: number) => Array.from({ length: 18 }, (_, k) => { const a = (k / 18) * Math.PI * 2; return f.at(px + Math.cos(a) * 13 * s * (1 + 0.14 * Math.sin(a * 3)), -f.d * 0.24 + Math.sin(a) * f.d * 0.17 * s); });
+    f.area('concrete', shore(1.09));
+    f.pool('pond', shore(1), -0.2, 0.9);
   }
   const n = Math.round((f.w * f.d) / 190);
   for (let k = 0; k < n; k++) {
@@ -497,13 +542,14 @@ function carPark(f: Frame, r: Rand): void {
     if (r() < 0.6) f.prop(pick(r, ['sedan', 'suv', 'sedan'] as const), x, -f.d / 2 + 3, r() < 0.4 ? Math.PI : 0, 1, pick(r, CAR_PAINT), r());
   }
   f.part('box', f.w / 2 - 1.8, 0, f.d / 2 - 1.8, 0.4, 9, 0.4, 0x55585c, 'plain');
-  f.sign('billboard', Math.floor(r() * 16), f.w / 2 - 1.8 - 3, 8.4, f.d / 2 - 1.5, 9, 2.25, true);
+  r();
+  f.sign('billboard', f.boardText(), f.w / 2 - 1.8 - 3, 8.4, f.d / 2 - 1.5, 9, 2.25, true);
 }
 
 // Streets ------------------------------------------------------------------------
 
 const TREES: Record<District, [chance: number, kinds: PropKind[], scale: number]> = {
-  downtown: [0.55, ['tree'], 0.78], midrise: [0.62, ['tree', 'tree', 'poplar'], 0.9], residential: [0.72, ['tree', 'tree', 'tree', 'conifer'], 1.15],
+  downtown: [0.3, ['tree'], 0.78], midrise: [0.88, ['tree', 'tree', 'tree', 'poplar'], 1.1], residential: [0.72, ['tree', 'tree', 'tree', 'conifer'], 1.15],
   industrial: [0.1, ['tree', 'poplar'], 0.8], waterfront: [0.7, ['palm'], 1.1], country: [0.3, ['tree', 'poplar', 'bush'], 1],
 };
 const PARKED: Record<District, number> = { downtown: 0.72, midrise: 0.7, residential: 0.3, industrial: 0.24, waterfront: 0.42, country: 0 };
@@ -529,7 +575,16 @@ function furnish(map: RoadMap, b: Block, out: BlockContent): void {
     }
     const gap = highway ? 44 : s.roadClass === 'avenue' ? 30 : 34, first = k < 2 ? 7 : 7 + gap / 2;
     for (let d = first; d < length - 3; d += gap) put(highway ? 'lampTall' : 'lamp', d, 0.7);
+    if (s.roadClass === 'avenue') highwayBoard(map, b, k as SideIndex, length, out);
     if (highway) {
+      // Each road lies between two blocks; the one on its far side builds the wall down the middle.
+      if (k === 0 || k === 3) {
+        for (let d = 5; d < length; d += 10) {
+          const p = sidePoint(map, s, d / length, 0), f = new Frame(out, p.x, p.z, Math.atan2(p.dx, p.dz), 1, 1);
+          medianWall(f, 10.05);
+        }
+      }
+      gantry(map, b, k as SideIndex, length, out);
       for (let d = 4; d < length - 4; d += range(r, 7, 15)) put(pick(r, ['poplar', 'bush', 'conifer', 'bush'] as const), d, 4.2, r() * 6, range(r, 0.8, 1.1), pick(r, style.leaves));
       return;
     }
@@ -549,6 +604,59 @@ function furnish(map: RoadMap, b: Block, out: BlockContent): void {
     if (district === 'downtown' || district === 'midrise') {
       for (let d = 13; d < length - 10; d += range(r, 24, 46)) put(pick(r, ['bin', 'hydrant', 'bench', 'bin'] as const), d, 0.75, Math.PI);
     } else if (r() < 0.6) put('hydrant', range(r, 12, Math.max(13, length - 12)), 0.6);
+  });
+}
+
+/** A concrete wall between the two directions, so a highway looks and drives like one. Runs along local z. */
+export function medianWall(f: Frame, long: number, sink = 0): void {
+  f.part('box', 0, -sink, 0, 0.62, 0.3 + sink, long, 0xa9a69e, 'plain', { detail: 2 });
+  f.part('box', 0, 0.3, 0, 0.3, 0.6, long, 0xb9b6ae, 'plain', { detail: 1 });
+  f.solid(0, 0, 0.5, long, 1.4);
+}
+const SIGN_GREEN = 0x0f5b3c, ARROW = { left: 32, right: 33, ahead: 34 } as const;
+/** The junction at the end of a side, in walking order, which is also the way traffic beside it goes. */
+function endOf(map: RoadMap, b: Block, k: SideIndex): { i: number; j: number; crossing: Axis; line: number } | null {
+  const [i, j] = ([[b.i + 1, b.j], [b.i + 1, b.j + 1], [b.i, b.j + 1], [b.i, b.j]] as const)[k], node = map.junction(i, j), crossing: Axis = k & 1 ? 1 : 0;
+  return node && node.arms.length > 2 ? { i, j, crossing, line: crossing === 0 ? i : j } : null;
+}
+/** Green signs over the highway before it meets an avenue: straight on to the next city, or right into the avenue. */
+function gantry(map: RoadMap, b: Block, k: SideIndex, length: number, out: BlockContent): void {
+  const end = endOf(map, b, k), s = b.sides[k]!, half = ROADS.highway.half;
+  if (!end || length < 90) return;
+  const p = sidePoint(map, s, 1 - 70 / length, half / 2 + 0.3), f = new Frame(out, p.x, p.z, Math.atan2(-p.dx, -p.dz), 1, 1), wide = half + 1.4, c = map.country;
+  for (const x of [-half / 2 - 0.3, half / 2 + 0.6]) { f.part('box', x, 0, -0.1, 0.34, 7.6, 0.34, 0x8b9094, 'metal'); f.solid(x, -0.1, 0.4, 0.4, 6); }
+  for (const y of [6, 7.35]) f.part('box', 0.15, y, -0.1, wide, 0.2, 0.2, 0x8b9094, 'metal');
+  const panel = (x: number, w: number) => f.part('box', x, 5.55, 0.08, w, 2.1, 0.1, SIGN_GREEN, 'plain');
+  panel(-2.6, 7.2);
+  f.sign('km', ARROW.ahead, -5.4, 6.6, 0.16, 1.3, 1.1, false);
+  if (c?.isTrunk(s.axis, s.line)) {
+    const sign = s.to > s.from ? 1 : -1, at = (s.from + s.to) / 2, row = Math.round(map.lineAt(s.axis, s.line) / CITY_GAP), city = cityAhead(map, s.axis, row, at, sign), far = Math.abs((s.axis === 0 ? city.v : city.u) - at) - city.r;
+    f.sign('place', city.name, -1.9, 7.1, 0.16, 5, 1, false);
+    f.sign('km', Math.min(31, Math.max(1, Math.round(far / 1000))), -1.9, 6.05, 0.16, 2, 0.8, false);
+  } else f.sign('guide', 4, -1.9, 6.6, 0.16, 5, 0.96, false);
+  panel(4.6, 6);
+  f.sign('street', streetName(map.seed, end.crossing, end.line), 3.9, 6.6, 0.16, 4.2, 0.74, false);
+  f.sign('km', ARROW.right, 6.8, 6.6, 0.16, 1.2, 1, false);
+}
+/** On an avenue that meets a highway: which way leads where. */
+function highwayBoard(map: RoadMap, b: Block, k: SideIndex, length: number, out: BlockContent): void {
+  const end = endOf(map, b, k), s = b.sides[k]!;
+  if (!end || length < 70 || map.lineClass(end.crossing, end.line) !== 'highway') return;
+  const p = sidePoint(map, s, 1 - 42 / length, ROADS.avenue.half + 2.2), f = new Frame(out, p.x, p.z, Math.atan2(-p.dx, -p.dz), 1, 1), c = map.country;
+  for (const x of [-1.7, 1.7]) f.part('box', x, 0, -0.1, 0.12, 5.4, 0.12, 0x8b9094, 'metal');
+  const rows: [text: 'guide' | 'place', art: number, arrow: number | null][] = [['guide', 4, null]];
+  if (c?.isTrunk(end.crossing, end.line)) {
+    const at = map.lineAt(end.crossing === 0 ? 1 : 0, end.crossing === 0 ? end.j : end.i), q = map.point(end.crossing, end.line, at), row = Math.round(map.lineAt(end.crossing, end.line) / CITY_GAP);
+    // Right of the way traffic goes here.
+    const right = -p.dz * q.dx + p.dx * q.dz > 0 ? 1 : -1;
+    for (const [sign, arrow] of [[-right, ARROW.left], [right, ARROW.right]] as const) rows.push(['place', cityAhead(map, end.crossing, row, at, sign as 1 | -1).name, arrow]);
+  }
+  const high = rows.length * 0.8 + 0.2;
+  f.part('box', 0, 5.4 - high, -0.02, 4.7, high, 0.06, SIGN_GREEN, 'plain');
+  rows.forEach(([set, art, arrow], n) => {
+    const y = 5.3 - (n + 0.5) * 0.8, side = arrow === ARROW.left ? -1 : 1;
+    f.sign(set, art, arrow === null ? 0 : -side * 0.5, y, 0.03, 3.4, set === 'guide' ? 0.65 : 0.69, false);
+    if (arrow !== null) f.sign('km', arrow, side * 1.75, y, 0.03, 0.85, 0.69, false);
   });
 }
 
@@ -647,7 +755,7 @@ function junctionFurniture(map: RoadMap, i: number, j: number, out: CityChunk): 
 
 /** Everything in one chunk that is not road surface. */
 export function cityChunk(map: RoadMap, cx: number, cz: number): CityChunk {
-  const out: CityChunk = { blocks: [], wild: [], parts: [], props: [], signs: [], solids: [], signals: [], lamplight: CLASSIC.lamp }, { country } = map;
+  const out: CityChunk = { blocks: [], wild: [], parts: [], props: [], signs: [], solids: [], pools: [], signals: [], lamplight: CLASSIC.lamp }, { country } = map;
   for (const i of [cx * 2, cx * 2 + 1]) {
     const land = country?.land(i, cz) ?? 'urban';
     let fill: BlockContent;
@@ -667,6 +775,7 @@ export function cityChunk(map: RoadMap, cx: number, cz: number): CityChunk {
     out.props.push(...fill.props);
     out.signs.push(...fill.signs);
     out.solids.push(...fill.solids);
+    out.pools.push(...fill.pools);
     junctionFurniture(map, i, cz, out);
   }
   return out;

@@ -15,6 +15,8 @@ const DEPTH = `uniform sampler2D tDepth; uniform vec4 uLens; uniform vec2 uNearF
 
 /** What the last pass needs to know about this picture. */
 export interface Shot {
+  /** Light in the air, half size, or null. */
+  air: THREE.Texture | null;
   camera: THREE.PerspectiveCamera;
   /** The player's car: its place in the world, turned round, and its half size. What moves along with the camera is not smeared. */
   car: THREE.Matrix4;
@@ -87,12 +89,13 @@ export class Post {
     // Contact shadows: how much of the space in front of each point is closed off by things near it.
     this.corners = make({ ...room(), uPx: { value: new THREE.Vector2() }, uMany: { value: 1 } }, `varying vec2 vUv; ${DEPTH} uniform vec2 uPx; uniform float uMany;
       void main() {
-        float d = farAt(vUv);
+        // This picture has half the size, so its pixels lie exactly between four others. A nudge keeps rounding from choosing a different one in every row, which drew dark lines.
+        vec2 at = vUv + uPx * 0.25; float d = farAt(at);
         if (d > 160.0) { gl_FragColor = vec4(1.0, d, 0.0, 1.0); return; }
-        vec3 p = placeAt(vUv, d);
+        vec3 p = placeAt(at, d);
         // The flatter of the two neighbours on each side gives the direction of the surface.
         vec2 dx = vec2(uPx.x, 0.0), dy = vec2(0.0, uPx.y);
-        vec3 r = placeAt(vUv + dx, farAt(vUv + dx)) - p, l = p - placeAt(vUv - dx, farAt(vUv - dx)), u = placeAt(vUv + dy, farAt(vUv + dy)) - p, b = p - placeAt(vUv - dy, farAt(vUv - dy));
+        vec3 r = placeAt(at + dx, farAt(at + dx)) - p, l = p - placeAt(at - dx, farAt(at - dx)), u = placeAt(at + dy, farAt(at + dy)) - p, b = p - placeAt(at - dy, farAt(at - dy));
         vec3 n = normalize(cross(abs(r.z) < abs(l.z) ? r : l, abs(u.z) < abs(b.z) ? u : b));
         // A small radius for things close by, up to two metres further off.
         float reach = clamp(0.35 + d * 0.06, 0.35, 2.2), size = min(reach / (d * uLens.y * 2.0), 0.22);
@@ -101,7 +104,7 @@ export class Post {
         for (int k = 0; k < ways; k++) {
           float a = (float(k) + turn) * 6.28318 / float(ways); vec2 way = vec2(cos(a) * uLens.y / uLens.x, sin(a)) * size; float top = 0.0;
           for (int s = 0; s < steps; s++) {
-            float t = (float(s) + 0.35 + 0.6 * fract(turn * 7.0 + float(k) * 0.37)) / float(steps); vec2 q = vUv + way * t * t;
+            float t = (float(s) + 0.35 + 0.6 * fract(turn * 7.0 + float(k) * 0.37)) / float(steps); vec2 q = at + way * t * t;
             vec3 v = placeAt(q, farAt(q)) - p; float len = length(v);
             top = max(top, (dot(v, n) / (len + 1e-4) - 0.09) * (1.0 - smoothstep(reach * 0.6, reach * 1.35, len)));
           }
@@ -123,8 +126,9 @@ export class Post {
 
     this.out = make({
       tEye: { value: null }, uAdapt: { value: 0.5 }, ...room(), tIn: { value: null }, tGlow: { value: null }, tAo: { value: null }, uGlow: { value: 0 }, uSeed: { value: 0 }, uGrade: { value: this.grade }, uExposure: { value: 1 }, uShade: { value: this.shade }, uAo: { value: 0 },
+      tAir: { value: null }, uAirOn: { value: 0 },
       uBack: { value: this.back }, uCar: { value: new THREE.Matrix4() }, uView: { value: new THREE.Matrix4() }, uMotion: { value: 0 }, uCarFar: { value: 0 },
-    }, `varying vec2 vUv; uniform sampler2D tIn; uniform sampler2D tGlow; uniform sampler2D tAo; uniform sampler2D tEye; uniform float uAdapt; uniform float uGlow; uniform float uSeed; uniform vec3 uGrade; uniform float uExposure; uniform vec3 uShade; uniform float uAo;
+    }, `varying vec2 vUv; uniform sampler2D tIn; uniform sampler2D tGlow; uniform sampler2D tAo; uniform sampler2D tEye; uniform float uAdapt; uniform float uGlow; uniform float uSeed; uniform vec3 uGrade; uniform float uExposure; uniform vec3 uShade; uniform float uAo; uniform sampler2D tAir; uniform float uAirOn;
       uniform mat4 uBack; uniform mat4 uCar; uniform mat4 uView; uniform float uMotion; uniform float uCarFar; ${CLEAN} ${DEPTH}
       // Film curve after Hill, with the shoulder that keeps colours of bright lights.
       vec3 film(vec3 c) {
@@ -155,6 +159,12 @@ export class Post {
           }
         }
         if (uAo > 0.0) { float a = texture2D(tAo, vUv).r, bright = dot(c, vec3(0.3, 0.6, 0.1)) * uExposure; c *= mix(1.0, a, uAo * (1.0 - smoothstep(1.2, 5.0, bright))); }
+        if (uAirOn > 0.0) {
+          // Of the four coarse values around this pixel, those at its own distance count most, so nothing glows through an edge.
+          vec2 size = vec2(textureSize(tAir, 0)), q0 = vUv * size - 0.5, f0 = fract(q0); vec2 base = (floor(q0) + 0.5) / size; float dd = farAt(vUv), w0 = 0.0; vec3 air = vec3(0.0);
+          for (int i = 0; i < 4; i++) { vec2 o = vec2(i & 1, i >> 1); vec4 s = texture2D(tAir, base + o / size); vec2 b = mix(1.0 - f0, f0, o); float k = (b.x * b.y + 0.001) / (0.02 + abs(s.a - dd) / dd); air += s.rgb * k; w0 += k; }
+          c += air / w0;
+        }
         if (uGlow > 0.0) c = mix(c, texture2D(tGlow, vUv).rgb / ${LEVELS - 1}.0, uGlow);
         vec2 q = vUv - 0.5; c *= 1.0 - dot(q, q) * 0.42;
         // Half way to an even grey: dark places stay darker than bright ones.
@@ -249,6 +259,8 @@ export class Post {
     u.uGlow!.value = glow ? 0.1 * this.strength : 0;
     u.tAo!.value = this.ao[0]!.texture;
     u.uAo!.value = this.contact ? 0.92 : 0;
+    u.tAir!.value = shot.air;
+    u.uAirOn!.value = shot.air ? 1 : 0;
     u.uSeed!.value = shot.seed % 61;
     u.uExposure!.value = this.exposure;
     // The shutter stays open for the same time whatever the frame rate is.

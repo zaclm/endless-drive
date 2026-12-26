@@ -4,25 +4,35 @@ import type { EngineSound, GarageCar } from '../sim/car/garage.ts';
 import type { SettingsRegistry } from '../sim/core/settings.ts';
 
 const LOOP_RPM = 2000;
+/** Above everything anyone hears, so the cabin filter does nothing. */
+const OPEN = 20000;
 
 /** Owns the audio context and the volume mix. The radio joins the same mix in phase 3. */
 export class AudioMix {
   readonly ctx = new AudioContext({ latencyHint: 'interactive' });
   readonly master = this.ctx.createGain();
   readonly car = this.ctx.createGain();
+  /** What a closed car does to the sounds from outside it: duller and quieter. */
+  readonly cabinTone = new BiquadFilterNode(this.ctx, { type: 'lowpass', frequency: OPEN, Q: 0.4 });
+  readonly cabin = this.ctx.createGain();
+  /** 0 outside the car, up to 1 inside. The weather sounds use it too. */
+  muffle = 0;
+  private settings: SettingsRegistry;
 
   constructor(settings: SettingsRegistry) {
+    this.settings = settings;
     const group = 'Sound';
     settings.register(
       { id: 'sound.master', group, label: 'Overall volume', type: 'slider', default: 0.8, min: 0, max: 1, step: 0.02 },
       { id: 'sound.carOn', group, label: 'Engine and tyre sound', type: 'toggle', default: true },
       { id: 'sound.car', group, label: 'Engine and tyre volume', type: 'slider', default: 0.5, min: 0, max: 1, step: 0.02 },
+      { id: 'sound.cabin', group, label: 'Quieter inside the car', type: 'slider', default: 0.8, min: 0, max: 1, step: 0.05, hint: 'How much the cockpit shuts out the engine, road, wind and rain. 0 sounds the same as outside.' },
       { id: 'sound.horn', group, label: 'Horn and indicator sound', type: 'toggle', default: true },
     );
     const limiter = this.ctx.createDynamicsCompressor();
     limiter.threshold.value = -6;
     limiter.ratio.value = 8;
-    this.car.connect(this.master);
+    this.car.connect(this.cabinTone).connect(this.cabin).connect(this.master);
     this.master.connect(limiter).connect(this.ctx.destination);
     settings.bind('sound.master', (v) => this.fade(this.master, (v as number) ** 2));
     const car = () => this.fade(this.car, settings.bool('sound.carOn') ? settings.num('sound.car') ** 2 * 2 : 0);
@@ -31,6 +41,15 @@ export class AudioMix {
     // Browsers keep sound off until the player does something.
     const wake = () => { if (this.ctx.state === 'suspended') void this.ctx.resume(); };
     for (const e of ['pointerdown', 'keydown']) addEventListener(e, wake);
+  }
+
+  /** Tells the mix where the listener is, once per picture. */
+  sit(inside: boolean): void {
+    const muffle = inside ? this.settings.num('sound.cabin') : 0;
+    if (muffle === this.muffle) return;
+    this.muffle = muffle;
+    this.cabinTone.frequency.setTargetAtTime(OPEN * (420 / OPEN) ** muffle, this.ctx.currentTime, 0.06);
+    this.fade(this.cabin, lerp(1, 0.3, muffle), 0.06);
   }
 
   fade(node: GainNode, value: number, seconds = 0.05): void {
@@ -180,7 +199,7 @@ export class CarAudio {
     to(this.engine.playbackRate, rpm / LOOP_RPM);
     to(this.engineTone.frequency, lerp(s.dull, s.bright, r) + load * lerp(500, 2600, r) * (s.bright / 900));
     to(this.engineGain.gain, (0.16 + 0.2 * r + load * 0.3) * s.gain);
-    to(this.road.gain, v ** 1.3 * 0.5);
+    to(this.road.gain, v ** 1.3 * 0.42);
     to(this.roadTone.frequency, 160 + v * 900);
     to(this.squeal.gain, skid ** 1.5 * 0.9, 0.05);
     to(this.squealTone.frequency, 760 + v * 420 + skid * 160);

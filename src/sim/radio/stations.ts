@@ -13,9 +13,8 @@ export interface Station {
   added?: boolean;
 }
 
-const soma = (channel: string): string[] => [
-  `https://ice1.somafm.com/${channel}-128-mp3`, `https://ice2.somafm.com/${channel}-128-mp3`, `https://ice.somafm.com/${channel}`,
-];
+const swiss = (name: string): string[] => [`https://stream.srg-ssr.ch/m/${name}/mp3_128`, `https://stream.srg-ssr.ch/m/${name}/aacp_96`];
+const uk = (name: string): string[] => [`https://media-ssl.musicradio.com/${name}MP3`, `https://media-ssl.musicradio.com/${name}`];
 const paradise = (mix: string): string[] => [`https://stream.radioparadise.com/${mix}-128`, `https://stream.radioparadise.com/${mix}-192`];
 const fip = (name: string): string[] => [`https://icecast.radiofrance.fr/${name}-midfi.mp3`, `https://icecast.radiofrance.fr/${name}-hifi.aac`];
 
@@ -23,20 +22,20 @@ const stream = (id: string, name: string, genre: string, colour: string, urls: s
 
 /** Pop, rock and house first, then the rest. `npm run radio:check` shows which are on air. */
 export const STARTER_STATIONS: readonly Station[] = [
-  stream('soma-poptron', 'PopTron', 'Pop', '#ff5fa2', soma('poptron')),
+  stream('swiss-pop', 'Swiss Pop', 'Pop', '#ff5fa2', swiss('rsp')),
   stream('fip-pop', 'FIP Pop', 'Pop', '#ff8a5c', fip('fippop')),
-  stream('soma-u80s', 'Underground 80s', 'Pop', '#c86bff', soma('u80s')),
+  stream('heart-80s', 'Heart 80s', 'Pop', '#c86bff', uk('Heart80s')),
   stream('rp-rock', 'Radio Paradise Rock', 'Rock', '#e8503a', paradise('rock')),
   stream('fip-rock', 'FIP Rock', 'Rock', '#d9343f', fip('fiprock')),
-  stream('soma-seventies', 'Left Coast 70s', 'Rock', '#e0a03c', soma('seventies')),
-  stream('soma-beatblender', 'Beat Blender', 'House', '#31c6b7', soma('beatblender')),
-  stream('soma-thetrip', 'The Trip', 'House', '#4a8bff', soma('thetrip')),
+  stream('rockantenne-classic', 'Rock Antenne Classics', 'Rock', '#e0a03c', ['https://stream.rockantenne.de/classic-perlen/stream/mp3', 'https://stream.rockantenne.de/classic-perlen/stream/aacp']),
+  stream('1fm-deephouse', '1.FM Deep House', 'House', '#31c6b7', ['https://strmreg.1.fm/deephouse_mobile_mp3', 'https://strm112.1.fm/deephouse_mobile_mp3']),
+  stream('capital-dance', 'Capital Dance', 'House', '#4a8bff', uk('CapitalDance')),
   stream('fip-electro', 'FIP Electro', 'House', '#38d1ff', fip('fipelectro')),
-  stream('soma-groovesalad', 'Groove Salad', 'Chill', '#7bd45a', soma('groovesalad')),
+  stream('smooth-chill', 'Smooth Chill', 'Chill', '#7bd45a', uk('Chill')),
   stream('rp-main', 'Radio Paradise', 'Chill', '#59b28c', ['https://stream.radioparadise.com/mp3-128', 'https://stream.radioparadise.com/mp3-192']),
   stream('fip-hiphop', 'FIP Hip-Hop', 'Hip-hop', '#f2c230', fip('fiphiphop')),
-  stream('soma-fluid', 'Fluid', 'Hip-hop', '#9a8cff', soma('fluid')),
-  stream('soma-sonicuniverse', 'Sonic Universe', 'Jazz', '#c99a5b', soma('sonicuniverse')),
+  stream('capital-xtra', 'Capital XTRA', 'Hip-hop', '#9a8cff', uk('CapitalXTRANational')),
+  stream('swiss-jazz', 'Swiss Jazz', 'Jazz', '#c99a5b', swiss('rsj')),
   stream('fip-jazz', 'FIP Jazz', 'Jazz', '#b07a4a', fip('fipjazz')),
 ];
 

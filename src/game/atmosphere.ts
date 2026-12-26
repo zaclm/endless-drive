@@ -115,14 +115,14 @@ export class Atmosphere {
     view.ambient.color.setRGB(...s.ambientSky);
     view.ambient.groundColor.setRGB(...s.ambientGround);
     // By day the whole sky lights the shade, not just the part above.
-    view.ambient.intensity = 1.6 + 0.85 * (1 - s.night) + this.flash * 3.5 * (0.3 + s.night);
+    view.ambient.intensity = 1.6 + 0.6 * (1 - s.night) + this.flash * 3.5 * (0.3 + s.night);
     const lit = this.flash * 0.22;
     view.fog.color.setRGB(s.horizon[0] + lit * 0.85, s.horizon[1] + lit * 0.92, s.horizon[2] + lit);
     view.fog.near = visibility(fog);
-    view.post.exposure = lerp(1.5, 1.15, s.night);
+    view.post.exposure = lerp(1.62, 1.15, s.night);
     view.sun.intensity = s.lightPower * 1.45;
     const power = s.lightPower * Math.max(0, view.sunward.y * 0.5 + 0.3);
-    u.uBounce.value.setRGB(...s.ambientGround).multiplyScalar(0.9).add(this.tint.setRGB(...s.ambientSky).multiplyScalar(0.3)).add(this.tint.copy(this.light).multiplyScalar(power * 0.16));
+    u.uBounce.value.setRGB(...s.ambientGround).multiplyScalar(0.9).add(this.tint.setRGB(...s.ambientSky).multiplyScalar(0.3)).add(this.tint.copy(this.light).multiplyScalar(power * 0.5));
     u.uWallLight.value.setRGB(...s.ambientSky).multiplyScalar(0.55).add(this.tint.setRGB(...s.horizon).multiplyScalar(0.35));
     u.uWallSun.value.copy(this.light).multiplyScalar(s.lightPower * 0.3);
 
@@ -143,6 +143,7 @@ export class Atmosphere {
     u.uSunDir.value.set(...s.sun);
     u.uOrigin.value.set(wrap(origin.x), wrap(origin.z));
     d.uDrift.value.set(this.drift.x % 1000, this.drift.z % 1000);
+    view.sky.clouds.set(w.cloud, this.drift, view.sunward);
     d.uFlash.value = this.flash;
     if (this.strike) d.uBolt.value.set(this.strike.bearing, this.strike.distance < 3000 ? 1 : 0, (this.strike.seed % 997) / 997, 0);
     view.wet = settings.bool('weather.reflections') ? w.wet : 0;

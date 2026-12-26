@@ -13,7 +13,7 @@ export function registerPresets(settings: SettingsRegistry): void {
   );
 }
 
-const VERSION = '3';
+const VERSION = '4';
 
 /** Presets on top of the single graphics settings, and the automatic resolution. Create it after every feature has registered. */
 export class Graphics {

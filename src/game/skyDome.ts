@@ -2,13 +2,15 @@ import * as THREE from 'three';
 import type { SkyState } from '../sim/weather/sky.ts';
 import { airUniforms, GLOW } from './air.ts';
 import { MIRROR_LAYER } from './casters.ts';
+import { Clouds, PANO } from './clouds.ts';
 
 const FRAGMENT = /* glsl */ `
   varying vec3 vDir;
   uniform vec3 uZenith; uniform vec3 uHorizon; uniform vec3 uGlow; uniform vec3 uSunDir; uniform vec3 uMoonDir; uniform vec3 uCloudLit; uniform vec3 uCloudDark; uniform vec3 uFloor;
   uniform float uStars; uniform float uCloud; uniform float uSunDisc; uniform float uMoonDisc; uniform float uTime; uniform float uFlash; uniform float uPlain; uniform float uMurk; uniform vec2 uDrift; uniform vec4 uBolt;
-  uniform sampler2D uNoise;
+  uniform sampler2D uNoise; uniform sampler2D tPanoA; uniform sampler2D tPanoB; uniform float uPanoMix; uniform float uPano; uniform vec3 uCloudSun; uniform vec3 uCloudSky;
   ${GLOW}
+  ${PANO}
   float hash3(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
   void main() {
     vec3 d = normalize(vDir);
@@ -37,13 +39,25 @@ const FRAGMENT = /* glsl */ `
       c += vec3(0.95, 0.96, 1.0) * uMoonDisc * (1.5 * spots * (1.0 - smoothstep(0.93, 1.0, r)) + 0.05 * exp(-max(r - 1.0, 0.0) * 0.35));
     }
     c += vec3(1.0, 0.8, 0.55) * uSunDisc * (smoothstep(0.99985, 0.99994, toSun) * 24.0 + 0.5 * pow(toSun, 900.0));
+    if (uPano > 0.5 && d.y > 0.0) {
+      // Clouds with volume, painted ahead of time; see clouds.ts.
+      vec2 at = panoAt(d); vec4 s = vec4(0.0);
+      // Four taps a pixel apart take the grain out of the painting.
+      for (int k = 0; k < 4; k++) { vec2 e = at + (vec2(k & 1, k >> 1) - 0.5) * 0.00075; s += mix(texture2D(tPanoA, e), texture2D(tPanoB, e), uPanoMix) * 0.25; }
+      float gone = 1.0 - s.a;
+      vec3 puff = uCloudSun * s.r + uCloudSky * s.g + uGlow * sunSide(d, uSunDir) * 0.5 * s.g;
+      // The further away, the more air lies in front.
+      puff = mix(puff, c * gone, clamp(1.0 - exp(-max(s.b - 0.5, 0.0) * 0.32), 0.0, 0.85));
+      c = mix(c, c * s.a + puff, 1.0 - uMurk);
+      if (uFlash > 0.0) c += vec3(0.62, 0.7, 1.0) * uFlash * gone * 0.4;
+    }
     // Clouds on a flat layer overhead.
     vec2 p = d.xz / (h + 0.14) * 0.075 + uDrift;
     float n = texture2D(uNoise, p).r * 0.58 + texture2D(uNoise, p * 2.3 + 0.4).g * 0.27 + texture2D(uNoise, p * 6.1).b * 0.15;
     vec2 to = normalize(uSunDir.xz + 1e-4) * 0.012;
     float n2 = texture2D(uNoise, p + to).r * 0.58 + texture2D(uNoise, (p + to) * 2.3 + 0.4).g * 0.27 + 0.075;
     float edge = mix(0.74, 0.24, uCloud);
-    float dense = smoothstep(edge, edge + 0.2, n) * smoothstep(0.0, 0.16, h) * (1.0 - uMurk);
+    float dense = smoothstep(edge, edge + 0.2, n) * smoothstep(0.0, 0.16, h) * (1.0 - uMurk) * (1.0 - uPano);
     float light = clamp(0.5 + (n - n2) * 3.2 - (n - edge) * 0.55, 0.0, 1.0);
     c = mix(c, mix(uCloudDark, uCloudLit, light), dense * 0.94);
     if (uFlash > 0.0) {
@@ -58,7 +72,9 @@ const FRAGMENT = /* glsl */ `
 /** The painted sky, drawn first behind everything, and a blurred copy of it for reflections. */
 export class SkyDome {
   readonly mesh: THREE.Mesh;
+  readonly clouds = new Clouds();
   readonly uniforms = {
+    ...this.clouds.uniforms, uCloudSun: { value: new THREE.Color() }, uCloudSky: { value: new THREE.Color() },
     uZenith: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() }, uGlow: airUniforms.uGlow, uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uMoonDir: { value: new THREE.Vector3(0, 1, 0) },
     uCloudLit: { value: new THREE.Color() }, uCloudDark: { value: new THREE.Color() }, uFloor: { value: new THREE.Color() },
     uStars: { value: 0 }, uCloud: { value: 0 }, uSunDisc: { value: 1 }, uMoonDisc: { value: 0 }, uTime: airUniforms.uTime, uFlash: { value: 0 }, uPlain: { value: 0 }, uMurk: { value: 0 },
@@ -106,6 +122,9 @@ export class SkyDome {
     const day = Math.min(1, s.lightPower / 3) * (1 - s.night);
     u.uCloudLit.value.setRGB(s.horizon[0] * 1.15 + light.r * day * 0.4 + s.glow[0] * 0.45, s.horizon[1] * 1.15 + light.g * day * 0.4 + s.glow[1] * 0.45, s.horizon[2] * 1.15 + light.b * day * 0.4 + s.glow[2] * 0.5);
     u.uCloudDark.value.setRGB(s.horizon[0] * 0.62 + s.zenith[0] * 0.2, s.horizon[1] * 0.62 + s.zenith[1] * 0.2, s.horizon[2] * 0.64 + s.zenith[2] * 0.2);
+    // Sunlight and skylight on the clouds with volume. In the last light they take the colour of the glow.
+    u.uCloudSun.value.copy(light).multiplyScalar(s.lightPower * 0.62);
+    u.uCloudSky.value.setRGB(s.zenith[0] * 0.55 + s.horizon[0] * 0.5, s.zenith[1] * 0.55 + s.horizon[1] * 0.5, s.zenith[2] * 0.5 + s.horizon[2] * 0.5);
     u.uFloor.value.setRGB(s.ambientGround[0] * 0.2, s.ambientGround[1] * 0.2, s.ambientGround[2] * 0.2);
   }
 

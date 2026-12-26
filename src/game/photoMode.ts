@@ -124,9 +124,8 @@ export class PhotoMode {
   /** Draws the picture once more, larger if wanted, and hands it to the browser as a download. */
   async save(): Promise<Blob | null> {
     const { view } = this, scale = this.settings.bool('photo.large') ? 2 : 1;
-    view.zoomOutput(scale);
-    view.render(1);
-    const blob = await new Promise<Blob | null>((done) => { view.canvas.toBlob(done, 'image/png'); view.zoomOutput(1); });
+    view.still(scale);
+    const blob = await new Promise<Blob | null>((done) => { view.canvas.toBlob(done, 'image/png'); view.live(); });
     if (!blob) { this.note.textContent = 'The picture could not be saved. Try without double size.'; return null; }
     const link = el('a', { href: URL.createObjectURL(blob), download: `${this.name}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png` });
     link.click();

@@ -41,14 +41,17 @@ export const CITY_PARS = /* glsl */ `
     return textureLod(uCity, vec2(q.x, -q.y) + 0.5, lod) * smoothstep(0.0, 0.03, min(e.x, e.y));
   }
   /** Share of the sky a surface sees between the buildings around it: 1 in the open, near 0 in a narrow alley. */
+  vec3 gTown = vec3(1.0);
   float skySeen(vec3 at, vec3 n) {
-    float hidden = 0.0; vec2 out2 = n.xz;
+    float hidden = 0.0; vec2 out2 = n.xz; vec4 town = vec4(0.0);
     for (int k = 0; k < 3; k++) {
       float r = k == 0 ? 7.0 : k == 1 ? 18.0 : 46.0;
-      float h = max(cityOver(at.xz + out2 * r * 0.95, k == 0 ? 2.6 : k == 1 ? 4.0 : 5.3).a - at.y, 0.0) / (r * 1.5);
-      float o = h * h / (1.0 + h * h);
+      vec4 there = cityOver(at.xz + out2 * r * 0.95, k == 0 ? 2.6 : k == 1 ? 4.0 : 5.3); float h = max(there.a - at.y, 0.0) / (r * 1.5);
+      float o = h * h / (1.0 + h * h); town += vec4(there.rgb, 1.0) * o;
       hidden = 1.0 - (1.0 - hidden) * (1.0 - o * (k == 0 ? 0.55 : k == 1 ? 0.6 : 0.5));
     }
+    // Light that comes back from the houses around carries their colour.
+    vec3 tint = town.rgb / max(town.a, 0.001); gTown = mix(vec3(1.0), clamp(tint / 0.34, 0.45, 1.9), smoothstep(0.0, 0.35, town.a));
     return 1.0 - hidden;
   }
   /** What a mirror at this place shows of the buildings: their colour, and in the last number how much of the sky they hide. */

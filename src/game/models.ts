@@ -6,7 +6,7 @@ export interface Part { geometry: THREE.BufferGeometry; groups: PartInfo['groups
 export interface Model { name: string; parts: Map<string, Part>; info: Record<string, number> }
 
 /** Materials of the cars and of their cabins, in the order used by art/cars.py and art/cabins.py. */
-export const CAR_STUFF = ['paint', 'gap', 'trim', 'gloss', 'chrome', 'glass', 'lens', 'head', 'red', 'tail', 'left', 'right', 'rubber', 'rim', 'steel', 'caliper', 'plate', 'mirror', 'liner', 'cloth', 'reverse', 'amber'] as const;
+export const CAR_STUFF = ['paint', 'gap', 'trim', 'gloss', 'chrome', 'glass', 'lens', 'head', 'red', 'tail', 'left', 'right', 'rubber', 'rim', 'steel', 'caliper', 'plate', 'mirror', 'liner', 'cloth', 'reverse', 'amber', 'pocket', 'mesh'] as const;
 export const CABIN_STUFF = ['dash', 'soft', 'lining', 'accent', 'gloss', 'black', 'chrome', 'carpet', 'cloth', 'thread', 'mirror', 'metal', 'red', 'belt'] as const;
 
 const models = new Map<string, Model>();

@@ -38,6 +38,8 @@ export class RainStreaks {
           vC = vec4(light, smoothstep(1.3, 3.0, dist) * (1.0 - smoothstep(0.32, 0.5, length(to.xz) / uBox.x)) * (0.16 + 0.16 * aSeed.w));
           gl_Position = projectionMatrix * viewMatrix * vec4(at, 1.0);
         }`,
+      // Where drops fall the picture's alpha goes down, which tells the film not to average them away.
+      blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
       fragmentShader: 'varying vec4 vC; void main() { gl_FragColor = vC; }',
     }));
     this.mesh.frustumCulled = false;

@@ -15,6 +15,13 @@ export class CameraRig {
   readonly hood = new THREE.Vector3(0, 0.5, 0.75);
   readonly eye = new THREE.Vector3(0.36, 0.45, -0.02);
   private yaw: number | null = null;
+  /** The face of somebody you talk to, in drawing coordinates. The camera goes over to them, and back afterwards. */
+  focus: { x: number; y: number; z: number } | null = null;
+  private close = 0;
+  private face = new THREE.Vector3();
+  private there = new THREE.Vector3();
+  private facing = new THREE.Quaternion();
+  private aim = new THREE.Matrix4();
   private lookYaw = 0;
   private lookPitch = 0;
   private drag = { on: false, idle: 0 };
@@ -68,8 +75,24 @@ export class CameraRig {
       }
     }
 
-    const fov = this.settings.num('camera.fov') + (this.settings.bool('camera.speedFov') ? fast * 14 : 0);
+    this.close = this.focus ? lerp(this.close, 1, ease(3.2, dt)) : lerp(this.close, 0, ease(4, dt));
+    if (this.focus) this.face.set(this.focus.x, this.focus.y, this.focus.z);
+    if (!this.focus && this.close < 0.003) this.close = 0;
+    const talk = this.mode === 'cockpit' ? 0 : this.close * this.close * (3 - 2 * this.close);
+    const fov = lerp(this.settings.num('camera.fov') + (this.settings.bool('camera.speedFov') ? fast * 14 : 0), 40, talk);
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
+    this.drive(cam, pos, quat, carYaw, fast, dt);
+    if (talk === 0) return;
+    // Beside the car, a little to one side of them, with room below for what they say.
+    const { face, there } = this, side = Math.atan2(pos.x - face.x, pos.z - face.z) + 0.32 + this.lookYaw * 0.6, far = clamp(Math.hypot(pos.x - face.x, pos.z - face.z) - 1.1, 1.9, 2.7);
+    there.set(face.x + Math.sin(side) * far, face.y + 0.12 + this.lookPitch * 0.4, face.z + Math.cos(side) * far);
+    this.facing.setFromRotationMatrix(this.aim.lookAt(there, this.tmp.set(face.x, face.y - 0.24, face.z), cam.up.set(0, 1, 0)));
+    cam.position.lerp(there, talk);
+    cam.quaternion.slerp(this.facing, talk);
+  }
+
+  /** Where the camera is while you drive. */
+  private drive(cam: THREE.PerspectiveCamera, pos: THREE.Vector3, quat: THREE.Quaternion, carYaw: number, fast: number, dt: number): void {
 
     if (this.mode === 'chase') {
       if (this.yaw === null) this.yaw = carYaw;
@@ -85,7 +108,11 @@ export class CameraRig {
     this.yaw = null;
     const eye = this.mode === 'hood' ? this.tmp.copy(this.hood) : this.tmp.copy(this.eye).setY(this.eye.y + this.settings.num('cockpit.seat') / 100);
     cam.position.copy(eye.applyQuaternion(quat).add(pos));
-    cam.quaternion.copy(quat).multiply(this.turn.setFromEuler(this.euler.set(this.lookPitch - 0.035, Math.PI + this.lookYaw, 0, 'YXZ')));
+    cam.quaternion.copy(quat).multiply(this.turn.setFromEuler(this.euler.set(this.lookPitch - 0.035, Math.PI + this.lookYaw + this.glance(pos, carYaw), 0, 'YXZ')));
+  }
+  /** From the driver's seat you only turn your head to them. */
+  private glance(pos: THREE.Vector3, carYaw: number): number {
+    return this.mode !== 'cockpit' || !this.close ? 0 : clamp(wrapAngle(Math.atan2(this.face.x - pos.x, this.face.z - pos.z) - carYaw), -1.9, 1.9) * this.close;
   }
   private turn = new THREE.Quaternion();
   private euler = new THREE.Euler();

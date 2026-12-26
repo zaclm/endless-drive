@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SHARE, Temporal } from './temporal.ts';
 
 const LEVELS = 6;
 /**
@@ -12,6 +13,17 @@ const quadVertex = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4
 const DEPTH = `uniform sampler2D tDepth; uniform vec4 uLens; uniform vec2 uNearFar;
   float farAt(vec2 uv) { float z = textureLod(tDepth, uv, 0.0).r * 2.0 - 1.0; return 2.0 * uNearFar.x * uNearFar.y / (uNearFar.y + uNearFar.x - z * (uNearFar.y - uNearFar.x)); }
   vec3 placeAt(vec2 uv, float d) { return vec3((uv * 2.0 - 1.0) * uLens.xy * d, -d); }`;
+
+/** Contact shadows and light in the air, laid over the picture. */
+const LIGHTEN = /* glsl */ `
+        if (uAo > 0.0) { float a = texture2D(tAo, vUv).r, bright = dot(c, vec3(0.3, 0.6, 0.1)) * uExposure; c *= mix(1.0, a, uAo * (1.0 - smoothstep(1.2, 5.0, bright))); }
+        if (uAirOn > 0.0) {
+          // Of the four coarse values around this pixel, those at its own distance count most, so nothing glows through an edge.
+          vec2 size = vec2(textureSize(tAir, 0)), q0 = vUv * size - 0.5, f0 = fract(q0); vec2 base = (floor(q0) + 0.5) / size; float dd = farAt(vUv), w0 = 0.0; vec3 air = vec3(0.0);
+          for (int i = 0; i < 4; i++) { vec2 o = vec2(i & 1, i >> 1); vec4 s = texture2D(tAir, base + o / size); vec2 b = mix(1.0 - f0, f0, o); float k = (b.x * b.y + 0.001) / (0.02 + abs(s.a - dd) / dd); air += s.rgb * k; w0 += k; }
+          c += air / w0;
+        }
+`;
 
 /** What the last pass needs to know about this picture. */
 export interface Shot {
@@ -33,6 +45,10 @@ export class Post {
   contact = 2;
   /** Smear of motion, 0 to 1. */
   motion = 0.5;
+  /** Builds the picture from several smaller ones; see temporal.ts. */
+  film = false;
+  /** From full-sized ones instead, for a picture to keep. */
+  whole = false;
   /** Smooths what is left of jagged edges and sharpens the rest. */
   smooth = true;
   readonly target: THREE.WebGLRenderTarget;
@@ -58,6 +74,9 @@ export class Post {
   private meter: THREE.ShaderMaterial;
   private eye = [0, 1].map(() => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }));
   private edges: THREE.ShaderMaterial;
+  private lay: THREE.ShaderMaterial;
+  private laid = new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType, depthBuffer: false });
+  private temporal: Temporal;
   private lens = new THREE.Vector4();
   private nearFar = new THREE.Vector2();
   private was = new THREE.Matrix4();
@@ -76,6 +95,9 @@ export class Post {
       new THREE.ShaderMaterial({ uniforms, vertexShader: quadVertex, fragmentShader, depthTest: false, depthWrite: false, toneMapped: false, ...extra });
     const room = () => ({ tDepth: { value: this.target.depthTexture }, uLens: { value: this.lens }, uNearFar: { value: this.nearFar } });
 
+    this.temporal = new Temporal(quadVertex, DEPTH, room);
+    this.lay = make({ ...room(), tIn: { value: null }, tAo: { value: null }, uAo: { value: 0 }, tAir: { value: null }, uAirOn: { value: 0 }, uExposure: { value: 1 } }, `varying vec2 vUv; uniform sampler2D tIn; uniform sampler2D tAo; uniform float uAo; uniform float uExposure; uniform sampler2D tAir; uniform float uAirOn; ${CLEAN} ${DEPTH}
+      void main() { vec4 s = texture2D(tIn, vUv); vec3 c = clean(s.rgb); ${LIGHTEN} gl_FragColor = vec4(c, clamp(s.a, 0.0, 1.0)); }`);
     this.down = make({ tIn: { value: null }, uPx: { value: new THREE.Vector2() } }, `varying vec2 vUv; uniform sampler2D tIn; uniform vec2 uPx; ${CLEAN}
       void main() { vec3 c = vec3(0.0);
         c += min(clean(texture2D(tIn, vUv).rgb), vec3(60.0)) * 0.25;
@@ -142,8 +164,9 @@ export class Post {
         float d = 1.0;
         if (uMotion > 0.0) {
           d = farAt(vUv);
-          vec3 v = placeAt(vUv, min(d, 600.0)), w = (uView * vec4(v, 1.0)).xyz, own = abs((uCar * vec4(w, 1.0)).xyz);
-          if (own.x > 1.25 || own.y > 1.6 || own.z > 2.9) {
+          vec3 v = placeAt(vUv, min(d, 600.0)), w = (uView * vec4(v, 1.0)).xyz, mine = (uCar * vec4(w, 1.0)).xyz, own = abs(mine);
+          // The road under and beside the car runs past like any other.
+          if (own.x > 1.25 || own.y > 1.6 || own.z > 2.9 || mine.y < -0.42) {
             vec4 q = uBack * vec4(w, 1.0); vec2 move = (vUv - (q.xy / q.w * 0.5 + 0.5)) * uMotion;
             float len = length(move);
             if (len > 0.0012) {
@@ -158,13 +181,7 @@ export class Post {
             }
           }
         }
-        if (uAo > 0.0) { float a = texture2D(tAo, vUv).r, bright = dot(c, vec3(0.3, 0.6, 0.1)) * uExposure; c *= mix(1.0, a, uAo * (1.0 - smoothstep(1.2, 5.0, bright))); }
-        if (uAirOn > 0.0) {
-          // Of the four coarse values around this pixel, those at its own distance count most, so nothing glows through an edge.
-          vec2 size = vec2(textureSize(tAir, 0)), q0 = vUv * size - 0.5, f0 = fract(q0); vec2 base = (floor(q0) + 0.5) / size; float dd = farAt(vUv), w0 = 0.0; vec3 air = vec3(0.0);
-          for (int i = 0; i < 4; i++) { vec2 o = vec2(i & 1, i >> 1); vec4 s = texture2D(tAir, base + o / size); vec2 b = mix(1.0 - f0, f0, o); float k = (b.x * b.y + 0.001) / (0.02 + abs(s.a - dd) / dd); air += s.rgb * k; w0 += k; }
-          c += air / w0;
-        }
+        ${LIGHTEN}
         if (uGlow > 0.0) c = mix(c, texture2D(tGlow, vUv).rgb / ${LEVELS - 1}.0, uGlow);
         vec2 q = vUv - 0.5; c *= 1.0 - dot(q, q) * 0.42;
         // Half way to an even grey: dark places stay darker than bright ones.
@@ -181,12 +198,12 @@ export class Post {
       }`);
 
     // Finds edges that are still stepped and blends along them, then sharpens what is flat.
-    this.edges = make({ tIn: { value: null }, uPx: { value: new THREE.Vector2() }, uSharp: { value: 0.35 } }, `varying vec2 vUv; uniform sampler2D tIn; uniform vec2 uPx; uniform float uSharp;
+    this.edges = make({ tIn: { value: null }, uPx: { value: new THREE.Vector2() }, uSharp: { value: 0.35 }, uBlend: { value: 1 } }, `varying vec2 vUv; uniform sampler2D tIn; uniform vec2 uPx; uniform float uSharp; uniform float uBlend;
       void main() {
         vec4 m = texture2D(tIn, vUv);
         vec4 n = texture2D(tIn, vUv + vec2(0.0, uPx.y)), s = texture2D(tIn, vUv - vec2(0.0, uPx.y)), e = texture2D(tIn, vUv + vec2(uPx.x, 0.0)), w = texture2D(tIn, vUv - vec2(uPx.x, 0.0));
         float hi = max(m.a, max(max(n.a, s.a), max(e.a, w.a))), lo = min(m.a, min(min(n.a, s.a), min(e.a, w.a))), range = hi - lo;
-        if (range < max(0.045, hi * 0.125)) {
+        if (uBlend < 0.5 || range < max(0.045, hi * 0.125)) {
           vec3 low = min(m.rgb, min(min(n.rgb, s.rgb), min(e.rgb, w.rgb))), high = max(m.rgb, max(max(n.rgb, s.rgb), max(e.rgb, w.rgb)));
           vec3 sharp = m.rgb + (m.rgb * 4.0 - n.rgb - s.rgb - e.rgb - w.rgb) * uSharp;
           gl_FragColor = vec4(clamp(sharp, low - 0.03, high + 0.03), 1.0); return;
@@ -202,17 +219,23 @@ export class Post {
     this.scene.add(this.quad);
   }
 
+  /** Size of the picture that is shown. While films are built from smaller pictures, those are smaller. */
   setSize(w: number, h: number): void {
-    this.target.setSize(w, h);
+    const k = this.film && !this.whole ? SHARE : 1, [sw, sh] = [Math.max(8, Math.round(w * k)), Math.max(8, Math.round(h * k))];
+    this.target.setSize(sw, sh);
+    if (this.film) { this.temporal.setSize(w, h); this.laid.setSize(sw, sh); }
     this.mips.forEach((m, i) => m.setSize(Math.max(2, w >> (i + 1)), Math.max(2, h >> (i + 1))));
-    for (const a of this.ao) a.setSize(Math.max(2, w >> 1), Math.max(2, h >> 1));
+    for (const a of this.ao) a.setSize(Math.max(2, sw >> 1), Math.max(2, sh >> 1));
     this.ldr.setSize(w, h);
   }
   /** The next picture has nothing to do with the last one. */
-  cut(): void { this.wasAt.x = Infinity; this.adapted = false; }
+  cut(): void { this.wasAt.x = Infinity; this.adapted = false; this.temporal.cut(); }
+  /** Around drawing the world: a film needs every picture a hair's breadth beside the last. */
+  begin(camera: THREE.PerspectiveCamera): void { if (this.film) this.temporal.begin(camera, this.target.width, this.target.height); }
+  end(camera: THREE.PerspectiveCamera): void { if (this.film) this.temporal.end(camera); }
   private adapted = false;
   /** The drawing origin moved by this much. */
-  shift(x: number, z: number): void { if (Number.isFinite(this.wasAt.x)) { this.was.multiply(this.now.makeTranslation(x, 0, z)); this.wasAt.x -= x; this.wasAt.z -= z; } }
+  shift(x: number, z: number): void { if (Number.isFinite(this.wasAt.x)) { this.was.multiply(this.now.makeTranslation(x, 0, z)); this.wasAt.x -= x; this.wasAt.z -= z; this.temporal.shiftWorld(x, z); } }
 
   private pass(renderer: THREE.WebGLRenderer, material: THREE.ShaderMaterial, from: THREE.WebGLRenderTarget, to: THREE.WebGLRenderTarget | null): void {
     if (material.uniforms.tIn) material.uniforms.tIn.value = from.texture;
@@ -227,7 +250,32 @@ export class Post {
     renderer.autoClear = false;
     this.lens.set(tan * camera.aspect, tan, 0, 0);
     this.nearFar.set(camera.near, camera.far);
-    this.pass(renderer, this.down, this.target, m[0]!);
+    if (this.contact) {
+      this.corners.uniforms.uMany!.value = this.contact > 1 ? 1 : 0;
+      this.pass(renderer, this.corners, this.target, this.ao[0]!);
+      for (const [x, y, from, to] of [[1, 0, 0, 1], [0, 1, 1, 0]] as const) { this.blur.uniforms.uWay!.value.set(x, y); this.pass(renderer, this.blur, this.ao[from]!, this.ao[to]!); }
+    }
+    // Where each point was in the last picture.
+    this.now.copy(camera.projectionMatrix).multiply(camera.matrixWorldInverse);
+    this.at.setFromMatrixPosition(camera.matrixWorld);
+    const near = this.at.distanceTo(this.wasAt) < 6, same = near && shot.dt > 0;
+    this.back.copy(this.was);
+    this.was.copy(this.now);
+    this.wasAt.copy(this.at);
+    const lighten = (u: Record<string, THREE.IUniform>, on: boolean) => {
+      u.tAo!.value = this.ao[0]!.texture;
+      u.uAo!.value = on && this.contact ? 0.92 : 0;
+      u.tAir!.value = shot.air;
+      u.uAirOn!.value = on && shot.air ? 1 : 0;
+      u.uExposure!.value = this.exposure;
+    };
+    let picture = this.target;
+    if (this.film) {
+      lighten(this.lay.uniforms, true);
+      this.pass(renderer, this.lay, this.target, this.laid);
+      picture = this.temporal.resolve((q, to) => this.pass(renderer, q, this.laid, to), this.laid.texture, { x: this.target.width, y: this.target.height }, camera, this.back, shot.car, near);
+    }
+    this.pass(renderer, this.down, picture, m[0]!);
     const glow = this.bloom && this.strength > 0;
     if (glow) {
       for (let i = 1; i < LEVELS; i++) this.pass(renderer, this.down, m[i - 1]!, m[i]!);
@@ -241,34 +289,19 @@ export class Post {
     this.eye.reverse();
     this.adapted = true;
     this.out.uniforms.tEye!.value = next.texture;
-    if (this.contact) {
-      this.corners.uniforms.uMany!.value = this.contact > 1 ? 1 : 0;
-      this.pass(renderer, this.corners, this.target, this.ao[0]!);
-      for (const [x, y, from, to] of [[1, 0, 0, 1], [0, 1, 1, 0]] as const) { this.blur.uniforms.uWay!.value.set(x, y); this.pass(renderer, this.blur, this.ao[from]!, this.ao[to]!); }
-    }
-    // Where each point was in the last picture.
-    this.now.copy(camera.projectionMatrix).multiply(camera.matrixWorldInverse);
-    this.at.setFromMatrixPosition(camera.matrixWorld);
-    const same = this.at.distanceTo(this.wasAt) < 6 && shot.dt > 0;
-    this.back.copy(this.was);
-    this.was.copy(this.now);
-    this.wasAt.copy(this.at);
-
     const u = this.out.uniforms;
+    lighten(u, !this.film);
     u.tGlow!.value = m[1]!.texture;
     u.uGlow!.value = glow ? 0.1 * this.strength : 0;
-    u.tAo!.value = this.ao[0]!.texture;
-    u.uAo!.value = this.contact ? 0.92 : 0;
-    u.tAir!.value = shot.air;
-    u.uAirOn!.value = shot.air ? 1 : 0;
     u.uSeed!.value = shot.seed % 61;
-    u.uExposure!.value = this.exposure;
     // The shutter stays open for the same time whatever the frame rate is.
     u.uMotion!.value = same && this.motion > 0 ? Math.min(3, (this.motion * 0.02) / shot.dt) : 0;
     u.uCar!.value.copy(shot.car);
     u.uCarFar!.value = this.at.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(shot.car).length() + 2.4;
     u.uView!.value.copy(camera.matrixWorld);
-    this.pass(renderer, this.out, this.target, this.smooth ? this.ldr : null);
+    this.pass(renderer, this.out, picture, this.smooth ? this.ldr : null);
+    this.edges.uniforms.uBlend!.value = this.film ? 0 : 1;
+    this.edges.uniforms.uSharp!.value = this.film ? 0.5 : 0.35;
     if (this.smooth) this.pass(renderer, this.edges, this.ldr, null);
     renderer.autoClear = clear;
   }

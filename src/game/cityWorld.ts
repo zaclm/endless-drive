@@ -2,7 +2,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { SettingsRegistry } from '../sim/core/settings.ts';
 import { buildGroundMesh, GROUND_INDEX, GROUND_VERTS, GroundBuffer, kerbShape } from '../sim/world/blockMesh.ts';
-import { cityChunk, LOOKS, skylineChunk, type CityChunk, type Part, type PropKind } from '../sim/world/city.ts';
+import { CLUTTER_KINDS, cityChunk, LOOKS, skylineChunk, type CityChunk, type Part, type PropKind } from '../sim/world/city.ts';
 import type { Place } from '../sim/world/districts.ts';
 import { lightAt, LENS } from '../sim/traffic/signals.ts';
 import { CHUNK, type RoadMap, type Vec } from '../sim/world/roads.ts';
@@ -23,11 +23,14 @@ import { SEA } from '../sim/world/country.ts';
 
 /** Things of one sort in a chunk, and which pools draw them at which distances. */
 interface Layer { pool: string; from: number; to: number; list: string; group: Group }
-type Group = 'buildings' | 'trees' | 'furniture' | 'parked' | 'signs';
+type Group = 'buildings' | 'trees' | 'furniture' | 'parked' | 'signs' | 'clutter';
 type Ground = THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
 interface Live extends Vec { cx: number; cz: number; lists: Map<string, Source>; ground: Ground; solids: Float32Array; glows: Float32Array; content: CityChunk }
 
-const SORTS = ['building', 'tree', 'car', 'furniture'] as const;
+const SORTS = ['building', 'tree', 'car', 'furniture', 'clutter'] as const;
+/** Small things on the street and how far away they are drawn; flowers and hedges after them. */
+const CLUTTER = new Set<string>(CLUTTER_KINDS);
+const PLANTS = { hedge: 210, bed: 130, bed2: 130, tuft: 55, paddles: 170, climber: 190, climber2: 190 } as const;
 const TREES = ['tree', 'poplar', 'conifer', 'palm', 'bush'] as const;
 const CARS = ['sedan', 'suv', 'van', 'truck'] as const;
 const FAR = Infinity;
@@ -38,6 +41,8 @@ const RESORT = 22;
 /** Big enough to be made out in the paint of the player's car. */
 const SOLID_LOOK = new Set<PropKind>(['mast', 'crane', 'tank', 'boat']);
 const SOLID = 8;
+/** Firs stay green while the trees around them turn. */
+const EVERGREEN = [0x3f5f38, 0x4a6b40, 0x36543a, 0x55713f];
 const SHOPLIGHT = [0.5, 0.4, 0.29] as const;
 
 /** Buildings, street furniture, trees and parked cars around the car. Chunks come and go with the roads. */
@@ -57,7 +62,7 @@ export class CityWorld {
   private skyAt = '';
   private world: RAPIER.World;
   private colliders = new Map<string, RAPIER.Collider>();
-  private on: Record<Group, boolean> = { buildings: true, trees: true, furniture: true, parked: true, signs: true };
+  private on: Record<Group, boolean> = { buildings: true, trees: true, furniture: true, parked: true, signs: true, clutter: true };
   private skyline = true;
   private detail = 1;
   private tick = 0;
@@ -84,6 +89,7 @@ export class CityWorld {
     toggle('city.buildings', 'Buildings', ['buildings', 'signs']);
     toggle('city.trees', 'Trees', ['trees']);
     toggle('city.furniture', 'Street lights, signs and benches', ['furniture']);
+    toggle('city.clutter', 'Street life', ['clutter'], 'Power lines, café tables, bicycles, flowers, fire escapes and other small things.');
     toggle('city.parked', 'Parked cars', ['parked']);
     settings.register(
       { id: 'city.skyline', group: 'City', label: 'Distant skyline', type: 'toggle', default: true },
@@ -124,6 +130,7 @@ export class CityWorld {
       layer(t, 'trees', `${t}Far`, near, mid);
       if (t !== 'bush') { pool(`${t}Dot`, tree(`${t}2`), leaves, t === 'conifer' ? 20000 : 8000, false); layer(t, 'trees', `${t}Dot`, mid, FAR); }
     }
+    for (const [t, to] of Object.entries(PLANTS)) { pool(t, tree(`${t}0l`), leaves, t === 'tuft' ? 3000 : 1200, t !== 'tuft' && 'leaf'); layer(t, 'clutter', t, 0, to); this.pools.get(t)!.mesh.layers.set(NOT_MIRRORED); }
     const fleet = fleetMaterial();
     for (const c of FLEET) {
       const near = 42, mid = 125;
@@ -136,11 +143,12 @@ export class CityWorld {
       this.pools.get(`${c}Shade`)!.mesh.layers.set(NOT_MIRRORED);
     }
     const simple = simpleFurniture();
-    const reach: Partial<Record<PropKind, number>> = { lamp: 420, lampTall: 900, mast: FAR, crane: FAR, tank: 500, boat: 500, signal: 450, cactus: 420, rock: 600, bale: 500 };
+    const reach: Partial<Record<PropKind, number>> = { lamp: 420, lampTall: 900, mast: FAR, crane: FAR, tank: 500, boat: 500, signal: 450, cactus: 420, rock: 600, bale: 500, pole: 420, wire: 300, planter: 150, news: 110, cone: 100, bags: 90, dumpster: 170, cafe: 160, ac: 130, meter: 90, mail: 120, bike: 85, escape: 200, bollard: 90, flag: 240, deck: 130, fence: 140 };
     for (const [kind, g] of Object.entries(furnitureModels()) as [PropKind, THREE.BufferGeometry][]) {
       const lit = kind === 'lamp' || kind === 'lampTall';
       pool(kind, g, prop, 1200, 'solid', lit ? lampFar(kind) : simple[kind], lit || kind === 'signal' || SOLID_LOOK.has(kind));
       if (lit) { pool(`${kind}Far`, lampFar(kind), prop, 4000, false); layer(kind, 'furniture', kind, 0, 85); layer(kind, 'furniture', `${kind}Far`, 85, reach[kind]!); continue; }
+      if (CLUTTER.has(kind)) { layer(kind, 'clutter', kind, 0, reach[kind]!); if (reach[kind]! < 130) this.pools.get(kind)!.mesh.layers.set(NOT_MIRRORED); continue; }
       const building = kind === 'mast' || kind === 'crane' || kind === 'tank' || kind === 'boat';
       const grown = kind === 'cactus' || kind === 'rock' || kind === 'bale';
       layer(kind, building ? 'buildings' : grown ? 'trees' : 'furniture', kind, 0, reach[kind] ?? 160);
@@ -174,10 +182,11 @@ export class CityWorld {
     const list = (id: string) => { let l = lists.get(id); if (!l) lists.set(id, (l = new InstanceList())); return l; };
     for (const p of content.parts) addPart(list(p.detail === 2 ? `${p.shape}+` : p.shape), p, at);
     for (const p of content.props) {
-      const parked = (CARS as readonly string[]).includes(p.kind), name = parked ? modelOf(p.kind as (typeof CARS)[number], Math.floor(p.seed * 997)) : p.kind, colour = name === 'taxi' ? 0xe3ab22 : p.colour;
+      const parked = (CARS as readonly string[]).includes(p.kind), name = parked ? modelOf(p.kind as (typeof CARS)[number], Math.floor(p.seed * 997)) : p.kind, colour = name === 'taxi' ? 0xe3ab22 : p.kind === 'conifer' ? EVERGREEN[Math.floor(p.seed * 97) % EVERGREEN.length]! : p.colour;
       const add = (id: string, w: number, h: number) => list(id).add(p.x - at.x, p.y, p.z - at.z, p.yaw, w, h, h, colour, parked ? [0, 0, 0, p.seed * 6] : [1, 0, 0, p.kind === 'boat' ? 1 + p.seed * 6 : 0]);
       // The scale of a signal is the length of its arm; the pole stays as it is.
-      if (p.kind === 'signal') { add('signal', 1, 1); add('signalArm', p.scale, 1); } else add(name, p.scale, p.scale);
+      if (p.kind === 'wire') list('wire').add(p.x - at.x, p.y, p.z - at.z, p.yaw, p.scale, 1, 1, 0, [0, 0, 0, 0]);
+      else if (p.kind === 'signal') { add('signal', 1, 1); add('signalArm', p.scale, 1); } else add(name, p.scale, p.scale);
     }
     for (const s of content.signs) {
       const l = list(s.set === 'road' || s.set === 'street' ? 'roadSign' : 'sign');
@@ -395,7 +404,7 @@ export class CityWorld {
     }
     for (const [id, col] of this.colliders) if (!wanted.has(id)) { this.world.removeCollider(col, false); this.colliders.delete(id); }
   }
-  private solidNow(sort: number): boolean { return this.on[({ building: 'buildings', tree: 'trees', car: 'parked', furniture: 'furniture' } as const)[SORTS[sort]!]]; }
+  private solidNow(sort: number): boolean { return this.on[({ building: 'buildings', tree: 'trees', car: 'parked', furniture: 'furniture', clutter: 'clutter' } as const)[SORTS[sort]!]]; }
   private clearColliders(): void {
     for (const c of this.colliders.values()) this.world.removeCollider(c, false);
     this.colliders.clear();

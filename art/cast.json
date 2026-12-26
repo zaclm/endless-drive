@@ -1,0 +1,1524 @@
+[
+ {
+  "id": "rosa",
+  "figure": {
+   "sex": "f",
+   "w": 1.12,
+   "old": 0.5,
+   "seed": 101,
+   "hair": "bun",
+   "top": "dress",
+   "shoes": "shoe",
+   "extra": [
+    "apron",
+    "necklace"
+   ]
+  },
+  "ink": {
+   "skin": 13210739,
+   "hair": 5985360,
+   "coat": 8138550,
+   "bag": 15327954,
+   "trim": 8138550,
+   "shoe": 2759960
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "dani",
+  "figure": {
+   "sex": "f",
+   "w": 0.94,
+   "seed": 102,
+   "hair": "afro",
+   "hat": "phones",
+   "top": "overall",
+   "legs": "jeans",
+   "shoes": "sneaker",
+   "extra": [
+    "satchel"
+   ]
+  },
+  "ink": {
+   "skin": 6043686,
+   "hair": 1182987,
+   "coat": 14725434,
+   "trousers": 4020344,
+   "bag": 3820090,
+   "hat": 14275784,
+   "trim": 2502714
+  },
+  "wear": [
+   1,
+   0
+  ]
+ },
+ {
+  "id": "theo",
+  "figure": {
+   "sex": "m",
+   "w": 0.92,
+   "seed": 103,
+   "hair": "wavy",
+   "beard": "short",
+   "glasses": "round",
+   "top": "cardigan",
+   "legs": "trousers",
+   "shoes": "shoe",
+   "extra": [
+    "book"
+   ]
+  },
+  "ink": {
+   "skin": 14726808,
+   "hair": 8018488,
+   "coat": 5925458,
+   "trousers": 4866616,
+   "shirt": 15130834,
+   "bag": 7221032
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "priya",
+  "figure": {
+   "sex": "f",
+   "w": 0.96,
+   "seed": 104,
+   "hair": "pony",
+   "top": "jacket",
+   "legs": "trousers",
+   "shoes": "sneaker",
+   "extra": [
+    "watch",
+    "cup"
+   ]
+  },
+  "ink": {
+   "skin": 10118212,
+   "hair": 1380366,
+   "coat": 4026232,
+   "trousers": 3100506,
+   "shirt": 9419197,
+   "shoe": 14605008
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "marco",
+  "figure": {
+   "sex": "m",
+   "w": 1.08,
+   "belly": 0.15,
+   "seed": 105,
+   "hair": "curly",
+   "beard": "stubble",
+   "top": "tee",
+   "legs": "jeans",
+   "shoes": "boot",
+   "extra": [
+    "apron"
+   ]
+  },
+  "ink": {
+   "skin": 12947052,
+   "hair": 2365459,
+   "coat": 14999766,
+   "trousers": 2831428,
+   "bag": 2764083,
+   "trim": 9056304
+  },
+  "wear": [
+   1,
+   0
+  ]
+ },
+ {
+  "id": "benny",
+  "figure": {
+   "sex": "m",
+   "w": 0.95,
+   "belly": 0.35,
+   "old": 1,
+   "seed": 106,
+   "hair": "bald",
+   "beard": "moustache",
+   "hat": "fedora",
+   "glasses": "wire",
+   "top": "vest",
+   "legs": "trousers",
+   "shoes": "shoe",
+   "extra": [
+    "cane",
+    "watch"
+   ]
+  },
+  "ink": {
+   "skin": 14462610,
+   "hair": 14210252,
+   "coat": 4865845,
+   "trousers": 3814446,
+   "shirt": 15328470,
+   "hat": 5917242,
+   "trim": 2761244,
+   "bag": 5913122
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "june",
+  "figure": {
+   "sex": "f",
+   "w": 0.9,
+   "seed": 107,
+   "hair": "bob",
+   "top": "shirt",
+   "legs": "wide",
+   "shoes": "boot",
+   "extra": [
+    "apron",
+    "flowers"
+   ]
+  },
+  "ink": {
+   "skin": 14924181,
+   "hair": 1446415,
+   "coat": 14278098,
+   "trousers": 6970184,
+   "bag": 5204810,
+   "trim": 14246026,
+   "shirt": 15789282
+  },
+  "wear": [
+   0,
+   1
+  ]
+ },
+ {
+  "id": "walt",
+  "figure": {
+   "sex": "m",
+   "w": 1.15,
+   "belly": 0.5,
+   "old": 0.6,
+   "seed": 108,
+   "hair": "crop",
+   "beard": "moustache",
+   "hat": "cap",
+   "top": "uniform",
+   "legs": "trousers",
+   "shoes": "shoe",
+   "extra": [
+    "watch"
+   ]
+  },
+  "ink": {
+   "skin": 14000000,
+   "hair": 10261898,
+   "coat": 8361382,
+   "trousers": 2765120,
+   "hat": 2765120,
+   "trim": 13214282,
+   "shoe": 1512207
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "ines",
+  "figure": {
+   "sex": "f",
+   "w": 1,
+   "seed": 109,
+   "hair": "pony",
+   "hat": "cap",
+   "top": "uniform",
+   "legs": "shorts",
+   "shoes": "boot",
+   "extra": [
+    "satchel"
+   ]
+  },
+  "ink": {
+   "skin": 12157018,
+   "hair": 2890516,
+   "coat": 6260392,
+   "trousers": 3095372,
+   "hat": 3095372,
+   "bag": 9067052,
+   "trim": 14725184,
+   "shoe": 3811870
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "tomas",
+  "figure": {
+   "sex": "m",
+   "w": 1.05,
+   "seed": 110,
+   "hair": "slick",
+   "beard": "goatee",
+   "top": "raincoat",
+   "legs": "trousers",
+   "shoes": "boot",
+   "extra": [
+    "toolbelt"
+   ]
+  },
+  "ink": {
+   "skin": 11038796,
+   "hair": 3814448,
+   "coat": 14707236,
+   "trousers": 3817544,
+   "bag": 2764340,
+   "trim": 15262928,
+   "shoe": 2366486
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "agnes",
+  "figure": {
+   "sex": "f",
+   "w": 1.1,
+   "old": 0.9,
+   "seed": 201,
+   "hair": "crop",
+   "hat": "beanie",
+   "top": "raincoat",
+   "legs": "trousers",
+   "shoes": "boot"
+  },
+  "ink": {
+   "skin": 14262917,
+   "hair": 14276303,
+   "coat": 14131244,
+   "trousers": 3095108,
+   "hat": 2506842,
+   "shoe": 2898478,
+   "trim": 15262416
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "kofi",
+  "figure": {
+   "sex": "m",
+   "w": 1.15,
+   "seed": 202,
+   "hair": "crop",
+   "beard": "short",
+   "top": "vest",
+   "legs": "jeans",
+   "shoes": "boot",
+   "extra": [
+    "toolbelt"
+   ]
+  },
+  "ink": {
+   "skin": 4861214,
+   "hair": 920330,
+   "coat": 14251818,
+   "trousers": 3359836,
+   "shirt": 9080724,
+   "shoe": 5914406,
+   "trim": 15262927
+  },
+  "wear": [
+   1,
+   0
+  ]
+ },
+ {
+  "id": "lena",
+  "figure": {
+   "sex": "f",
+   "w": 0.98,
+   "seed": 203,
+   "hair": "braids",
+   "hat": "cap",
+   "top": "hoodie",
+   "legs": "leggings",
+   "shoes": "boot",
+   "extra": [
+    "backpack",
+    "watch"
+   ]
+  },
+  "ink": {
+   "skin": 15120020,
+   "hair": 12159562,
+   "coat": 3108723,
+   "trousers": 2304303,
+   "hat": 14209728,
+   "bag": 3885653,
+   "trim": 14275261,
+   "iris": 4156032
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "sal",
+  "figure": {
+   "sex": "m",
+   "w": 1.2,
+   "belly": 0.65,
+   "old": 0.4,
+   "seed": 204,
+   "hair": "slick",
+   "beard": "moustache",
+   "top": "shirt",
+   "legs": "trousers",
+   "shoes": "boot",
+   "extra": [
+    "apron"
+   ]
+  },
+  "ink": {
+   "skin": 12420192,
+   "hair": 4867136,
+   "coat": 14082018,
+   "trousers": 3621450,
+   "bag": 15265004,
+   "trim": 3104650,
+   "shoe": 3095350
+  },
+  "wear": [
+   0,
+   1
+  ]
+ },
+ {
+  "id": "mikkel",
+  "figure": {
+   "sex": "m",
+   "w": 1.2,
+   "seed": 205,
+   "hair": "locks",
+   "beard": "full",
+   "top": "shirt",
+   "legs": "jeans",
+   "shoes": "boot",
+   "extra": [
+    "toolbelt"
+   ]
+  },
+  "ink": {
+   "skin": 14459780,
+   "hair": 11039802,
+   "coat": 8207154,
+   "trousers": 3885660,
+   "bag": 7031340,
+   "shoe": 5914664,
+   "trim": 14735037,
+   "iris": 4878472
+  },
+  "wear": [
+   1,
+   2
+  ]
+ },
+ {
+  "id": "yara",
+  "figure": {
+   "sex": "f",
+   "w": 1.02,
+   "seed": 206,
+   "hair": "bun",
+   "glasses": "aviator",
+   "top": "uniform",
+   "legs": "trousers",
+   "shoes": "boot",
+   "extra": [
+    "tie",
+    "watch"
+   ]
+  },
+  "ink": {
+   "skin": 11696726,
+   "hair": 1708560,
+   "coat": 10465466,
+   "trousers": 2042426,
+   "trim": 2042426,
+   "shoe": 1184274
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "samir",
+  "figure": {
+   "sex": "m",
+   "w": 0.98,
+   "seed": 207,
+   "hair": "curly",
+   "beard": "short",
+   "top": "jacket",
+   "legs": "jeans",
+   "shoes": "shoe",
+   "extra": [
+    "neckscarf"
+   ]
+  },
+  "ink": {
+   "skin": 11894874,
+   "hair": 1511695,
+   "coat": 5978666,
+   "trousers": 2896962,
+   "shirt": 15130056,
+   "trim": 11549242,
+   "shoe": 3810328
+  },
+  "wear": [
+   0.6,
+   0
+  ]
+ },
+ {
+  "id": "pete",
+  "figure": {
+   "sex": "m",
+   "w": 0.88,
+   "old": 1,
+   "seed": 208,
+   "hair": "crop",
+   "beard": "goatee",
+   "hat": "straw",
+   "top": "cardigan",
+   "legs": "trousers",
+   "shoes": "sandal",
+   "extra": [
+    "cane"
+   ]
+  },
+  "ink": {
+   "skin": 13606264,
+   "hair": 14736854,
+   "coat": 4016730,
+   "trousers": 9075294,
+   "shirt": 14275264,
+   "hat": 13809532,
+   "trim": 3813160,
+   "bag": 12096602
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "bea",
+  "figure": {
+   "sex": "f",
+   "w": 0.88,
+   "seed": 209,
+   "hair": "wavy",
+   "hat": "beanie",
+   "top": "hoodie",
+   "legs": "wide",
+   "shoes": "sneaker",
+   "extra": [
+    "board"
+   ]
+  },
+  "ink": {
+   "skin": 15516582,
+   "hair": 10239786,
+   "coat": 7109196,
+   "trousers": 2763827,
+   "hat": 13195311,
+   "bag": 10119740,
+   "trim": 15722970,
+   "iris": 5929546
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "gus",
+  "figure": {
+   "sex": "m",
+   "w": 1.1,
+   "belly": 0.4,
+   "old": 0.5,
+   "seed": 210,
+   "hair": "side",
+   "beard": "full",
+   "glasses": "square",
+   "top": "coat",
+   "legs": "trousers",
+   "shoes": "boot",
+   "extra": [
+    "cup",
+    "neckscarf"
+   ]
+  },
+  "ink": {
+   "skin": 13605496,
+   "hair": 12104360,
+   "coat": 3095114,
+   "trousers": 3817286,
+   "shirt": 9067082,
+   "trim": 8007482,
+   "shoe": 1841688
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "victor",
+  "figure": {
+   "sex": "m",
+   "w": 1.04,
+   "belly": 0.15,
+   "old": 0.3,
+   "seed": 301,
+   "hair": "slick",
+   "top": "coat",
+   "legs": "trousers",
+   "shoes": "shoe",
+   "extra": [
+    "tie",
+    "watch"
+   ]
+  },
+  "ink": {
+   "skin": 14395786,
+   "hair": 5920338,
+   "coat": 2303534,
+   "trousers": 2303534,
+   "shirt": 15789800,
+   "trim": 5906218,
+   "shoe": 986380
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "naomi",
+  "figure": {
+   "sex": "f",
+   "w": 1,
+   "seed": 302,
+   "hair": "locks",
+   "glasses": "round",
+   "top": "blazer",
+   "legs": "wide",
+   "shoes": "heel",
+   "extra": [
+    "tote"
+   ]
+  },
+  "ink": {
+   "skin": 6240808,
+   "hair": 1708560,
+   "coat": 13070138,
+   "trousers": 2500140,
+   "shirt": 15920352,
+   "bag": 3095098,
+   "trim": 15320170
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "celia",
+  "figure": {
+   "sex": "f",
+   "w": 1,
+   "old": 0.4,
+   "seed": 303,
+   "hair": "bob",
+   "glasses": "wire",
+   "top": "blazer",
+   "legs": "skirt",
+   "shoes": "heel",
+   "extra": [
+    "briefcase",
+    "necklace"
+   ]
+  },
+  "ink": {
+   "skin": 14922901,
+   "hair": 9062964,
+   "coat": 2764602,
+   "trousers": 2764602,
+   "shirt": 16052714,
+   "bag": 4860444,
+   "trim": 1710618,
+   "iris": 5929546
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "oliver",
+  "figure": {
+   "sex": "m",
+   "w": 0.9,
+   "seed": 304,
+   "hair": "side",
+   "glasses": "square",
+   "top": "blazer",
+   "legs": "trousers",
+   "shoes": "shoe",
+   "extra": [
+    "tie",
+    "briefcase"
+   ]
+  },
+  "ink": {
+   "skin": 15319202,
+   "hair": 6964518,
+   "coat": 3818584,
+   "trousers": 3818584,
+   "shirt": 15921902,
+   "bag": 3811872,
+   "trim": 8034992,
+   "iris": 5929616
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "mei",
+  "figure": {
+   "sex": "f",
+   "w": 1,
+   "seed": 305,
+   "hair": "crop",
+   "hat": "band",
+   "top": "tank",
+   "legs": "trousers",
+   "shoes": "boot",
+   "extra": [
+    "toolbelt",
+    "watch"
+   ]
+  },
+  "ink": {
+   "skin": 14067070,
+   "hair": 1183760,
+   "coat": 10107707,
+   "trousers": 4869700,
+   "bag": 2829102,
+   "trim": 15188298,
+   "hat": 15260864,
+   "shoe": 3813156
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "frank",
+  "figure": {
+   "sex": "m",
+   "w": 1.35,
+   "belly": 0.25,
+   "seed": 306,
+   "hair": "bald",
+   "beard": "goatee",
+   "top": "uniform",
+   "legs": "trousers",
+   "shoes": "boot",
+   "extra": [
+    "neckscarf"
+   ]
+  },
+  "ink": {
+   "skin": 13209454,
+   "hair": 2826524,
+   "coat": 2896704,
+   "trousers": 2106412,
+   "trim": 9063050,
+   "shoe": 1052688
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "aisha",
+  "figure": {
+   "sex": "f",
+   "w": 0.98,
+   "seed": 307,
+   "hair": "afro",
+   "glasses": "square",
+   "top": "jacket",
+   "legs": "jeans",
+   "shoes": "sneaker",
+   "extra": [
+    "satchel",
+    "phone"
+   ]
+  },
+  "ink": {
+   "skin": 6963760,
+   "hair": 1380366,
+   "coat": 3103314,
+   "trousers": 3951718,
+   "shirt": 15778378,
+   "bag": 8014378,
+   "trim": 1973794,
+   "shoe": 15789282
+  },
+  "wear": [
+   1,
+   0
+  ]
+ },
+ {
+  "id": "dex",
+  "figure": {
+   "sex": "m",
+   "w": 0.88,
+   "seed": 308,
+   "hair": "mohawk",
+   "glasses": "sun",
+   "top": "tee",
+   "legs": "shorts",
+   "shoes": "sneaker",
+   "extra": [
+    "backpack",
+    "watch"
+   ]
+  },
+  "ink": {
+   "skin": 11039054,
+   "hair": 3115658,
+   "coat": 14960698,
+   "trousers": 2040102,
+   "bag": 2830134,
+   "trim": 15917388,
+   "shoe": 15921126
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "helena",
+  "figure": {
+   "sex": "f",
+   "w": 0.9,
+   "old": 0.2,
+   "seed": 309,
+   "hair": "long",
+   "top": "coat",
+   "legs": "high",
+   "shoes": "heel",
+   "extra": [
+    "necklace"
+   ]
+  },
+  "ink": {
+   "skin": 15386542,
+   "hair": 4864564,
+   "coat": 4860474,
+   "trousers": 2039076,
+   "shirt": 14208964,
+   "trim": 14208964,
+   "shoe": 1314836,
+   "iris": 6978176
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "rufus",
+  "figure": {
+   "sex": "m",
+   "w": 1.12,
+   "belly": 0.4,
+   "old": 0.4,
+   "seed": 310,
+   "hair": "short",
+   "beard": "moustache",
+   "hat": "cap",
+   "top": "coat",
+   "legs": "trousers",
+   "shoes": "shoe",
+   "extra": [
+    "tie"
+   ]
+  },
+  "ink": {
+   "skin": 8014900,
+   "hair": 5920080,
+   "coat": 6954794,
+   "trousers": 2369068,
+   "shirt": 15921128,
+   "hat": 6954794,
+   "trim": 14200906,
+   "shoe": 920845
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "grace",
+  "figure": {
+   "sex": "f",
+   "w": 0.98,
+   "old": 0.8,
+   "seed": 401,
+   "hair": "bun",
+   "glasses": "round",
+   "top": "cardigan",
+   "legs": "skirt",
+   "shoes": "shoe",
+   "extra": [
+    "book",
+    "necklace"
+   ]
+  },
+  "ink": {
+   "skin": 14857366,
+   "hair": 14999768,
+   "coat": 4876922,
+   "trousers": 5917258,
+   "shirt": 15920351,
+   "bag": 3099194,
+   "trim": 10500666,
+   "iris": 4876928
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "hank",
+  "figure": {
+   "sex": "m",
+   "w": 1.08,
+   "belly": 0.4,
+   "old": 0.9,
+   "seed": 402,
+   "hair": "crop",
+   "beard": "moustache",
+   "hat": "straw",
+   "top": "overall",
+   "legs": "jeans",
+   "shoes": "boot"
+  },
+  "ink": {
+   "skin": 14262403,
+   "hair": 14473424,
+   "coat": 10111546,
+   "trousers": 4874879,
+   "shoe": 4863268,
+   "hat": 13481080,
+   "trim": 5913130
+  },
+  "wear": [
+   1,
+   0
+  ]
+ },
+ {
+  "id": "nia",
+  "figure": {
+   "sex": "f",
+   "w": 1.05,
+   "seed": 403,
+   "hair": "pony",
+   "hat": "band",
+   "top": "overall",
+   "legs": "trousers",
+   "shoes": "boot",
+   "extra": [
+    "toolbelt"
+   ]
+  },
+  "ink": {
+   "skin": 8014386,
+   "hair": 1708560,
+   "coat": 14275782,
+   "trousers": 3428971,
+   "bag": 2761504,
+   "hat": 13124399,
+   "trim": 14725434,
+   "shoe": 2760728
+  },
+  "wear": [
+   0.5,
+   0
+  ]
+ },
+ {
+  "id": "luis",
+  "figure": {
+   "sex": "m",
+   "w": 1.05,
+   "seed": 404,
+   "hair": "wavy",
+   "beard": "moustache",
+   "hat": "straw",
+   "top": "shirt",
+   "legs": "trousers",
+   "shoes": "boot",
+   "extra": [
+    "gloves",
+    "toolbelt"
+   ]
+  },
+  "ink": {
+   "skin": 11038280,
+   "hair": 2365973,
+   "coat": 7309914,
+   "trousers": 6969922,
+   "hat": 13216618,
+   "trim": 15327172,
+   "bag": 5914664,
+   "shoe": 4864038
+  },
+  "wear": [
+   0,
+   2
+  ]
+ },
+ {
+  "id": "carmen",
+  "figure": {
+   "sex": "f",
+   "w": 0.88,
+   "seed": 405,
+   "hair": "bun",
+   "top": "tank",
+   "legs": "leggings",
+   "shoes": "sneaker",
+   "extra": [
+    "neckscarf",
+    "satchel"
+   ]
+  },
+  "ink": {
+   "skin": 11958866,
+   "hair": 1839888,
+   "coat": 2763312,
+   "trousers": 3811898,
+   "bag": 13126234,
+   "trim": 14256698,
+   "shoe": 15260104
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "arthur",
+  "figure": {
+   "sex": "m",
+   "w": 0.92,
+   "old": 1,
+   "seed": 406,
+   "hair": "side",
+   "glasses": "sun",
+   "top": "blazer",
+   "legs": "trousers",
+   "shoes": "shoe",
+   "extra": [
+    "cane",
+    "neckscarf"
+   ]
+  },
+  "ink": {
+   "skin": 15122340,
+   "hair": 15789542,
+   "coat": 6969922,
+   "trousers": 4867132,
+   "shirt": 15262418,
+   "trim": 3103322,
+   "bag": 15921386,
+   "shoe": 3810840
+  },
+  "wear": [
+   0,
+   2
+  ]
+ },
+ {
+  "id": "zoe",
+  "figure": {
+   "sex": "f",
+   "w": 1.08,
+   "seed": 407,
+   "hair": "wavy",
+   "top": "polo",
+   "legs": "jeans",
+   "shoes": "boot",
+   "extra": [
+    "satchel",
+    "cup"
+   ]
+  },
+  "ink": {
+   "skin": 15517355,
+   "hair": 12876346,
+   "coat": 4885114,
+   "trousers": 3952490,
+   "bag": 5914672,
+   "trim": 15789280,
+   "shoe": 4864552,
+   "iris": 5933658
+  },
+  "wear": [
+   1,
+   0
+  ]
+ },
+ {
+  "id": "ibrahim",
+  "figure": {
+   "sex": "m",
+   "w": 1.15,
+   "belly": 0.5,
+   "old": 0.2,
+   "seed": 408,
+   "hair": "crop",
+   "beard": "full",
+   "top": "tee",
+   "legs": "trousers",
+   "shoes": "sneaker",
+   "extra": [
+    "apron"
+   ]
+  },
+  "ink": {
+   "skin": 10118210,
+   "hair": 2761760,
+   "coat": 15789540,
+   "trousers": 14868178,
+   "bag": 14472902,
+   "trim": 9067050,
+   "shoe": 15262938
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "fatima",
+  "figure": {
+   "sex": "f",
+   "w": 1.06,
+   "seed": 409,
+   "hat": "scarf",
+   "top": "coat",
+   "legs": "wide",
+   "shoes": "shoe",
+   "extra": [
+    "satchel"
+   ]
+  },
+  "ink": {
+   "skin": 10512968,
+   "hair": 1709074,
+   "coat": 3099242,
+   "trousers": 2371658,
+   "shirt": 14207144,
+   "hat": 11028570,
+   "bag": 6965808,
+   "trim": 14200906,
+   "shoe": 2759702
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "colin",
+  "figure": {
+   "sex": "m",
+   "w": 1,
+   "seed": 410,
+   "hair": "short",
+   "beard": "short",
+   "hat": "capback",
+   "top": "tee",
+   "legs": "trousers",
+   "shoes": "sneaker",
+   "extra": [
+    "toolbelt"
+   ]
+  },
+  "ink": {
+   "skin": 15515812,
+   "hair": 11884842,
+   "coat": 15329248,
+   "trousers": 14736850,
+   "bag": 9075296,
+   "hat": 14999764,
+   "trim": 4884136,
+   "shoe": 13157560,
+   "iris": 4881056
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "stella",
+  "figure": {
+   "sex": "f",
+   "w": 1.15,
+   "old": 0.4,
+   "seed": 501,
+   "hair": "afro",
+   "top": "gown",
+   "shoes": "heel",
+   "extra": [
+    "necklace"
+   ]
+  },
+  "ink": {
+   "skin": 5912102,
+   "hair": 6971996,
+   "coat": 5906234,
+   "trim": 14200906,
+   "shoe": 2756640
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "jonah",
+  "figure": {
+   "sex": "m",
+   "w": 0.96,
+   "seed": 502,
+   "hair": "locks",
+   "beard": "short",
+   "hat": "fedora",
+   "top": "coat",
+   "legs": "trousers",
+   "shoes": "boot"
+  },
+  "ink": {
+   "skin": 5518111,
+   "hair": 1314830,
+   "coat": 5920328,
+   "trousers": 2828846,
+   "shirt": 10107444,
+   "hat": 3814444,
+   "trim": 9056047,
+   "shoe": 2760472
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "wren",
+  "figure": {
+   "sex": "f",
+   "w": 0.9,
+   "seed": 503,
+   "hair": "crop",
+   "glasses": "wire",
+   "top": "raincoat",
+   "legs": "jeans",
+   "shoes": "boot",
+   "extra": [
+    "camera"
+   ]
+  },
+  "ink": {
+   "skin": 14068104,
+   "hair": 14270602,
+   "coat": 3824202,
+   "trousers": 2764602,
+   "bag": 2763306,
+   "trim": 9062954,
+   "shoe": 5913128,
+   "iris": 6978154
+  },
+  "wear": [
+   0.7,
+   0
+  ]
+ },
+ {
+  "id": "desmond",
+  "figure": {
+   "sex": "m",
+   "w": 1.05,
+   "belly": 0.2,
+   "old": 0.4,
+   "seed": 504,
+   "hair": "crop",
+   "beard": "full",
+   "top": "vest",
+   "legs": "trousers",
+   "shoes": "shoe",
+   "extra": [
+    "watch",
+    "apron"
+   ]
+  },
+  "ink": {
+   "skin": 5123872,
+   "hair": 9077884,
+   "coat": 3093048,
+   "trousers": 2763312,
+   "shirt": 15789542,
+   "bag": 2369068,
+   "trim": 12071482,
+   "shoe": 1315346
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "tilda",
+  "figure": {
+   "sex": "f",
+   "w": 1.2,
+   "old": 0.2,
+   "seed": 505,
+   "hair": "curly",
+   "hat": "phones",
+   "glasses": "square",
+   "top": "cardigan",
+   "legs": "wide",
+   "shoes": "sneaker",
+   "extra": [
+    "cup",
+    "neckscarf"
+   ]
+  },
+  "ink": {
+   "skin": 15252896,
+   "hair": 10107466,
+   "coat": 4864618,
+   "trousers": 3093312,
+   "shirt": 15325616,
+   "trim": 3836554,
+   "hat": 2763306,
+   "shoe": 14209216
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "raj",
+  "figure": {
+   "sex": "m",
+   "w": 1.08,
+   "belly": 0.35,
+   "seed": 506,
+   "hair": "quiff",
+   "beard": "stubble",
+   "top": "vest",
+   "legs": "trousers",
+   "shoes": "sneaker",
+   "extra": [
+    "watch"
+   ]
+  },
+  "ink": {
+   "skin": 9395260,
+   "hair": 1380623,
+   "coat": 9058858,
+   "trousers": 3816004,
+   "shirt": 14213094,
+   "trim": 15320170,
+   "shoe": 15394524
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "elif",
+  "figure": {
+   "sex": "f",
+   "w": 0.95,
+   "seed": 507,
+   "hair": "slick",
+   "glasses": "round",
+   "top": "jacket",
+   "legs": "high",
+   "shoes": "boot",
+   "extra": [
+    "tote",
+    "phone"
+   ]
+  },
+  "ink": {
+   "skin": 14461830,
+   "hair": 2759188,
+   "coat": 14201914,
+   "trousers": 3095098,
+   "shirt": 15001828,
+   "bag": 3103306,
+   "trim": 13124399,
+   "shoe": 3089436
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "bruno",
+  "figure": {
+   "sex": "m",
+   "w": 1.38,
+   "belly": 0.55,
+   "seed": 508,
+   "hair": "short",
+   "beard": "full",
+   "hat": "beanie",
+   "top": "jacket",
+   "legs": "jeans",
+   "shoes": "boot",
+   "extra": [
+    "gloves"
+   ]
+  },
+  "ink": {
+   "skin": 14393470,
+   "hair": 5913124,
+   "coat": 13131818,
+   "trousers": 3819096,
+   "shirt": 8026744,
+   "hat": 2764342,
+   "trim": 15262928,
+   "shoe": 3089950
+  },
+  "wear": [
+   1,
+   0
+  ]
+ },
+ {
+  "id": "maud",
+  "figure": {
+   "sex": "f",
+   "w": 0.86,
+   "old": 1,
+   "seed": 509,
+   "hair": "bob",
+   "hat": "sunhat",
+   "top": "coat",
+   "legs": "trousers",
+   "shoes": "boot",
+   "extra": [
+    "cane",
+    "satchel"
+   ]
+  },
+  "ink": {
+   "skin": 15385770,
+   "hair": 16052972,
+   "coat": 9058874,
+   "trousers": 4868690,
+   "shirt": 15260864,
+   "hat": 14205066,
+   "bag": 5925450,
+   "trim": 3824234,
+   "shoe": 5914672,
+   "iris": 5929626
+  },
+  "wear": [
+   0,
+   0
+  ]
+ },
+ {
+  "id": "sam",
+  "figure": {
+   "sex": "m",
+   "w": 1,
+   "old": 0.2,
+   "seed": 510,
+   "hair": "short",
+   "beard": "short",
+   "top": "jacket",
+   "legs": "jeans",
+   "shoes": "boot",
+   "extra": [
+    "briefcase"
+   ]
+  },
+  "ink": {
+   "skin": 13606012,
+   "hair": 4864558,
+   "coat": 4872802,
+   "trousers": 3818580,
+   "shirt": 12103840,
+   "bag": 8016432,
+   "trim": 14209728,
+   "shoe": 4140320,
+   "iris": 6974042
+  },
+  "wear": [
+   0.8,
+   0
+  ]
+ }
+]

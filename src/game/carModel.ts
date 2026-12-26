@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { rideHeight, standing, type CarLook, type GarageCar } from '../sim/car/garage.ts';
 import { clamp, ease, lerp } from '../sim/core/maths.ts';
 import { airUniforms, patched } from './air.ts';
-import { glassMaterial, ownLamps, ownMaterial } from './carMaterials.ts';
+import { glassMaterial, ownLamps, ownMaterial, tyreSize } from './carMaterials.ts';
 import { Follower } from './casters.ts';
 import { Cockpit } from './cockpit.ts';
 import { NOT_MIRRORED } from './mirror.ts';
-import { DRIVEN, model, pick } from './models.ts';
+import { CAR_STUFF, DRIVEN, model, pick } from './models.ts';
 import { shadeGeometry, shadeMaterial } from './propModels.ts';
 import { Windscreen } from './rain.ts';
 import type { Vehicle } from './vehicle.ts';
@@ -114,6 +114,7 @@ export class CarModel {
     this.spins.forEach((m) => { m.geometry = s.wheel; });
     this.followers.forEach((f, k) => { f.mesh.geometry = k ? s.darkWheel : s.dark; });
     this.wheels.forEach((w, i) => w.position.set((i % 2 ? -1 : 1) * s.track, spec.wheelRadius, i < 2 ? spec.halfWheelbase : -spec.halfWheelbase));
+    tyreSize.value.copy(tyre(s.wheel));
     this.sign.visible = look.extras?.includes('taxiSign') ?? false;
     this.sign.position.set(0, 1.535, -0.2);
     this.lampAt.set(0, look.head[4] + 0.05, look.head[5] + 0.05);
@@ -176,6 +177,13 @@ export class CarModel {
     this.shade.quaternion.copy(this.turn.copy(quat));
     this.shade.visible = car.upright > 0.8 && car.wheels.every((w) => w.contact);
   }
+}
+
+/** Where the rubber of a wheel begins and ends, measured from its middle. */
+function tyre(wheel: THREE.BufferGeometry): THREE.Vector2 {
+  const p = wheel.getAttribute('position'), stuff = wheel.getAttribute('aBake'), rubber = CAR_STUFF.indexOf('rubber'), out = new THREE.Vector2(9, 0);
+  for (let k = 0; k < p.count; k++) if (Math.round(stuff.getY(k)) === rubber) { const r = Math.hypot(p.getY(k), p.getZ(k)); out.set(Math.min(out.x, r), Math.max(out.y, r)); }
+  return out;
 }
 
 function taxiSign(): THREE.Texture {

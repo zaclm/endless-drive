@@ -69,6 +69,8 @@ export class People {
   rain = 0;
   /** Asks the traffic whether a car is on its way over a crossing. */
   cars: ((i: number, j: number, arm: Dir, half: 'in' | 'out') => boolean) | null = null;
+  /** People who stand about and are walked around, for example those with a name. */
+  standing: readonly { x: number; z: number }[] = [];
   private map: RoadMap;
   private rand: () => number;
   private around: RoadsAround;
@@ -302,7 +304,14 @@ export class People {
       }
     }
     this.whereabouts(w, pose);
-    this.dodge(w, pose, dt);
+    stepAside(w, pose, this.viewer, dt);
+    for (const p of this.standing) {
+      const dx = pose.x + w.ox - p.x, dz = pose.z + w.oz - p.z, d2 = dx * dx + dz * dz;
+      if (d2 > 0.8) continue;
+      const d = Math.sqrt(d2) || 1, by = (0.9 - d) * Math.min(1, dt * 7);
+      // Round them on the side they are passed on, not straight back.
+      w.ox += (dx / d) * by; w.oz += (dz / d) * by;
+    }
     w.x = pose.x + w.ox;
     w.z = pose.z + w.oz;
     const mx = w.x - w.lastX, mz = w.z - w.lastZ, moved = Math.hypot(mx, mz);
@@ -332,34 +341,34 @@ export class People {
     out.dx = (z.bx - z.ax) / z.length;
     out.dz = (z.bz - z.az) / z.length;
   }
+}
 
-  /** Steps out of the way of the player's car, early if there is time, and never lets it touch. */
-  private dodge(w: Walker, at: Pose, dt: number): void {
-    const v = this.viewer, speed = Math.hypot(v.vx, v.vz), dx = at.x + w.ox - v.x, dz = at.z + w.oz - v.z;
-    let wantX = 0, wantZ = 0, hurry = 1.6;
-    if (dx * dx + dz * dz < (9 + speed * 1.6) ** 2) {
-      // Along the car's way, and to its right.
-      const fx = speed > 2 ? v.vx / speed : v.dx, fz = speed > 2 ? v.vz / speed : v.dz;
-      const px = at.x - v.x, pz = at.z - v.z, on = px * fx + pz * fz, side = -px * fz + pz * fx, now = -dx * fz + dz * fx, onNow = dx * fx + dz * fz;
-      const room = CAR_W + 1.05, ahead = CAR_L + 0.9 + speed * 1.5;
-      if (onNow > -CAR_L - 0.8 && onNow < ahead && Math.abs(side) < room && on > -CAR_L - 1.5) {
-        // To the side they are already on, otherwise away from the road.
-        const to = Math.abs(now) > 0.15 ? Math.sign(now) : Math.sign(side) || 1, by = to * room - side;
-        wantX = -fz * by;
-        wantZ = fx * by;
-        const time = Math.max(0.05, (onNow - CAR_L) / Math.max(speed, 0.5));
-        hurry = clamp(Math.hypot(wantX - w.ox, wantZ - w.oz) / time, 1.6, 7);
-      } else if (Math.hypot(w.ox, w.oz) > 0.05 && Math.abs(onNow) < ahead + 1 && Math.abs(side) < room + 0.4) { wantX = w.ox; wantZ = w.oz; }
-    }
-    const mx = wantX - w.ox, mz = wantZ - w.oz, far = Math.hypot(mx, mz), move = Math.min(1, (hurry * dt) / (far || 1));
-    w.ox += mx * move;
-    w.oz += mz * move;
-    // Whatever happens, nobody ends up under the car.
-    const cx = at.x + w.ox - v.x, cz = at.z + w.oz - v.z, on = cx * v.dx + cz * v.dz, side = -cx * v.dz + cz * v.dx;
-    if (Math.abs(on) < CAR_L + 0.3 && Math.abs(side) < CAR_W + 0.3) {
-      const by = (Math.sign(side) || 1) * (CAR_W + 0.3) - side;
-      w.ox += -v.dz * by;
-      w.oz += v.dx * by;
-    }
+/** Steps out of the way of the player's car, early if there is time, and never lets it touch. `at` is where they would stand without the car. */
+export function stepAside(w: { ox: number; oz: number }, at: { x: number; z: number }, v: Viewer, dt: number): void {
+  const speed = Math.hypot(v.vx, v.vz), dx = at.x + w.ox - v.x, dz = at.z + w.oz - v.z;
+  let wantX = 0, wantZ = 0, hurry = 1.6;
+  if (dx * dx + dz * dz < (9 + speed * 1.6) ** 2) {
+    // Along the car's way, and to its right.
+    const fx = speed > 2 ? v.vx / speed : v.dx, fz = speed > 2 ? v.vz / speed : v.dz;
+    const px = at.x - v.x, pz = at.z - v.z, on = px * fx + pz * fz, side = -px * fz + pz * fx, now = -dx * fz + dz * fx, onNow = dx * fx + dz * fz;
+    const room = CAR_W + 1.05, ahead = CAR_L + 0.9 + speed * 1.5;
+    if (onNow > -CAR_L - 0.8 && onNow < ahead && Math.abs(side) < room && on > -CAR_L - 1.5) {
+      // To the side they are already on, otherwise away from the road.
+      const to = Math.abs(now) > 0.15 ? Math.sign(now) : Math.sign(side) || 1, by = to * room - side;
+      wantX = -fz * by;
+      wantZ = fx * by;
+      const time = Math.max(0.05, (onNow - CAR_L) / Math.max(speed, 0.5));
+      hurry = clamp(Math.hypot(wantX - w.ox, wantZ - w.oz) / time, 1.6, 7);
+    } else if (Math.hypot(w.ox, w.oz) > 0.05 && Math.abs(onNow) < ahead + 1 && Math.abs(side) < room + 0.4) { wantX = w.ox; wantZ = w.oz; }
+  }
+  const mx = wantX - w.ox, mz = wantZ - w.oz, far = Math.hypot(mx, mz), move = Math.min(1, (hurry * dt) / (far || 1));
+  w.ox += mx * move;
+  w.oz += mz * move;
+  // Whatever happens, nobody ends up under the car.
+  const cx = at.x + w.ox - v.x, cz = at.z + w.oz - v.z, on = cx * v.dx + cz * v.dz, side = -cx * v.dz + cz * v.dx;
+  if (Math.abs(on) < CAR_L + 0.3 && Math.abs(side) < CAR_W + 0.3) {
+    const by = (Math.sign(side) || 1) * (CAR_W + 0.3) - side;
+    w.ox += -v.dz * by;
+    w.oz += v.dx * by;
   }
 }

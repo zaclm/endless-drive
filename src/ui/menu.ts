@@ -7,7 +7,7 @@ export interface MenuPage {
   render(body: HTMLElement): void | (() => void);
 }
 
-const ORDER = ['City', 'Car', 'Radio', 'Controls', 'Graphics', 'Display', 'Cockpit', 'Camera', 'Sound', 'Time and weather', 'Traffic', 'People', 'Countryside', 'Photo'];
+const ORDER = ['City', 'Car', 'Radio', 'Controls', 'Graphics', 'Display', 'Cockpit', 'Camera', 'Sound', 'Time and weather', 'Traffic', 'People', 'Neighbourhood', 'Countryside', 'Photo'];
 
 /** Pause menu shell. Settings pages are generated from the registry; features can add custom pages. */
 export class PauseMenu {

@@ -1,6 +1,7 @@
 /** Values and shader code shared by everything that stands outside: haze, lamp light, wet ground. */
 import * as THREE from 'three';
 import { CITY_PARS, SUN_PARS } from './shading.ts';
+import { plateTexture } from './plates.ts';
 import { noiseTexture } from './textures.ts';
 import { waveTexture } from './water.ts';
 
@@ -50,6 +51,10 @@ export const airUniforms = {
   /** The street around the player's car, for its paint, glass and mirrors. */
   uCarCube: { value: null as THREE.CubeTexture | null },
   uCarCubeOn: { value: 0 },
+  /** Counts pictures while a film is drawn, else 0. Thin leaves use it to let part of the background through, a different part each time. */
+  uGrain: { value: 0 },
+  /** Number plates, and the writing on tyres. */
+  uPlates: { value: null as THREE.Texture | null },
   /** 1: the softest shadow edges. */
   uSoft: { value: 1 },
   /** How strong the light along the edges of people, trees and things is. */
@@ -79,6 +84,7 @@ export const airUniforms = {
 export function installHaze(): void {
   airUniforms.uNoise.value ??= noiseTexture();
   airUniforms.uWaves.value ??= waveTexture();
+  airUniforms.uPlates.value ??= plateTexture();
   THREE.ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\nuniform float uBase;\nvarying vec3 vFogView;\nvarying float vFogHeight;\n#endif';
   THREE.ShaderChunk.fog_vertex = `#ifdef USE_FOG
     vFogView = mvPosition.xyz;
@@ -139,7 +145,8 @@ export const HEADLIGHT = /* glsl */ `
       float spot = exp(-ax * ax * 9.0) * (0.55 + 1.6 * exp(-pow(max(edge - ay, 0.0) * 11.0, 2.0))) + 0.22 * exp(-ax * ax * 1.6);
       sum += spot * (1.0 - smoothstep(edge - 0.012, edge + 0.022, ay)) + 0.012 * exp(-ax * ax * 3.0) * step(ay, 0.6);
     }
-    return sum / (dot(d, d) + 5.0);
+    // Real lamps throw most of their light far ahead, so the road right before the bumper does not burn out.
+    return sum * 1.6 / (dot(d, d) + 45.0);
   }`;
 
 /** Everything a surface needs to know about where it stands and what shines on it. */
@@ -248,7 +255,7 @@ const REFLECTED = /* glsl */ `
     }
   #endif
   // What the sky does not reach is lit a little by the walls and streets around it.
-  irradiance = irradiance * gSeen * gCavity + uBounce * (1.0 - gSeen) * (0.55 + 0.45 * gCavity);
+  irradiance = irradiance * gSeen * gCavity + uBounce * gTown * (1.0 - gSeen) * (0.55 + 0.45 * gCavity);
   radiance *= mix(gCavity, 1.0, 0.3) * gShine; clearcoatRadiance *= mix(gCavity, 1.0, 0.5);
   if (gRim * uRim > 0.0) {
     // Seen along its edge, cloth, bark and leaves catch the light from behind them.

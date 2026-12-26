@@ -10,7 +10,9 @@ test('src/sim has no rendering, physics-engine or DOM code (it is ported to Godo
     const text = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
     assert.doesNotMatch(text, /from\s+['"](three|@dimforge)/, `${file} imports an engine`);
     assert.doesNotMatch(text, /from\s+['"][^'"]*\/(game|ui)\//, `${file} imports game or ui code`);
-    assert.doesNotMatch(text, /\b(document|window|localStorage|navigator)\s*\./, `${file} touches the browser`);
+    // What people say may well mention a window; code may not. Quoted words are left out, imports were checked above.
+    const code = text.replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"/g, "''");
+    assert.doesNotMatch(code, /\b(document|window|localStorage|navigator)\s*\./, `${file} touches the browser`);
   }
 });
 

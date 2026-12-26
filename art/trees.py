@@ -9,12 +9,12 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from sculpt import Mesh, together
 import pack
-HERE = os.path.dirname(os.path.abspath(__file__)); CELL = 512
+HERE = os.path.dirname(os.path.abspath(__file__)); CELL = 512; ROWS = 3
 # Where each picture lies on the sheet: column, row from the top.
-SHEET = {'broad': (0, 0), 'small': (1, 0), 'needle': (2, 0), 'frond': (3, 0), 'tree': (0, 1), 'poplar': (1, 1), 'conifer': (2, 1), 'palm': (3, 1)}
+SHEET = {'broad': (0, 0), 'small': (1, 0), 'needle': (2, 0), 'frond': (3, 0), 'tree': (0, 1), 'poplar': (1, 1), 'conifer': (2, 1), 'palm': (3, 1), 'blossom': (0, 2), 'ember': (1, 2), 'tuft': (2, 2), 'paddle': (3, 2)}
 def place(name, u, v):
     """Sheet position of a point of a picture; u to the right and v upwards, 0..1."""
-    c, r = SHEET[name]; e = .006; return (c + e + u * (1 - 2 * e)) / 4, 1 - (r + 1 - e - v * (1 - 2 * e)) / 2
+    c, r = SHEET[name]; e = .006; return (c + e + u * (1 - 2 * e)) / 4, 1 - (r + 1 - e - v * (1 - 2 * e)) / ROWS
 BARK_AT = place('frond', .985, .985)
 
 R = np.random.default_rng(5)
@@ -41,13 +41,13 @@ def twig(kind):
     out = []
     def put(m, k): m.m[:] = k; out.append(m)
     if kind in ('broad', 'small'):
-        big = kind == 'broad'; arms = [(np.array([0, -.95, 0]), np.array([0, 1, 0]), 1.55)]; n = 7 if big else 9
-        for k in range(n): f = (k + 1) / (n + 1); s = 1 if k % 2 else -1; arms.append((np.array([0, -.95 + 1.55 * f, 0]), unit(np.array([s * 1.0, .75, R.normal() * .25])), (.95 if big else .8) * (1.05 - .55 * f)))
+        big = kind == 'broad'; arms = [(np.array([0, -.95, 0]), np.array([0, 1, 0]), 1.55)]; n = 13 if big else 13
+        for k in range(n): f = (k + 1) / (n + 1); s = 1 if k % 2 else -1; arms.append((np.array([0, -.95 + 1.55 * f, 0]), unit(np.array([s * 1.0, .75, R.normal() * .25])), (.98 if big else .86) * (.32 + .72 * np.sin(np.pi * f ** .75)) * (.8 + .35 * R.random())))
         for a, d, l in arms:
-            put(stem([a, a + d * l * .5 + [0, .02, 0], a + d * l], .012, .004), 6); m = int(l * (21 if big else 30))
+            put(stem([a, a + d * l * .5 + [0, .02, 0], a + d * l], .012, .004), 6); m = int(l * (38 if big else 42))
             for q in range(m):
                 f = (q + .7) / m; b = a + d * l * f; s = 1 if q % 2 else -1; side = np.cross(d, [0, 0, 1]); way = unit(side * s * .9 + d * .7 + R.normal(size=3) * .3); up = unit(np.array([0, 0, 1]) + R.normal(size=3) * .45)
-                z = (.215 if big else .15) * (.8 + .4 * R.random()); b2 = b + [0, 0, R.normal() * .1]
+                z = (.122 if big else .1) * (.8 + .4 * R.random()); b2 = b + [0, 0, R.normal() * .1]
                 if np.abs(b2 + way * z)[:2].max() < .97: put(leaf(b2, way, up, z, z * (.72 if big else .62), .3 * R.random(), kind), int(R.random() * 6))
     if kind == 'needle':
         arms = [(np.array([0, -.95, 0]), np.array([0, 1, 0]), 1.8)] + [(np.array([0, -.8 + 1.55 * f, 0]), unit(np.array([s, .55, 0])), .95 * (1.1 - .8 * f)) for f in np.linspace(0, .92, 13) for s in (-1, 1)]
@@ -58,8 +58,28 @@ def twig(kind):
                 if np.abs(b + way * z)[:2].max() < .98: put(leaf(b, way, R.normal(size=3), z, .013, 0, 'blade'), int(R.random() * 6))
     if kind == 'frond':
         p = np.array([[np.sin(t * .5) * .05, -.98 + 1.94 * t, -.1 * t * t] for t in np.linspace(0, 1, 9)]); put(stem(p, .022, .005), 6)
-        for q in range(74):
-            t = .1 + .88 * q / 74; b = np.array([np.interp(t, np.linspace(0, 1, 9), p[:, k]) for k in range(3)]); s = 1 if q % 2 else -1; l = .82 * np.sin(np.pi * min(1, t * .86 + .1)) ** .7; way = unit(np.array([s, .55 + t * .7, -.12 + R.normal() * .06])); put(leaf(b, way, np.array([0, 0, 1]), l, .062, .28, 'blade'), int(R.random() * 6))
+        for q in range(128):
+            t = .1 + .88 * q / 128; b = np.array([np.interp(t, np.linspace(0, 1, 9), p[:, k]) for k in range(3)]); s = 1 if q % 2 else -1; l = .82 * np.sin(np.pi * min(1, t * .86 + .1)) ** .7; way = unit(np.array([s, .55 + t * .7, -.12 + R.normal() * .06])); put(leaf(b, way, np.array([0, 0, 1]), l, .04, .28, 'blade'), int(R.random() * 6))
+    if kind in ('blossom', 'ember'):
+        # A spray full of flowers. Their colour is redder than any leaf, by which the game knows to leave it as it is.
+        for k in range(150):
+            a, r = R.random() * 6.28, .93 * np.sqrt(R.random()); b = np.array([np.cos(a) * r, np.sin(a) * r, -.12 - .1 * R.random()]); way = unit(np.array([R.normal(), R.normal(), .4])); z = .12 + .06 * R.random()
+            if np.abs(b + way * z)[:2].max() < .97: put(leaf(b, way, unit(np.array([0, 0, 1]) + R.normal(size=3) * .4), z, z * .6, .3, 'small'), int(R.random() * 6))
+        for k in range(230):
+            a, r = R.random() * 6.28, .88 * np.sqrt(R.random()); c = np.array([np.cos(a) * r, np.sin(a) * r, .02 + .08 * R.random()]); face = unit(np.array([0, 0, 1]) + R.normal(size=3) * .45); s = unit(np.cross(face, [.3, 1, 0])); u = np.cross(face, s); m = (7 if kind == 'blossom' else 9) + int(R.random() * 2)
+            for p in range(5): q = p / 5 * 6.283 + a; way = unit(s * np.cos(q) + u * np.sin(q) + face * .35); put(leaf(c, way, face, .078, .066, -.3, 'small'), m)
+    if kind == 'tuft':
+        for k in range(130):
+            x = R.normal() * .3; lean = x * .9 + R.normal() * .35; h = (1.0 + .85 * R.random()) * (1 - .3 * abs(x)); way = unit(np.array([lean, 1.35, R.normal() * .3])); b = np.array([np.clip(x, -.6, .6), -.985, R.normal() * .06])
+            if abs((b + way * h)[0]) < .97 and (b + way * h)[1] < .97: put(leaf(b, way, unit(np.array([R.normal() * .5, 0, 1])), h, .035 + .02 * R.random(), .25 * R.random(), 'blade'), int(R.random() * 6))
+    if kind == 'paddle':
+        # One big leaf like a banana's, torn along its ribs.
+        put(stem([(0, -.98, 0), (0, 0, .03), (0, .92, 0)], .03, .008), 5); n = 46
+        for q in range(n):
+            t = q / n; y = -.72 + 1.62 * t; wide = .43 * np.sin(np.pi * min(1, t * .9 + .09)) ** .55
+            for s in (-1, 1):
+                gap = .02 * (R.random() < .12); a = np.array([0, y, .02]); way = unit(np.array([s, .42 + .2 * t, -.1 + .05 * R.normal()])); l = wide * (.96 + .07 * R.random()) * 1.1; h = 1.62 / n * (1.15 - gap * 20)
+                v = np.array([a, a + [0, h, 0], a + way * l + [0, h * .75, 0], a + way * l]); put(Mesh(v, np.array([[0, 1, 2], [0, 2, 3]] if s < 0 else [[0, 2, 1], [0, 3, 2]])), 2 + int(R.random() * 4))
     return together(out)
 
 # Trees --------------------------------------------------------------------------------------------------
@@ -81,16 +101,16 @@ def broad(seed):
         for j in range(4):
             s = q[2 + j % 4]; b = a + R.normal() * 1.1; w, dw = t.limb(s, (np.cos(b), .55 + .6 * R.random(), np.sin(b)), 1.0 + .6 * R.random(), .03, .012, 3, .03, .16, 4); t.ends += [w[-1], w[-2]]
         t.ends.append(q[-1])
-    for e in t.ends: t.card(e, 1.5 + .35 * R.random(), (e - c) + [0, .6, 0], 'broad')
-    for k in range(64):
-        y = 1 - 1.72 * (k + .5) / 64; r = np.sqrt(1 - y * y); a = k * 2.39996; o = np.array([np.cos(a) * r, y, np.sin(a) * r]); t.card(c + o * rad * (.72 + .28 * R.random()), 1.25 + .55 * R.random(), o + [0, .25, 0], 'broad')
+    for e in t.ends: [t.card(e + R.normal(size=3) * .18, .85 + .3 * R.random(), (e - c) + [0, .6, 0], 'broad', 1.0) for _ in range(2)]
+    for k in range(230):
+        y = 1 - 1.72 * (k + .5) / 230; r = np.sqrt(1 - y * y); a = k * 2.39996; o = np.array([np.cos(a) * r, y, np.sin(a) * r]); t.card(c + o * rad * (.66 + .4 * R.random()), .7 + .45 * R.random(), o + [0, .25, 0], 'broad', .95)
     return t, c, rad
 def poplar(seed):
     global R; R = np.random.default_rng(seed); t = Tree(); p, _ = t.limb((0, 0, 0), (0, 1, 0), 9.0, .15, .02, 9, 0, .02, 7); c = np.array([0, 5.3, 0]); rad = np.array([1.1, 4.2, 1.1])
     for k in range(26):
-        f = .16 + .8 * k / 26; s = np.array([np.interp(f, np.linspace(0, 1, 10), p[:, i]) for i in range(3)]); a = k * 2.4; w, _ = t.limb(s, (np.cos(a) * .55, 1, np.sin(a) * .55), 1.5 * (1.1 - .6 * f), .03, .008, 3, 0, .06, 4); t.card(w[-1], 1.15, (np.cos(a), .5, np.sin(a)), 'small'); t.card(w[-2], 1.1, (np.cos(a), .4, np.sin(a)), 'small')
-    for k in range(52):
-        y = 1 - 1.9 * (k + .5) / 52; r = np.sqrt(max(0, 1 - y * y)) ** .8; a = k * 2.39996; o = np.array([np.cos(a) * r, y, np.sin(a) * r]); t.card(c + o * rad * (.7 + .3 * R.random()), 1.0 + .3 * R.random(), o + [0, .2, 0], 'small')
+        f = .16 + .8 * k / 26; s = np.array([np.interp(f, np.linspace(0, 1, 10), p[:, i]) for i in range(3)]); a = k * 2.4; w, _ = t.limb(s, (np.cos(a) * .55, 1, np.sin(a) * .55), 1.5 * (1.1 - .6 * f), .03, .008, 3, 0, .06, 4); t.card(w[-1], .8, (np.cos(a), .5, np.sin(a)), 'small', .9); t.card(w[-2], .8, (np.cos(a), .4, np.sin(a)), 'small')
+    for k in range(120):
+        y = 1 - 1.9 * (k + .5) / 120; r = np.sqrt(max(0, 1 - y * y)) ** .8; a = k * 2.39996; o = np.array([np.cos(a) * r, y, np.sin(a) * r]); t.card(c + o * rad * (.66 + .4 * R.random()), .6 + .3 * R.random(), o + [0, .2, 0], 'small', .9)
     return t, c, rad
 def conifer(seed):
     global R; R = np.random.default_rng(seed); t = Tree(); p, _ = t.limb((0, 0, 0), (0, 1, 0), 9.2, .17, .015, 9, 0, .012, 8); c = np.array([0, 4.6, 0]); rad = np.array([2.0, 4.6, 2.0])
@@ -103,18 +123,56 @@ def conifer(seed):
     return t, c, rad
 def palm(seed):
     global R; R = np.random.default_rng(seed); t = Tree(); q = np.linspace(0, 1, 9); p = np.stack([.55 * q * q, 6.4 * q, 0 * q], 1); t.wood.append(stem(p, .2, .13, 10)); top = p[-1]; c = top; rad = np.array([2.6, 1.8, 2.6])
-    for k in range(24):
-        a = k * 2.39996; up = 1.05 - 1.55 * k / 24; l = 2.7 + .4 * R.random(); o = np.array([np.cos(a), 0, np.sin(a)]); side = np.cross([0, 1, 0], o); last = top + [0, .1, 0]; d = unit(o * np.cos(up) + np.array([0, 1, 0]) * np.sin(up))
+    for k in range(34):
+        a = k * 2.39996; up = 1.2 - 1.95 * k / 34; l = 2.7 + .4 * R.random(); o = np.array([np.cos(a), 0, np.sin(a)]); side = np.cross([0, 1, 0], o); last = top + [0, .1, 0]; d = unit(o * np.cos(up) + np.array([0, 1, 0]) * np.sin(up))
         # Three bent pieces per frond.
-        for s in range(3): d2 = unit(d + np.array([0, -.34 * s, 0])); e = last + d2 * l / 3; t.cards.append(((last + e) / 2, unit(np.cross(d2, side)), side * .62, (e - last) / 2, ('frond', s))); last = e; d = d2
+        for s in range(3): d2 = unit(d + np.array([0, -.34 * s, 0])); e = last + d2 * l / 3; t.cards.append(((last + e) / 2, unit(np.cross(d2, side)), side * .7, (e - last) / 2, ('frond', s))); last = e; d = d2
     t.wood.append(stem([top - [0, .15, 0], top + [0, .12, 0]], .2, .1, 9)); return t, c, rad
 def bush(seed):
     global R; R = np.random.default_rng(seed); t = Tree(); c = np.array([0, .5, 0]); rad = np.array([.68, .55, .68])
     for k in range(4): a = k * 1.7; t.limb((0, 0, 0), (np.cos(a) * .6, 1, np.sin(a) * .6), .7, .02, .008, 3, 0, .1, 4)
-    for k in range(34): y = 1 - 1.35 * (k + .5) / 34; r = np.sqrt(max(0, 1 - y * y)); a = k * 2.39996; o = np.array([np.cos(a) * r, y, np.sin(a) * r]); t.card(c + o * rad * (.6 + .4 * R.random()), .62 + .2 * R.random(), o + [0, .3, 0], 'small')
+    for k in range(80): y = 1 - 1.35 * (k + .5) / 80; r = np.sqrt(max(0, 1 - y * y)); a = k * 2.39996; o = np.array([np.cos(a) * r, y, np.sin(a) * r]); t.card(c + o * rad * (.55 + .45 * R.random()), .4 + .16 * R.random(), o + [0, .3, 0], 'small', .9)
     return t, c, rad
 
-def cards(list_, c, rad, soft=.62):
+# Garden plants: only leaves, no wood of their own ----------------------------------------------------------
+def hedge():
+    """Two metres of clipped hedge along x."""
+    t = Tree(); c = np.array([0, .5, 0]); rad = np.array([1.1, .52, .36])
+    for k in range(120):
+        side = R.integers(0, 5); x, y, z = R.uniform(-.98, .98), R.uniform(.08, .95), R.uniform(-.27, .27)
+        at, out = ((x, y, .28), (0, .1, 1)) if side < 2 else ((x, y, -.28), (0, .1, -1)) if side < 4 else ((x, .95, z), (0, 1, 0)); t.card(np.array(at) + R.normal(size=3) * .025, .4 + .14 * R.random(), np.array(out, float), 'small', .28)
+    for s in (-1, 1): [t.card((s, y, z), .5, (s, 0, 0), 'small', .3) for y in (.25, .6, .8) for z in (-.12, .12)]
+    return t.cards, c, rad
+def bed(kind):
+    """A flower bed, one metre sixty along x: tufts of grass with flowers above them."""
+    def make():
+        t = Tree(); c = np.array([0, .1, 0]); rad = np.array([.95, .55, .45])
+        for k in range(13): x = -.72 + 1.44 * (k + .5) / 13; a = R.random() * 3.1; s = np.array([np.cos(a), 0, np.sin(a)]); h = .2 + .08 * R.random(); t.cards.append((np.array([x, h, R.uniform(-.16, .16)]), unit(np.cross(s, [0, 1, 0])), s * .26, np.array([0, h, 0]), 'tuft'))
+        for k in range(20): t.card((R.uniform(-.7, .7), .2 + .22 * R.random(), R.uniform(-.2, .2)), .36 + .12 * R.random(), (R.normal() * .5, 1, R.normal() * .5), kind if k % 4 else 'small', .4)
+        return t.cards, c, rad
+    return make
+def tuft():
+    t = Tree()
+    for k in range(4): a = k * np.pi / 4 + .2; s = np.array([np.cos(a), 0, np.sin(a)]); h = .19 + .05 * R.random(); t.cards.append((np.array([.03 * (k - 1.5), h, 0]), unit(np.cross(s, [0, 1, 0])), s * .27, np.array([0, h, 0]), 'tuft'))
+    return t.cards, np.array([0, 0, 0]), np.array([.35, .5, .35])
+def paddles():
+    """A tropical plant with leaves as long as an arm."""
+    t = Tree(); c = np.array([0, .8, 0]); rad = np.array([1.5, 1.7, 1.5])
+    for k in range(13):
+        a = k * 2.39996; up = 1.42 - .95 * k / 13; o = np.array([np.cos(a), 0, np.sin(a)]); side = np.cross([0, 1, 0], o); l = 1.75 + .5 * R.random(); last = o * .06; d = unit(o * np.cos(up) + np.array([0, np.sin(up), 0]))
+        for s in range(3): d2 = unit(d + np.array([0, -.3 * s, 0])); e = last + d2 * l / 3; t.cards.append(((last + e) / 2, unit(np.cross(d2, side)), side * .42, (e - last) / 2, ('paddle', s))); last = e; d = d2
+    return t.cards, c, rad
+def climber(kind):
+    """Flowers that climb a wall: three metres wide, hanging over at the top. The wall is at z = 0."""
+    def make():
+        t = Tree(); c = np.array([0, 1.6, -.6]); rad = np.array([1.9, 1.9, 1.0])
+        for k in range(95):
+            x = np.clip(R.normal() * .62, -1.45, 1.45); y = R.uniform(.1, 2.75) * (1 - .22 * abs(x) / 1.45); full = .08 + .3 * (y / 2.75) ** 2; t.card((x, y, full * R.random() + .04), .5 + .28 * R.random(), (R.normal() * .4, .25, 1), kind if R.random() < .3 + .55 * y / 2.75 else 'small', .4)
+        return t.cards, c, rad
+    return make
+PLANTS = {'hedge': hedge, 'bed': bed('blossom'), 'bed2': bed('ember'), 'tuft': tuft, 'paddles': paddles, 'climber': climber('blossom'), 'climber2': climber('ember')}
+
+def cards(list_, c, rad, soft=.74):
     """Two triangles per card. Lit as if the crown were one soft ball, so it does not sparkle."""
     v, n, uv, t, ao = [], [], [], [], []
     for at, face, s, u, name in list_:
@@ -143,18 +201,18 @@ def photograph(objects, half, centre, out, samples=40):
     import bpy
     s = bpy.context.scene; s.render.film_transparent = True; s.view_settings.view_transform = 'Standard'; s.view_settings.look = 'None'; s.cycles.samples = samples; s.render.resolution_x = s.render.resolution_y = CELL
     c = bpy.data.cameras.new('c'); c.type = 'ORTHO'; c.ortho_scale = half * 2; o = bpy.data.objects.new('c', c); s.collection.objects.link(o); s.camera = o; o.location = (centre[0], -40, centre[1]); o.rotation_euler = (np.pi / 2, 0, 0); s.render.image_settings.color_mode = 'RGBA'; s.render.filepath = out; bpy.ops.render.render(write_still=True)
-SHADES = {str(k): (tuple(np.array([.50, .52, .40]) * (.62 + .13 * k) * np.array([1 + .05 * (k % 3 - 1), 1, 1 - .06 * (k % 2)])), .7, 0) for k in range(6)}; SHADES['6'] = ((.16, .12, .085), .9, 0)
+SHADES = {str(k): (tuple(np.array([.50, .52, .40]) * (.62 + .13 * k) * np.array([1 + .05 * (k % 3 - 1), 1, 1 - .06 * (k % 2)])), .7, 0) for k in range(6)}; SHADES['6'] = ((.16, .12, .085), .9, 0); SHADES.update({'7': ((.78, .09, .36), .6, 0), '8': ((.86, .22, .5), .6, 0), '9': ((.9, .2, .05), .6, 0), '10': ((.95, .36, .08), .6, 0)})
 def clean_scene():
     import bpy
     pack.scene((CELL, CELL), 40); w = bpy.context.scene.world; [w.node_tree.links.remove(l) for l in list(w.node_tree.links) if l.to_node.name == 'Background']; w.node_tree.nodes['Background'].inputs[0].default_value = (1, 1, 1, 1); w.node_tree.nodes['Background'].inputs[1].default_value = 1.0
 def sheet(trees):
     import bpy
     from PIL import Image, ImageFilter
-    S = Image.new('RGBA', (CELL * 4, CELL * 2)); T = pack.TMP
+    S = Image.new('RGBA', (CELL * 4, CELL * ROWS)); T = pack.TMP
     def paste(name, f):
         c, r = SHEET[name]; S.paste(Image.open(f).convert('RGBA'), (c * CELL, r * CELL))
-    for name in ('broad', 'small', 'needle', 'frond'):
-        clean_scene(); pack.thing(name, twig(name), [str(k) for k in range(7)], SHADES, {}); photograph(None, 1.0, (0, 0), f'{T}leaf-{name}.png'); paste(name, f'{T}leaf-{name}.png')
+    for name in ('broad', 'small', 'needle', 'frond', 'blossom', 'ember', 'tuft', 'paddle'):
+        clean_scene(); pack.thing(name, twig(name), [str(k) for k in range(11)], SHADES, {}); photograph(None, 1.0, (0, 0), f'{T}leaf-{name}.png'); paste(name, f'{T}leaf-{name}.png')
     # A patch of bark in a corner that no leaf reaches.
     c, r = SHEET['frond']; S.paste((92, 78, 64, 255), (int((c + .965) * CELL), int(r * CELL), int((c + 1) * CELL), int((r + .035) * CELL))); S.save(f'{T}sheet0.png')
     for name in ('tree', 'poplar', 'conifer', 'palm'):
@@ -177,12 +235,15 @@ if __name__ == '__main__':
     for name, (f, seed, wide, tall) in make.items():
         t, c, rad = f(seed); wood = bark(together(t.wood), c, rad); leaves = cards(t.cards, c, rad); trees[name] = (wood, leaves, wide, tall)
         # Half way off: fewer and larger cards on a bare trunk.
-        n = {'tree': 34, 'poplar': 30, 'conifer': 44, 'palm': 36, 'bush': 12}[name]; pick_ = t.cards if name == 'palm' else [t.cards[int(k)] for k in np.linspace(0, len(t.cards) - 1, n)]; grown = {'tree': 1.55, 'poplar': 1.6, 'conifer': 1.55, 'palm': 1.0, 'bush': 1.5}[name]
-        if name == 'palm': pick_ = [q for k, q in enumerate(t.cards) if (k // 3) % 2 == 0]; grown = 1.25
+        n = {'tree': 150, 'poplar': 90, 'conifer': 96, 'palm': 36, 'bush': 34}[name]; pick_ = t.cards if name == 'palm' else [t.cards[int(k)] for k in np.linspace(0, len(t.cards) - 1, n)]; grown = {'tree': 1.3, 'poplar': 1.3, 'conifer': 1.2, 'palm': 1.0, 'bush': 1.1}[name]
+        if name == 'palm': pick_ = [q for k, q in enumerate(t.cards) if (k // 3) % 3 != 2]; grown = 1.15
         trunk = bark(stem([(0, 0, 0), (0, min(3.0, tall * .4), 0)] if name != 'palm' else [(0, 0, 0), (.14, 3.2, 0), (.55, 6.4, 0)], .15, .1, 5), c, rad) if name != 'bush' else None
         far = cards([(a, n_, s * grown, u * (grown if name != 'palm' else 1), q) for a, n_, s, u, q in pick_], c, rad); far = plus(trunk, far) if trunk is not None else far
         parts += [(f'{name}0w', wood), (f'{name}0l', leaves), (f'{name}1', far)] + ([(f'{name}2', stand(name, wide, tall))] if name != 'bush' else [])
         print(name, 'wood', len(wood.t), 'leaves', len(leaves.t), 'middle', len(far.t), flush=True)
+    R = np.random.default_rng(77)
+    for name, f in PLANTS.items():
+        m = cards(*f()); parts.append((f'{name}0l', m)); print(name, len(m.t), flush=True)
     blob = b''; info = []
     for name, m in parts:
         at = len(blob); p = m.v.astype(np.float32); n = np.concatenate([np.round(m.n / (np.linalg.norm(m.n, axis=1, keepdims=True) + 1e-9) * 127), np.zeros((len(m.v), 1))], 1).astype(np.int8); uv = np.round(np.clip(m.uv, 0, 1) * 65535).astype(np.uint16); ao = np.round(np.clip(m.ao, 0, 1) * 255).astype(np.uint8); ao = np.concatenate([ao, np.zeros(-len(ao) % 4, np.uint8)])

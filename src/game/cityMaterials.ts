@@ -182,9 +182,9 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
               float flip = step(0.5, hash1(id + 9.3)); vec2 way = lean / open; if (flip > 0.5) { from.x = 1.0 - from.x; way.x = -way.x; }
               float lod = log2(max(px.x / open.x, px.y / open.y) * 512.0);
               vec3 room = look(clamp(from, 0.001, 0.999), way * close, deepRoom, roomId, clamp(lod, 0.0, 7.0));
-              float on = shop ? step(hash1(vec2(id.x, seed * 5.0)), 0.88) * max(uNight, 0.4) : step(h2, (look1 == 2 || look1 == 3 || look1 == 4 ? 0.42 : 0.4) * uLit) * uNight;
+              float on = shop ? step(hash1(vec2(id.x, seed * 5.0)), 0.88) * max(uNight, 0.025) : step(h2, (look1 == 2 || look1 == 3 || look1 == 4 ? 0.42 : 0.4) * uLit) * uNight;
               // By day a room gets what comes in through its window, by night only its lamps.
-              vec3 seenRoom = room * (0.1 * (1.0 - uNight) + on * (shop ? 1.5 : 0.95) * (0.6 + 0.6 * h));
+              vec3 seenRoom = room * ((shop ? 0.025 : 0.06) * (1.0 - uNight) + on * (shop ? 1.5 : 0.95) * (0.6 + 0.6 * h));
               float drawn = shop ? 0.0 : step(0.62, h) * (0.25 + 0.75 * h2), slat = 0.0, cloth = 0.0;
               if (look1 != 3) {
                 cloth = smoothstep(1.0 - drawn - gw.y, 1.0 - drawn + gw.y, g.y);
@@ -252,25 +252,33 @@ const WIND = /* glsl */ `
     transformed.xz += vec2(sin(t) + 0.4 * sin(t * 2.7 + 1.0), cos(t * 0.8) * 0.6) * k;
     transformed += LEAFY * (0.4 + uGust) * 0.022 * vec3(sin(uTime * 3.1 + position.x * 3.0 + position.y * 2.0), sin(uTime * 3.7 + position.z * 3.0), cos(uTime * 2.9 + position.y * 3.0)); }`;
 
+const leafy = new Set<THREE.Material>();
+let softLeaves = true;
+/** With several samples per pixel leaves get soft edges. A film smooths them by itself and needs whole pixels. */
+export function leafEdges(soft: boolean): void { softLeaves = soft; for (const m of leafy) { m.alphaToCoverage = soft; m.needsUpdate = true; } }
 /** Leaves and pictures of leaves. The sheet is grey-green; each tree brings its own colour. */
 export function leafMaterial(map: THREE.Texture): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ map, roughness: 0.72, side: THREE.DoubleSide, alphaTest: 0.42, alphaToCoverage: true });
+  const m = new THREE.MeshStandardMaterial({ map, roughness: 0.72, side: THREE.DoubleSide, alphaTest: 0.42, alphaToCoverage: softLeaves });
+  leafy.add(m);
   return patched(m, 'leaf', {
     thin: 0.32,
     vertexPars: 'attribute float aOpen; varying float vOpen; uniform float uTime; uniform float uGust;\n#define LEAFY 1.0',
     shape: WIND, vertex: 'vOpen = aOpen;',
-    pars: 'varying float vOpen;',
+    pars: 'varying float vOpen; uniform float uGrain;',
     colour: /* glsl */ `
-      { vec4 leaf = texture2D(map, vMapUv); vec2 size = vec2(2048.0, 1024.0), dx = dFdx(vMapUv * size), dy = dFdy(vMapUv * size); float lod = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
+      { vec4 leaf = texture2D(map, vMapUv); vec2 size = vec2(textureSize(map, 0)), dx = dFdx(vMapUv * size), dy = dFdy(vMapUv * size); float lod = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
         // Bark on the sheet is brown and keeps its colour.
         float wood = smoothstep(0.1, 0.22, (leaf.r - leaf.g) / max(leaf.g, 0.01));
         vec3 tint = mix(vec3(dot(vColor.rgb, vec3(0.3, 0.6, 0.1))), vColor.rgb, 0.82);
-        diffuseColor.rgb = mix(leaf.rgb * 1.35 * tint, leaf.rgb * 0.8, wood);
+        diffuseColor.rgb = mix(leaf.rgb * 1.35 * tint, mix(leaf.rgb * 0.8, max(mix(vec3(dot(leaf.rgb, vec3(0.3, 0.6, 0.1))), leaf.rgb, 1.35), vec3(0.0)) * 0.62, smoothstep(0.7, 1.5, (leaf.r - leaf.g) / max(leaf.g, 0.01))), wood);
         // Small pictures lose their fine edges; without help trees would get thinner with distance.
         diffuseColor.a = leaf.a * (1.0 + lod * 0.24);
-        gCavity = vOpen; gRim = 0.08; }`,
-    // Cards face every way; light them all from their place on the crown.
-    normal: 'normal = normalize(vNormal);',
+        // In a film the sprays stay airy: each pixel draws lots whether it is leaf or gap, and the pictures add up to the right share.
+        if (uGrain > 0.0) { float lot = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * uGrain, vec2(0.06711056, 0.00583715)))); diffuseColor.a = min(leaf.a * (1.0 + lod * 0.06), 1.0) + 0.42 - mix(0.42, 0.1 + 0.85 * lot, smoothstep(0.2, 1.8, lod)); }
+        gCavity = vOpen; }`,
+    // Cards face every way; light them all from their place on the crown. What looks away from the eye would mirror the bright sky and seem frosted.
+    normal: '{ vec3 to = normalize(vViewPosition); normal = normalize(vNormal); normal = normalize(normal + to * max(0.0, 0.2 - dot(normal, to))); }',
+    physical: 'material.specularF90 = 0.3;',
   });
 }
 
@@ -349,10 +357,11 @@ export function roadMaterial(over: THREE.MeshStandardMaterialParameters = {}): T
         float big = texture2D(uNoise, w / 128.0).r, mid = texture2D(uNoise, w / 37.0).g;
         // Old and new tarmac in long stretches.
         float old = smoothstep(0.54, 0.66, big * 0.7 + mid * 0.3);
-        vec3 tar = lay(TAR, w, fine) * vec3(1.5, 1.47, 1.42); vec2 bump = gBump; float rough = gRough, cavity = gCavity;
-        vec3 worn = lay(OLD, w, fine) * vec3(1.02, 1.0, 0.97);
+        // Driven smooth: the stones hardly stand out from the bitumen between them.
+        vec3 tar = mix(vec3(GROUND_MEAN[0]), lay(TAR, w * 1.35, fine), 0.5) * vec3(2.35, 2.24, 2.08); vec2 bump = gBump * 0.6; float rough = gRough, cavity = gCavity;
+        vec3 worn = mix(vec3(GROUND_MEAN[1]), lay(OLD, w * 1.2, fine), 0.62) * vec3(1.62, 1.55, 1.43);
         vec3 c = mix(tar, worn, old); gBump = mix(bump, gBump, old); gRough = mix(rough, gRough, old); gCavity = mix(cavity, gCavity, old); gLay = w;
-        c = calm(c, TAR, vec3(1.0, 1.0, 1.02), dist) * (cls > 1.5 && cls < 2.5 ? 1.35 : 1.0);
+        c = calm(c, TAR, vec3(1.65, 1.58, 1.48), dist) * (cls > 1.5 && cls < 2.5 ? 1.35 : 1.0);
         c *= 0.8 + 0.4 * mid;
         if (cls < 2.5 && kind < 0.25) {
           float lane = cls < 0.5 ? 3.4 : cls < 1.5 ? 3.5 : 3.7, start = cls < 0.5 ? 0.0 : cls < 1.5 ? 0.2 : 1.5, side = abs(x) - start, k = floor(side / lane), in1 = side - (k + 0.5) * lane;

@@ -6,6 +6,8 @@ export interface MainMenuActions {
   drive(): void;
   newCity(): void;
   lastCity(): void;
+  /** Among the fifty people with a story. */
+  neighbourhood(): void;
   /** Straight out onto the open highway. */
   highway(): void;
   settings(): void;
@@ -40,7 +42,7 @@ export class MainMenu {
     this.back = el('button', { onclick: () => { actions.lastCity(); this.refresh(); } });
     this.root.append(
       el('h1', {}, 'Endless Drive'),
-      el('nav', {}, this.go, el('button', { onclick: () => actions.highway() }, 'Drive on the highway'), this.back,
+      el('nav', {}, this.go, el('button', { onclick: () => actions.neighbourhood(), title: 'Fifty people with a life of their own. Stop and talk, or just listen.' }, 'The Neighbourhood'), el('button', { onclick: () => actions.highway() }, 'Drive on the highway'), this.back,
         el('button', { onclick: () => { actions.newCity(); this.refresh(); } }, 'Another city'),
         el('button', { onclick: () => actions.settings() }, 'Settings'),
         actions.quit ? el('button', { onclick: () => actions.quit!() }, 'Quit') : null),

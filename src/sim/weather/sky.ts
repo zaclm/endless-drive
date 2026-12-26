@@ -24,8 +24,8 @@ export interface SkyState {
   stars: number;
 }
 
-/** Hours of light and dark are equal; the sun climbs to about 49 degrees. */
-const TILT = 1.02;
+/** Hours of light and dark are equal; the sun climbs to about 62 degrees, as in the south, so it reaches down into the streets. */
+const TILT = 1.3;
 export function sunDirection(hour: number): Dir3 {
   const a = ((hour - 6) / 24) * Math.PI * 2;
   const up = Math.sin(a), along = Math.cos(a);
@@ -41,10 +41,10 @@ const KEYS: Key[] = [
   { at: -0.34, zenith: [0.0035, 0.0055, 0.014], horizon: [0.016, 0.018, 0.032], glow: [0, 0, 0], light: [0.45, 0.58, 1], power: 0.3, sky: [0.085, 0.095, 0.16], ground: [0.06, 0.05, 0.05] },
   { at: -0.16, zenith: [0.008, 0.014, 0.04], horizon: [0.045, 0.042, 0.075], glow: [0.06, 0.025, 0.02], light: [0.45, 0.58, 1], power: 0.12, sky: [0.11, 0.125, 0.22], ground: [0.07, 0.06, 0.065] },
   { at: -0.03, zenith: [0.045, 0.075, 0.18], horizon: [0.26, 0.17, 0.24], glow: [1.05, 0.33, 0.07], light: [1, 0.42, 0.2], power: 0.0, sky: [0.28, 0.3, 0.46], ground: [0.16, 0.12, 0.12] },
-  { at: 0.06, zenith: [0.1, 0.18, 0.38], horizon: [0.46, 0.3, 0.29], glow: [1.75, 0.66, 0.14], light: [1, 0.5, 0.22], power: 2.2, sky: [0.5, 0.52, 0.68], ground: [0.27, 0.22, 0.19] },
-  { at: 0.22, zenith: [0.13, 0.27, 0.58], horizon: [0.5, 0.5, 0.54], glow: [1.0, 0.58, 0.24], light: [1, 0.74, 0.46], power: 3.1, sky: [0.8, 0.84, 0.95], ground: [0.36, 0.33, 0.29] },
-  { at: 0.5, zenith: [0.12, 0.28, 0.66], horizon: [0.52, 0.66, 0.82], glow: [0.3, 0.27, 0.2], light: [1, 0.92, 0.8], power: 3.2, sky: [0.92, 0.97, 1.08], ground: [0.4, 0.38, 0.34] },
-  { at: 0.9, zenith: [0.1, 0.25, 0.64], horizon: [0.5, 0.66, 0.85], glow: [0.2, 0.19, 0.16], light: [1, 0.96, 0.89], power: 3.3, sky: [0.95, 1, 1.1], ground: [0.42, 0.4, 0.36] },
+  { at: 0.06, zenith: [0.085, 0.165, 0.42], horizon: [0.5, 0.3, 0.3], glow: [1.95, 0.7, 0.15], light: [1, 0.47, 0.19], power: 2.5, sky: [0.46, 0.48, 0.68], ground: [0.32, 0.23, 0.17] },
+  { at: 0.22, zenith: [0.085, 0.215, 0.6], horizon: [0.46, 0.5, 0.6], glow: [1.05, 0.58, 0.22], light: [1, 0.7, 0.4], power: 3.7, sky: [0.72, 0.78, 0.98], ground: [0.43, 0.36, 0.28] },
+  { at: 0.5, zenith: [0.065, 0.2, 0.66], horizon: [0.4, 0.59, 0.86], glow: [0.34, 0.27, 0.16], light: [1, 0.88, 0.7], power: 4.0, sky: [0.8, 0.89, 1.08], ground: [0.49, 0.43, 0.34] },
+  { at: 0.9, zenith: [0.055, 0.185, 0.65], horizon: [0.38, 0.59, 0.88], glow: [0.2, 0.18, 0.13], light: [1, 0.93, 0.8], power: 4.1, sky: [0.82, 0.91, 1.08], ground: [0.51, 0.45, 0.36] },
 ];
 const mix3 = (a: Rgb, b: Rgb, t: number): Rgb => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
 const smooth = (a: number, b: number, v: number) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };

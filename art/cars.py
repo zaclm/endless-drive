@@ -8,7 +8,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from sculpt import *
 
-MATERIALS = ['paint', 'gap', 'trim', 'gloss', 'chrome', 'glass', 'lens', 'head', 'red', 'tail', 'left', 'right', 'rubber', 'rim', 'steel', 'caliper', 'plate', 'mirror', 'liner', 'cloth', 'reverse', 'amber']
+MATERIALS = ['paint', 'gap', 'trim', 'gloss', 'chrome', 'glass', 'lens', 'head', 'red', 'tail', 'left', 'right', 'rubber', 'rim', 'steel', 'caliper', 'plate', 'mirror', 'liner', 'cloth', 'reverse', 'amber', 'pocket', 'mesh']
 M = {n: k for k, n in enumerate(MATERIALS)}
 
 class Car:
@@ -25,17 +25,22 @@ class Car:
     def half_width(self, z, y):
         w = along(self.plan, z) * along(self.tumble, y)
         ys = along(self.shoulder, z)
-        w = w - .013 * bump(y - (ys - .075), .05) * ease(-2.15, -1.7, z) * ease(2.1, 1.7, z) + .006 * bump(y - ys, .018)
+        # The shoulder is a crease that catches the light, with a hollow below it that holds the shade.
+        long = ease(-2.15, -1.7, z) * ease(2.1, 1.7, z)
+        w = w - self.waist * bump(y - (ys - .07), .052) * long + self.crease * np.exp(-(np.sqrt((y - ys) ** 2 + .011 ** 2) - .011) / .02) * long
         w = w - .014 * bump(y - .47, .075) * ease(-1.5, -.8, z) * ease(1.6, .8, z)
         for c in (self.base, -self.base):
             r = np.hypot(z - c, y - self.R)
             w = w + self.flare * bump(np.maximum(r - self.arch, 0), .085) * ease(self.R - .2, self.R, y)
         return w
-    flare = .02
+    flare = .02; waist = .017; crease = .0085
+    # Two lines run over the bonnet, from the windscreen towards the lamps.
+    dome = .007
+    def bonnet(self, x, y, z): return self.dome * ease(.34, .30, np.abs(x) - .12 * ease(1.9, 1.0, z)) * ease(.9, 1.2, z) * ease(self.bounds[1][2] - .25, self.bounds[1][2] - .6, z) if self.dome else 0
     def lower(self, p):
         x, y, z = v3(p); front = ease(-.6, .6, z); q = x * x
         s = self.side(z + (self.bow_front * front - self.bow_rear * (1 - front)) * q, y + self.crown * q * ease(.6, .9, y))
-        return meet(s, np.abs(x) - self.half_width(z, y), self.lower_k)
+        return meet(s - self.bonnet(x, y, z), np.abs(x) - self.half_width(z, y), self.lower_k)
     def upper(self, p):
         x, y, z = v3(p); front = ease(-.9, .2, z); q = x * x
         s = self.cabin(z + (.2 * front - .16 * (1 - front)) * q, y + .05 * q)
@@ -66,10 +71,15 @@ class Car:
             b = cut(b, d, 99, lambda q: q.v[q.t].mean(1)[:, 0] > .4)
             e = border(b, b.m == 99); parts.append(wall(b, e, lambda q: np.stack([np.full(len(q), .5), q[:, 1], q[:, 2]], 1), M['liner'], 2))
             b = b.only(b.m != 99)
+            # A wall behind the wheel, so no daylight shows through the car.
+            parts.append(lathe([(0, 0), (0, self.arch + .004)][::-1], 40, m=M['liner']).moved((.5, self.R, c)))
             lip = self.arch + .02; b = cut(b, lambda v: np.hypot(z_(v) - c, y_(v) - self.R) - lip, M['trim'], lambda q: side(q) & (q.m == 0)) if self.clad else b
         # Glass: first a black border, then the pane inside it, set back a little.
-        for name, d, where, rim in self.panes():
-            b = cut(b, lambda v: d(v) - rim, M['gloss'], lambda q: where(q) & (q.m == 0)); b = cut(b, d, M['glass'], lambda q: where(q) & (q.m == M['gloss']))
+        for name, d, where, rim, *more in self.panes():
+            whole = more[0] if more and self.black_posts else d
+            if name == 'side' and self.bright and lod < 2: b = cut(b, lambda v: whole(v) - rim - .009, M[self.bright], lambda q: where(q) & (q.m == 0)); b = cut(b, lambda v: whole(v) - rim, M['gloss'], lambda q: where(q) & (q.m == M[self.bright]))
+            else: b = cut(b, lambda v: whole(v) - rim, M['gloss'], lambda q: where(q) & (q.m == 0))
+            b = cut(b, d, M['glass'], lambda q: where(q) & (q.m == M['gloss']))
         b = self.details(b, h)
         if lod == 0:
             for d, where in self.gaps(): b = self.line(b, d, where=where)
@@ -77,7 +87,7 @@ class Car:
         if lod < 2: parts += self.lamps_inside(b)
         else: b.m[b.m == M['lens']] = M['head']; b.m[(b.m >= 90)] = M['liner']
         return b, parts
-    clad = False
+    clad = False; black_posts = True; bright = None
     def sink(self, b, m, depth, edge='gap'):
         """Pushes one material in along the surface, with a wall round it."""
         pick = b.m == m; e = border(b, pick); on = np.zeros(len(b.v), bool); on[e] = True
@@ -91,7 +101,8 @@ class Car:
     # Wheels, the same for the whole car -----------------------------------------------------------------
     def wheel(self, lod=0):
         R, w, r = self.R, self.tyre, self.rim; seg = (72, 28, 14)[lod]; o = w / 2
-        side = lambda s: [(s * (o - .012), r - .004), (s * (o + .004), r + .012), (s * (o + .012), r + (R - r) * .45), (s * (o + .004), r + (R - r) * .8), (s * (o - .016), R - .007), (s * (o - .032), R)]
+        high = R - r
+        side = lambda s: [(s * (o - .012), r - .004), (s * (o + .006), r + .006), (s * (o + .0075), r + .012), (s * (o + .004), r + .016), (s * (o + .0105), r + high * .42), (s * (o + .0125), r + high * .5), (s * (o + .0108), r + high * .58), (s * (o + .004), r + high * .82), (s * (o + .0055), r + high * .84), (s * (o - .012), R - .008), (s * (o - .03), R)] if lod == 0 else [(s * (o - .012), r - .004), (s * (o + .004), r + .012), (s * (o + .012), r + high * .45), (s * (o + .004), r + high * .8), (s * (o - .016), R - .007), (s * (o - .032), R)]
         tread = []
         if lod == 0:
             for g in (-.062, -.022, .022, .062): tread += [(g + .0045, R), (g + .0035, R - .007), (g - .0035, R - .007), (g - .0045, R)]
@@ -104,6 +115,8 @@ class Car:
         parts.append(creased(lathe(lip[::-1], seg, m=M['rim']), 40))
         parts.append(self.spokes(lod))
         disc = r - .045; parts.append(creased(lathe([(-.028, disc * .45), (-.028, disc), (-.004, disc), (-.004, disc * .45), (.012, disc * .42), (.012, .0)], 40 if lod == 0 else 16, m=M['steel']), 30).moved((-.01, 0, 0)))
+        # Behind the disc it is dark.
+        parts.append(lathe([(-.045, 0), (-.045, r - .02)][::-1], 28 if lod == 0 else 14, m=M['liner']))
         return together(parts)
     style = dict(n=5, twin=True, width=.022, dish=.03, twist=0.0, centre=.05)
     def spokes(self, lod):
@@ -121,6 +134,8 @@ class Car:
         h = .0062 if lod == 0 else .017
         m = grow(f, (o - .1, -r - .02, -r - .02), (o + .012, r + .02, r + .02), h, relax=2, m=M['rim'])
         keep = m.n[m.t].mean(1)[:, 0] > -.75; m = m.only(keep); caps = []
+        # Turned bright on the front, painted dark in the pockets.
+        if s.get('dark', True): m.m[m.n[m.t].mean(1)[:, 0] < .72] = M['pocket']
         if lod == 0:
             face = o - .014 - s['dish']; caps.append(creased(lathe([(face + .006, 0), (face + .006, .021), (face + .003, .025), (face - .01, .026)][::-1], 24, m=M['gloss']), 30))
             for k in range(5): a = k / 5 * 2 * np.pi + tau / 2; caps.append(creased(lathe([(face + .004, 0), (face + .004, .0065), (face - .006, .0065)][::-1], 6, m=M['steel']), 30).moved((0, np.cos(a) * .036, np.sin(a) * .036)))
@@ -215,7 +230,7 @@ class Car:
 
 class Sedan(Car):
     """A calm modern four-door with a sloping tail."""
-    name = 'sedan'
+    name = 'sedan'; rim = .252; bright = 'chrome'
     bounds = ((0, .1, -2.5), (1.0, 1.6, 2.5))
     side_line = [(-2.2, .27), (-2.31, .42), (-2.345, .6), (-2.335, .78), (-2.30, .93), (-2.27, 1.005), (-2.2, 1.02), (-1.9, 1.0), (-1.0, .99), (.7, .975), (1.05, .965), (1.45, .915), (1.9, .81), (2.16, .7), (2.3, .58), (2.335, .46), (2.32, .33), (2.24, .24), (1.95, .19), (0, .175), (-1.8, .19)]
     plan = [(-2.45, .55), (-2.35, .7), (-2.2, .82), (-1.8, .885), (-1.3, .902), (0, .89), (1.2, .9), (1.75, .875), (2.05, .8), (2.25, .69), (2.36, .54), (2.5, .3)]
@@ -237,7 +252,7 @@ class Sedan(Car):
         yield 'front', lambda v: front(v[:, 0], v[:, 1]), lambda q: (q.v[q.t].mean(1)[:, 2] > .12) & (q.v[q.t].mean(1)[:, 1] > .965), .016
         yield 'back', lambda v: back(v[:, 0], v[:, 1]), lambda q: (q.v[q.t].mean(1)[:, 2] < -.8) & (q.v[q.t].mean(1)[:, 1] > 1.02), .018
         # The side windows come last: what already belongs to the windscreen stays with it.
-        edge = self.pillar(front, 1.0, 1.36); yield 'side', lambda v: np.maximum(np.maximum(np.maximum(o(v[:, 2], v[:, 1]), -post(v)), -post2(v)), v[:, 2] - edge(v[:, 1])), lambda q: s(q) & (q.v[q.t].mean(1)[:, 1] > .97), .013
+        edge = self.pillar(front, 1.0, 1.36); yield 'side', lambda v: np.maximum(np.maximum(np.maximum(o(v[:, 2], v[:, 1]), -post(v)), -post2(v)), v[:, 2] - edge(v[:, 1])), lambda q: s(q) & (q.v[q.t].mean(1)[:, 1] > .97), .013, lambda v: np.maximum(o(v[:, 2], v[:, 1]), v[:, 2] - edge(v[:, 1]))
 
     def gaps(self):
         s = self.facing(0, .3); a = Outline([(1.0, .33), (1.03, .6), (1.0, .88), (.95, .985), (.6, 1.2), (.28, 1.375), (-.3, 1.44), (-.3, 1.44), (-.275, .98), (-.29, .33), (-.29, .33)], smooth=True); b = Outline([(-.29, .33), (-.29, .33), (-.275, .98), (-.3, 1.44), (-.3, 1.44), (-.85, 1.405), (-1.2, 1.27), (-1.44, 1.09), (-1.27, .93), (-1.03, .74), (-.955, .55), (-.955, .33), (-.955, .33)])
@@ -284,13 +299,13 @@ class Sedan(Car):
     def lamps_inside(self, b):
         """Behind the clear lens: a dark housing, two projectors and a line of daylight lamps."""
         out = []
-        for m, depth, face in ((M['lens'], .05, 'gloss'), (90, .045, 'liner'), (91, .06, 'liner'), (92, .04, 'liner')):
+        for m, depth, face in ((M['lens'], .05, 'gloss'), (90, .03, 'mesh'), (91, .04, 'mesh'), (92, .03, 'mesh')):
             pick = b.m == m
             if not pick.any(): continue
             e = border(b, pick); back = lambda q: q - np.array([0.25, 0, 1.0]) / 1.03 * depth
             out.append(wall(b, e, back, M['gloss'])); floor = b.only(pick); floor.v = back(floor.v); floor.m[:] = M[face]; out.append(floor)
             if m != M['lens']: b.m[pick] = 98
-        for x, y in ((.5, .642), (.64, .667)):
+        for x, y in ((.475, .641), (.575, .656), (.675, .674)):
             z = self.depth(x, y, 1) - .035; out.append(creased(lathe([(-.02, .021), (.004, .023), (.006, .02), (.002, .018)][::-1], 24, 2, m=M['chrome']), 40).moved((x, y, z)))
             eye = grow(lambda p: ball(p, (x, y, z), (.018, .018, .012)), (x - .03, y - .03, z - .03), (x + .03, y + .03, z + .03), .006, relax=1, m=M['head']); out.append(eye)
         path = [(s, along([(.4, .625), (.62, .652), (.78, .69), (.9, .73)], s)) for s in np.linspace(.4, .8, 14)]
@@ -331,7 +346,7 @@ class Drawn(Car):
                 q = np.maximum(o(v[:, 2], v[:, 1]), v[:, 2] - edge(v[:, 1]))
                 for z, y, lean, w in self.posts: q = np.maximum(q, w - np.abs(v[:, 2] - z - (v[:, 1] - y) * lean))
                 return q
-            yield 'side', d, lambda q: s(q) & (mid(q)[:, 1] > self.belt - .03), self.rim_w
+            yield 'side', d, lambda q: s(q) & (mid(q)[:, 1] > self.belt - .03), self.rim_w, lambda v, o=o: np.maximum(o(v[:, 2], v[:, 1]), v[:, 2] - edge(v[:, 1]))
     front_from = .1; back_from = -.8
     def gaps(self):
         s = self.facing(0, .3); f = self.facing(1, .25)
@@ -392,7 +407,7 @@ class Drawn(Car):
 
 class Hatch(Drawn):
     """A small friendly town car."""
-    name = 'hatch'; base = 1.28; track = .77; R = .315; arch = .355; tyre = .205; rim = .215
+    name = 'hatch'; base = 1.28; track = .77; R = .315; arch = .355; tyre = .205; rim = .232
     bounds = ((0, .1, -2.2), (1.0, 1.65, 2.2)); nose = 1.92; stern = -1.95; lid = 1.5; low = .275
     side_line = [(-1.86, .3), (-1.95, .45), (-1.97, .62), (-1.94, .85), (-1.88, 1.0), (-1.7, 1.02), (-.8, 1.0), (.8, .985), (1.0, .98), (1.35, .935), (1.7, .83), (1.88, .72), (1.98, .58), (2.0, .45), (1.97, .32), (1.86, .23), (1.6, .19), (0, .18), (-1.5, .2)]
     plan = [(-2.1, .5), (-1.98, .68), (-1.82, .79), (-1.5, .85), (-1.1, .868), (0, .86), (1.0, .865), (1.45, .84), (1.75, .75), (1.92, .62), (2.02, .48), (2.2, .2)]
@@ -411,7 +426,7 @@ class Hatch(Drawn):
     splits = [([(1.62, .5), (1.62, .5), (1.66, .64), (1.8, .69), (2.4, .7), (2.4, .7), (2.4, .1), (1.6, .1)], 1), ([(-1.62, .5), (-1.62, .5), (-1.66, .66), (-1.8, .7), (-2.4, .7), (-2.4, .7), (-2.4, .1), (-1.6, .1)], -1)]
     openings = [([(.42, .64), (.42, .64), (.47, .715), (.66, .775), (.9, .82), (1.0, .8), (1.0, .8), (.93, .72), (.75, .655), (.55, .63)], 'lens', 'front', False), ([(0, .64), (.3, .642), (.4, .655), (.4, .655), (.38, .685), (0, .695)], 90, 'front', True), ([(0, .29), (.42, .295), (.56, .33), (.56, .33), (.5, .47), (.35, .5), (0, .505)], 91, 'front', True),
         ([(.44, .84), (.44, .84), (.52, .81), (.98, .84), (1.04, .9), (1.02, .99), (.86, 1.01), (.52, .99), (.44, .95)], 'red', 'rear', False), ([(0, .1), (0, .47), (.45, .47), (.6, .4), (.8, .36), (1.1, .35), (1.1, .1), (1.1, .1)], 'trim', 'rear', False)]
-    hollow = {'lens': (.05, 'gloss'), 90: (.04, 'liner'), 91: (.05, 'liner')}
+    hollow = {'lens': (.05, 'gloss'), 90: (.04, 'mesh'), 91: (.05, 'mesh')}
     plate = (.4, .62); mirror = (.76, 1.0, .58); cabin_floor = (.5, -.08, -.92); handles = [(-.08, .89), (-.86, .91)]
     style = dict(n=5, twin=False, width=.034, dish=.018, twist=0.0, centre=.045)
     def lights(self, b):
@@ -421,7 +436,7 @@ class Hatch(Drawn):
 
 class Sport(Drawn):
     """Low and wide, with the engine behind the seats."""
-    name = 'sport'; base = 1.32; track = .83; R = .34; arch = .378; tyre = .285; rim = .256; flare = .036; ground = .11
+    name = 'sport'; base = 1.32; track = .83; R = .34; arch = .378; tyre = .285; rim = .27; crease = .006; dome = 0; flare = .036; ground = .11
     bounds = ((0, .05, -2.4), (1.12, 1.4, 2.45)); nose = 2.1; stern = -2.05; low = .19; bow_front = .24; bow_rear = .16; crown = .05; lower_k = .085; glass_k = .1; belt_k = .06
     side_line = [(-2.05, .3), (-2.16, .42), (-2.2, .6), (-2.19, .78), (-2.2, .9), (-2.17, .935), (-2.0, .925), (-1.5, .9), (-.8, .86), (.6, .8), (1.0, .785), (1.45, .76), (1.85, .66), (2.12, .53), (2.28, .4), (2.33, .3), (2.28, .2), (2.1, .14), (1.6, .125), (0, .12), (-1.6, .13)]
     plan = [(-2.35, .6), (-2.2, .78), (-2.05, .89), (-1.7, .955), (-1.3, .965), (-.7, .93), (0, .9), (.8, .915), (1.3, .945), (1.7, .915), (2.0, .82), (2.2, .68), (2.35, .5), (2.5, .2)]
@@ -438,7 +453,7 @@ class Sport(Drawn):
     deck = [(0, -1.42), (.4, -1.42), (.56, -1.5), (.62, -1.8), (.6, -2.1), (.5, -2.14), (0, -2.145)]; lid = .93
     openings = [([(.47, .565), (.47, .565), (.58, .625), (.86, .7), (1.24, .765), (1.24, .765), (1.12, .7), (.9, .625), (.66, .572)], 'lens', 'front', False), ([(0, .2), (.4, .2), (.5, .22), (.5, .22), (.44, .35), (.3, .37), (0, .375)], 90, 'front', True), ([(.56, .215), (.56, .215), (.98, .28), (1.08, .4), (1.08, .4), (.92, .44), (.66, .4)], 91, 'front', False),
         ([(0, .64), (.8, .64), (1.02, .66), (1.06, .7), (1.06, .7), (1.02, .79), (.8, .815), (0, .815)], 'gloss', 'rear', True), ([(0, .1), (0, .44), (.62, .44), (.74, .36), (.9, .32), (1.3, .3), (1.3, .1), (1.3, .1)], 'trim', 'rear', False)]
-    hollow = {'lens': (.05, 'gloss'), 90: (.07, 'liner'), 91: (.07, 'liner')}
+    hollow = {'lens': (.05, 'gloss'), 90: (.07, 'mesh'), 91: (.07, 'mesh')}
     plate = (.42, .53); mirror = (.76, .875, .62); cabin_floor = (.3, -.12, None); handles = [(-.36, .74)]; handle_in = 'gloss'
     style = dict(n=10, twin=False, width=.016, dish=.045, twist=.28, centre=.04)
     def extra(self, d, p):
@@ -461,7 +476,7 @@ class Sport(Drawn):
 
 class Taxi(Drawn):
     """An upright saloon from the eighties: flat sides, chrome, thick pillars."""
-    name = 'taxi'; base = 1.4; track = .74; R = .32; arch = .36; tyre = .195; rim = .19; flare = .012
+    name = 'taxi'; black_posts = False; crease = .004; waist = .008; dome = 0; base = 1.4; track = .74; R = .32; arch = .36; tyre = .195; rim = .19; flare = .012
     bounds = ((0, .1, -2.55), (1.0, 1.6, 2.55)); nose = 2.27; stern = -2.32; low = 0; bow_front = .05; bow_rear = .05; crown = .03; lower_k = .055; glass_k = .07; belt_k = .02
     side_line = [(-2.2, .34), (-2.33, .42), (-2.36, .6), (-2.35, .85), (-2.3, .955), (-2.2, .975), (-1.3, .985), (.9, .985), (1.1, .98), (1.6, .955), (2.1, .92), (2.25, .89), (2.29, .8), (2.3, .5), (2.24, .35), (2.0, .27), (0, .24), (-1.9, .26)]
     plan = [(-2.5, .7), (-2.36, .8), (-2.2, .85), (-1.7, .875), (-1.0, .885), (0, .888), (1.0, .885), (1.8, .87), (2.1, .85), (2.27, .81), (2.32, .77), (2.5, .6)]
@@ -503,7 +518,7 @@ class Taxi(Drawn):
 
 class Offroad(Drawn):
     """A square 4x4 with everything bolted on."""
-    name = 'offroad'; base = 1.38; track = .8; R = .4; arch = .46; tyre = .27; rim = .225; flare = 0; clad = True
+    name = 'offroad'; black_posts = False; crease = .003; waist = .004; dome = 0; base = 1.38; track = .8; R = .4; arch = .46; tyre = .27; rim = .225; flare = 0; clad = True
     bounds = ((0, .25, -2.35), (1.1, 2.1, 2.35)); nose = 2.06; stern = -2.05; low = 0; bow_front = .03; bow_rear = .02; crown = .02; lower_k = .05; glass_k = .06; belt_k = .015
     side_line = [(-2.02, .52), (-2.02, .52), (-2.07, .7), (-2.08, 1.24), (-2.08, 1.24), (-1.0, 1.265), (.9, 1.265), (1.1, 1.245), (2.0, 1.17), (2.08, 1.12), (2.1, .95), (2.1, .6), (2.1, .6), (1.95, .5), (0, .47), (-1.8, .48)]
     plan = [(-2.3, .85), (-2.08, .9), (-1.9, .915), (0, .92), (1.4, .915), (1.9, .9), (2.05, .875), (2.12, .85), (2.3, .7)]
@@ -545,7 +560,7 @@ class Offroad(Drawn):
 
 class Suv(Drawn):
     """A tall family car."""
-    name = 'suv'; base = 1.36; track = .82; R = .37; arch = .418; tyre = .24; rim = .25; clad = True
+    name = 'suv'; bright = 'gloss'; base = 1.36; track = .82; R = .37; arch = .418; tyre = .24; rim = .272; clad = True
     bounds = ((0, .1, -2.45), (1.08, 1.95, 2.45)); nose = 2.15; stern = -2.18; low = .36; lid = 1.5; crown = .035
     side_line = [(-2.1, .42), (-2.22, .55), (-2.25, .75), (-2.23, 1.0), (-2.18, 1.14), (-2.0, 1.16), (-1.0, 1.13), (.8, 1.1), (1.0, 1.09), (1.5, 1.03), (1.95, .93), (2.15, .82), (2.23, .66), (2.22, .48), (2.12, .35), (1.8, .29), (0, .27), (-1.8, .31)]
     plan = [(-2.4, .62), (-2.25, .78), (-2.1, .87), (-1.7, .925), (-1.2, .938), (0, .93), (1.2, .935), (1.7, .915), (2.0, .85), (2.16, .75), (2.26, .62), (2.45, .3)]
@@ -562,7 +577,7 @@ class Suv(Drawn):
     deck = [(0, -1.85), (.55, -1.85), (.62, -1.95), (.66, -2.5), (.66, -2.75), (.6, -2.98), (0, -3.0)]
     openings = [([(.36, .8), (.36, .8), (.4, .845), (.7, .885), (1.12, .945), (1.12, .945), (1.04, .87), (.8, .82), (.55, .795)], 'lens', 'front', False), ([(0, .57), (.36, .58), (.42, .62), (.42, .62), (.36, .79), (.28, .84), (0, .845)], 90, 'front', True), ([(.58, .52), (.58, .52), (.8, .55), (.93, .66), (.93, .66), (.8, .7), (.62, .66)], 91, 'front', False), ([(0, .1), (0, .5), (.5, .5), (.7, .46), (1.2, .45), (1.2, .1), (1.2, .1)], 'trim', 'front', False),
         ([(.34, 1.0), (.34, 1.0), (.5, .99), (1.12, .98), (1.12, .98), (1.1, 1.06), (.9, 1.09), (.5, 1.08), (.34, 1.06)], 'red', 'rear', False), ([(0, .1), (0, .6), (.5, .6), (.7, .52), (1.3, .5), (1.3, .1), (1.3, .1)], 'trim', 'rear', False)]
-    hollow = {'lens': (.05, 'gloss'), 90: (.045, 'liner'), 91: (.05, 'liner')}
+    hollow = {'lens': (.05, 'gloss'), 90: (.045, 'mesh'), 91: (.05, 'mesh')}
     plate = (.5, .8); mirror = (.84, 1.13, .64); cabin_floor = (.66, -.05, -.98); handles = [(-.06, .99), (-.93, 1.01)]
     style = dict(n=5, twin=True, width=.026, dish=.02, twist=0, centre=.055)
     def lights(self, b):
@@ -573,7 +588,7 @@ class Suv(Drawn):
 
 class Van(Drawn):
     """A delivery van with a short bonnet."""
-    name = 'van'; base = 1.6; track = .83; R = .36; arch = .405; tyre = .225; rim = .2; flare = .01
+    name = 'van'; black_posts = False; crease = .004; waist = .01; dome = 0; base = 1.6; track = .83; R = .36; arch = .405; tyre = .225; rim = .2; flare = .01
     bounds = ((0, .1, -2.8), (1.12, 2.4, 2.75)); nose = 2.42; stern = -2.55; low = .33; crown = .02; bow_front = .12; bow_rear = .02; lower_k = .06; glass_k = .07; belt_k = .03
     side_line = [(-2.52, .4), (-2.52, .4), (-2.6, .5), (-2.61, 1.0), (-2.6, 2.0), (-2.56, 2.12), (-2.4, 2.15), (0, 2.16), (.5, 2.14), (.85, 2.05), (1.15, 1.8), (1.55, 1.4), (1.8, 1.16), (2.1, 1.06), (2.4, .92), (2.52, .76), (2.53, .55), (2.45, .38), (2.1, .3), (0, .28), (-2.2, .3)]
     plan = [(-2.8, .85), (-2.6, .95), (-2.4, .97), (0, .975), (1.0, .972), (1.7, .95), (2.1, .9), (2.4, .78), (2.55, .64), (2.75, .35)]
@@ -587,7 +602,7 @@ class Van(Drawn):
     hood = [(0, 1.72), (.55, 1.7), (.8, 1.62), (.8, 1.62), (.78, 1.95), (.68, 2.25), (.45, 2.35), (0, 2.38)]
     openings = [([(.44, .8), (.44, .8), (.47, .9), (.66, .965), (.95, 1.03), (1.1, 1.05), (1.1, 1.05), (1.06, .93), (.85, .83), (.6, .79)], 'lens', 'front', False), ([(0, .8), (.36, .8), (.41, .82), (.41, .82), (.4, .9), (0, .92)], 90, 'front', True), ([(0, .4), (.55, .4), (.66, .43), (.66, .43), (.6, .6), (0, .62)], 91, 'front', True), ([(0, .1), (0, .72), (.6, .74), (.9, .68), (1.4, .6), (1.4, .1), (1.4, .1)], 'trim', 'front', False),
         ([(.83, .82), (.83, .82), (.83, 1.32), (.83, 1.32), (.985, 1.32), (.985, 1.32), (.985, .82), (.985, .82)], 'red', 'rear', False), ([(0, .1), (0, .5), (1.4, .5), (1.4, .1)], 'trim', 'rear', False)]
-    hollow = {'lens': (.05, 'gloss'), 90: (.04, 'liner'), 91: (.05, 'liner')}
+    hollow = {'lens': (.05, 'gloss'), 90: (.04, 'mesh'), 91: (.05, 'mesh')}
     plate = (.51, .62); mirror = (.93, 1.2, 1.3); cabin_floor = (.86, .52, None); handles = [(.62, 1.08), (.2, 1.08)]; handle_in = 'trim'
     style = dict(n=6, twin=False, width=.045, dish=.01, twist=0, centre=.07)
     def panes(self):
@@ -605,7 +620,7 @@ class Van(Drawn):
 
 class Truck(Drawn):
     """A box truck: a cab over the engine and a big white box behind it."""
-    name = 'truck'; base = 2.5; track = .95; R = .48; arch = .56; tyre = .28; rim = .27; flare = 0
+    name = 'truck'; black_posts = False; crease = 0; waist = 0; dome = 0; base = 2.5; track = .95; R = .48; arch = .56; tyre = .28; rim = .27; flare = 0
     bounds = ((0, .3, 1.35), (1.25, 2.9, 3.95)); nose = 3.66; stern = -9; low = .62; crown = .02; bow_front = .1; bow_rear = 0; lower_k = .08; glass_k = .05; belt_k = .02
     side_line = [(1.62, .55), (1.62, .55), (1.6, 2.5), (1.6, 2.5), (1.75, 2.66), (2.9, 2.68), (3.18, 2.58), (3.42, 2.05), (3.62, 1.55), (3.74, 1.2), (3.78, .8), (3.74, .52), (3.6, .45), (2.0, .48)]
     plan = [(1.0, 1.08), (3.0, 1.09), (3.4, 1.06), (3.65, .98), (3.78, .86), (3.95, .6)]; tumble = [(0, .97), (.5, .99), (1.0, 1.0), (1.5, .99), (2.2, .95), (2.7, .91)]
@@ -637,8 +652,14 @@ def finish(car, mesh):
     _, first = np.unique(np.sort(t, 1), axis=0, return_index=True); once = np.zeros(len(t), bool); once[first] = True
     return mesh.only(ok & once)
 
+def lettered(b):
+    """Number plates need no soft shade. They store how high up the plate a point is, so the game can write on them."""
+    for end in (1, -1):
+        t = (b.m == M['plate']) & (b.v[b.t].mean(1)[:, 2] * end > 0); k = np.unique(b.t[t])
+        if len(k): y = b.v[k, 1]; b.ao[k] = (y - y.min()) / max(y.max() - y.min(), 1e-6)
+
 # Triangles for the body and for each wheel, at three distances. Only the player's cars need the first.
-BUDGET = [(64000, 9000), (8200, 620), (1500, 110), (420, 44)]
+BUDGET = [(92000, 13000), (10500, 900), (1700, 120), (420, 44)]
 
 if __name__ == '__main__':
     from pack import preview, bake, write
@@ -646,10 +667,12 @@ if __name__ == '__main__':
     args = sys.argv[1:]; look = 'look' in args; names = [a for a in args if a != 'look'] or list(DESIGNS)
     for name in names:
         t = time.time(); c = DESIGNS[name](); c.setup(); lods = []
-        steps = [(.021, 0, 0)] if look else [(.021, 0, 0), (.045, 1, 1), (.085, 2, 2), (.15, 2, 2)]
+        steps = [(.016, 0, 0)] if look else [(.016, 0, 0), (.045, 1, 1), (.085, 2, 2), (.15, 2, 2)]
         for k, (h, lod, w) in enumerate(steps):
             if k == 0 and name in ('hatch', 'suv', 'van', 'truck') and not look: continue
             body = thin(finish(c, c.build(h, lod)), BUDGET[k][0]); wheel = thin(c.wheel(w if not look else 0), BUDGET[k][1]); lods.append((k, body, wheel))
             print(name, k, 'body', len(body.t), 'wheel', len(wheel.t), round(time.time() - t, 1), 's', flush=True)
         if look: preview(name, c, lods[0][1], lods[0][2], MATERIALS); continue
-        write(name, c, [(k, *bake(c, b, w)) for k, b, w in lods], MATERIALS); print(name, 'done', round(time.time() - t, 1), 's', flush=True)
+        done = [(k, *bake(c, b, w)) for k, b, w in lods]
+        for _, b, _ in done: lettered(b)
+        write(name, c, done, MATERIALS); print(name, 'done', round(time.time() - t, 1), 's', flush=True)

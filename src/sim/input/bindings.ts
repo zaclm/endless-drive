@@ -13,6 +13,7 @@ export const ACTIONS = [
   { id: 'horn', label: 'Horn' },
   { id: 'blinkLeft', label: 'Indicate left' },
   { id: 'blinkRight', label: 'Indicate right' },
+  { id: 'talk', label: 'Talk to somebody' },
   { id: 'photo', label: 'Photo mode' },
   { id: 'reset', label: 'Back onto the road' },
   { id: 'radioNext', label: 'Next station' },
@@ -48,21 +49,22 @@ export const DEFAULT_BINDINGS: Bindings = {
     camera: ['KeyC'], headlights: ['KeyL'], reset: ['KeyR'], pause: ['Escape'],
     radioNext: ['KeyE'], radioPrev: ['KeyQ'], radioUp: ['Equal', 'NumpadAdd'], radioDown: ['Minus', 'NumpadSubtract'],
     radioFavourite: ['KeyF'], radioPower: ['KeyM'],
-    cruise: ['KeyX'], horn: ['KeyH'], blinkLeft: ['Comma'], blinkRight: ['Period'], photo: ['KeyP'],
+    cruise: ['KeyX'], horn: ['KeyH'], blinkLeft: ['Comma'], blinkRight: ['Period'], photo: ['KeyP'], talk: ['KeyT'],
   },
   // Standard gamepad layout: 7 = RT, 6 = LT, 0 = A, 3 = Y, 2 = X, 8 = View, 9 = Menu, 4 = LB, 5 = RB, 1 = B, 10 and 11 = sticks pressed, 12 to 15 = D-pad
   controller: {
     steerLeft: axis(0, -1), steerRight: axis(0, 1), throttle: button(7), brake: button(6),
     handbrake: button(0), camera: button(3), headlights: button(2), reset: button(8), pause: button(9),
     radioNext: button(15), radioPrev: button(14), radioUp: button(12), radioDown: button(13), radioFavourite: button(5), radioPower: button(4),
-    cruise: button(1), horn: button(10), photo: button(11),
+    // Cruise control does nothing in a standing car, so the same button talks.
+    cruise: button(1), talk: button(1), horn: button(10), photo: button(11),
   },
   // Common Logitech layout. Wheels differ, so the input page can rebind every axis.
   wheel: {
     steerLeft: axis(0, -1), steerRight: axis(0, 1), throttle: axis(2, -1, 1), brake: axis(5, -1, 1),
     handbrake: button(0), camera: button(3), headlights: button(2), reset: button(8), pause: button(9),
     // Paddles change station.
-    radioNext: button(4), radioPrev: button(5), cruise: button(1),
+    radioNext: button(4), radioPrev: button(5), cruise: button(1), talk: button(1),
   },
 };
 

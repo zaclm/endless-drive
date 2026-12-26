@@ -38,6 +38,7 @@ export class TuningPanel {
 
   /** False while a menu or photo mode is open. */
   allowed: () => boolean = () => true;
+  get open(): boolean { return !this.root.hidden; }
   toggle(open = this.root.hidden): void {
     this.root.hidden = !open;
     if (open) this.render();

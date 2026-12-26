@@ -2,14 +2,16 @@
 import * as THREE from 'three';
 import { patched } from './air.ts';
 import { CABIN_STUFF, CAR_STUFF } from './models.ts';
+import { PLATE_ROWS } from './plates.ts';
 
 /** Colour (linear), roughness, metal, and how much of the car's own colour it takes. */
 type Stuff = readonly [r: number, g: number, b: number, rough: number, metal: number, tint: number];
 const CARS: Record<(typeof CAR_STUFF)[number], Stuff> = {
   paint: [1, 1, 1, 0.2, 0, 1], gap: [0.004, 0.004, 0.004, 0.95, 0, 0], trim: [0.014, 0.014, 0.015, 0.62, 0, 0], gloss: [0.006, 0.006, 0.007, 0.09, 0, 0], chrome: [0.72, 0.73, 0.75, 0.1, 1, 0],
-  glass: [0.012, 0.015, 0.017, 0.03, 0, 0], lens: [0.3, 0.31, 0.33, 0.04, 0.6, 0], head: [0.85, 0.85, 0.82, 0.12, 0.2, 0], red: [0.055, 0.002, 0.002, 0.06, 0, 0], tail: [0.32, 0.008, 0.006, 0.12, 0, 0],
-  left: [0.4, 0.13, 0.01, 0.2, 0, 0], right: [0.4, 0.13, 0.01, 0.2, 0, 0], rubber: [0.014, 0.014, 0.0145, 0.88, 0, 0], rim: [0.46, 0.47, 0.49, 0.24, 1, 0], steel: [0.38, 0.38, 0.39, 0.32, 1, 0],
+  glass: [0.012, 0.015, 0.017, 0.03, 0, 0], lens: [0.05, 0.052, 0.056, 0.03, 0.2, 0], head: [0.85, 0.85, 0.82, 0.12, 0.2, 0], red: [0.055, 0.002, 0.002, 0.06, 0, 0], tail: [0.32, 0.008, 0.006, 0.12, 0, 0],
+  left: [0.4, 0.13, 0.01, 0.2, 0, 0], right: [0.4, 0.13, 0.01, 0.2, 0, 0], rubber: [0.014, 0.014, 0.0145, 0.88, 0, 0], rim: [0.68, 0.69, 0.71, 0.2, 1, 0], steel: [0.38, 0.38, 0.39, 0.32, 1, 0],
   caliper: [0.5, 0.012, 0.01, 0.3, 0, 0], plate: [0.72, 0.72, 0.68, 0.45, 0, 0], mirror: [0.75, 0.78, 0.8, 0.02, 1, 0], liner: [0.005, 0.005, 0.005, 1, 0, 0], cloth: [0.62, 0.63, 0.63, 0.7, 0, 0], reverse: [0.55, 0.55, 0.57, 0.15, 0, 0], amber: [0.5, 0.2, 0.02, 0.25, 0, 0],
+  pocket: [0.035, 0.036, 0.038, 0.34, 0.75, 0], mesh: [0.012, 0.012, 0.013, 0.45, 0, 0],
 };
 const CABIN: Record<(typeof CABIN_STUFF)[number], Stuff> = {
   dash: [1, 1, 1, 0.72, 0, 1], soft: [1, 1, 1, 0.52, 0, 2], lining: [0.36, 0.35, 0.33, 0.96, 0, 0], accent: [1, 1, 1, 0.3, 0.8, 3], gloss: [0.007, 0.007, 0.008, 0.1, 0, 0], black: [0.014, 0.014, 0.015, 0.55, 0, 0], chrome: [0.72, 0.73, 0.75, 0.12, 1, 0],
@@ -19,6 +21,19 @@ const table = (name: string, list: readonly Stuff[], from: number, to: number): 
   `const vec${to - from} ${name}[${list.length}] = vec${to - from}[${list.length}](${list.map((s) => `vec${to - from}(${s.slice(from, to).map((v) => v.toFixed(4)).join(',')})`).join(',')});`;
 const tables = (list: readonly Stuff[]): string => `${table('STUFF', list, 0, 4)}\n${table('STUFF2', list, 4, 6)}`;
 const id = (n: (typeof CAR_STUFF)[number]): string => `${CAR_STUFF.indexOf(n)}`;
+
+/** Number plates and the honeycomb in the openings. Both fade into their average before they get too small to see. */
+const FINE_PARTS = /* glsl */ `
+  uniform sampler2D uPlates;
+  vec3 plateAt(vec3 at, float high, float which) {
+    float row = floor(which * 31.99), u = 0.5 + at.x / 0.47 * (at.z > 0.0 ? 1.0 : -1.0);
+    return texture2D(uPlates, vec2((clamp(u, 0.004, 0.996) + mod(row, 2.0)) * 0.5, 1.0 - (floor(row * 0.5) + 1.0 - clamp(high, 0.03, 0.97)) / ${PLATE_ROWS}.0)).rgb;
+  }
+  /** Honeycomb: 1 on the ribs, 0 in the holes. */
+  float comb(vec2 p) {
+    p /= 0.017; vec2 s = vec2(1.0, 1.7320508), a = mod(p, s) - s * 0.5, b = mod(p + s * 0.5, s) - s * 0.5, q = abs(dot(a, a) < dot(b, b) ? a : b);
+    float d = 0.5 - max(dot(q, s * 0.5), q.x), w = fwidth(p.x) + fwidth(p.y); return mix(1.0 - smoothstep(0.07 - w, 0.1 + w, d), 0.3, smoothstep(0.25, 0.8, w));
+  }`;
 
 /** Road dust: more towards the ground and behind the wheels. */
 const DUST = /* glsl */ `
@@ -35,8 +50,8 @@ const LAMPS = (glow: string): string => /* glsl */ `
     else if (kind == ${id('lens')}) lamp = vec3(1.0, 0.95, 0.86) * g.x * 0.05;
     totalEmissiveRadiance += lamp; }`;
 
-const VERTEX = 'attribute vec2 aBake; varying float vBake; flat varying float vStuff; varying vec3 vPlace;';
-const PASS = 'vBake = aBake.x / 255.0; vStuff = aBake.y; vPlace = position;';
+const VERTEX = 'attribute vec2 aBake; varying float vBake; flat varying float vStuff; varying vec3 vPlace; varying vec3 vOwnway;';
+const PASS = 'vBake = aBake.x / 255.0; vStuff = aBake.y; vPlace = position; vOwnway = normal;';
 
 /** All other cars. The wheels turn in the shader: aLook.w is how far they have rolled, in turns of a circle. */
 export function fleetMaterial(): THREE.MeshStandardMaterial {
@@ -45,10 +60,13 @@ export function fleetMaterial(): THREE.MeshStandardMaterial {
     shape: 'if (aHub.z > 0.5) { vec2 q = transformed.yz - aHub.xy; float c = cos(aLook.w), s = sin(aLook.w); transformed.yz = aHub.xy + vec2(q.x * c - q.y * s, q.x * s + q.y * c); }',
     turn: 'if (aHub.z > 0.5) { float c = cos(aLook.w), s = sin(aLook.w); objectNormal.yz = vec2(objectNormal.y * c - objectNormal.z * s, objectNormal.y * s + objectNormal.z * c); }',
     vertex: `${PASS} vLook = aLook;`,
-    pars: `varying float vBake; flat varying float vStuff; varying vec3 vPlace; varying vec4 vLook; ${tables(CAR_STUFF.map((n) => CARS[n]))} ${DUST} int kind; float gR; float gM;`,
+    pars: `varying float vBake; flat varying float vStuff; varying vec3 vPlace; varying vec3 vOwnway; varying vec4 vLook; ${tables(CAR_STUFF.map((n) => CARS[n]))} ${DUST} ${FINE_PARTS} int kind; float gR; float gM;`,
     colour: /* glsl */ `
       { kind = int(vStuff + 0.5); vec4 s = STUFF[kind]; vec2 t = STUFF2[kind]; vec3 own = diffuseColor.rgb;
         diffuseColor.rgb = t.y > 0.5 ? own : s.rgb; gR = s.w; gM = t.x; gCavity = vBake; gRim = 0.3;
+        if (kind == ${id('rim')} || kind == ${id('pocket')}) { float front = smoothstep(0.6, 0.88, abs(normalize(vOwnway).x)); diffuseColor.rgb = mix(STUFF[${id('pocket')}].rgb, STUFF[${id('rim')}].rgb, front); gR = mix(STUFF[${id('pocket')}].w, STUFF[${id('rim')}].w, front); }
+        if (kind == ${id('plate')}) { diffuseColor.rgb = plateAt(vPlace, vBake, fract(dot(own, vec3(91.7, 37.3, 53.9)))); gCavity = 0.9; }
+        else if (kind == ${id('mesh')}) { float rib = comb(vPlace.xy); diffuseColor.rgb *= 0.15 + rib * 1.6; gR = mix(1.0, gR, rib); }
         float n = texture2D(uNoise, vPlace.zy * 0.7 + own.rg).r, dirt = kind == ${id('glass')} ? 0.0 : dust(vPlace, n);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.115, 0.095), dirt * 0.5); gR = mix(gR, 0.8, dirt * 0.8);
         // Light upholstery and a dark dash behind the glass, just enough to look like a cabin.
@@ -62,19 +80,36 @@ export function fleetMaterial(): THREE.MeshStandardMaterial {
 /** The lamps of the player's car: head, tail, left, right. */
 export const ownLamps = { value: new THREE.Vector4() };
 
+/** Of the tyres on the player's car: where the rubber begins and ends, in metres from the middle. */
+export const tyreSize = { value: new THREE.Vector2(0.25, 0.33) };
+
 /** The player's car, seen from close by: clear varnish over a colour with fine flakes in it. */
 export function ownMaterial(): THREE.MeshPhysicalMaterial {
   const m = patched(new THREE.MeshPhysicalMaterial({ color: 0x9c1f24, roughness: 0.5, clearcoat: 1, clearcoatRoughness: 0.025 }), 'own', {
     cube: true,
     vertexPars: VERTEX, vertex: PASS,
-    pars: `varying float vBake; flat varying float vStuff; varying vec3 vPlace; uniform vec4 uOwnLamps; ${tables(CAR_STUFF.map((n) => CARS[n]))} ${DUST} int kind; float gR; float gM; float gCoat;`,
+    pars: `varying float vBake; flat varying float vStuff; varying vec3 vPlace; varying vec3 vOwnway; uniform vec4 uOwnLamps; uniform vec2 uTyre; ${tables(CAR_STUFF.map((n) => CARS[n]))} ${DUST} ${FINE_PARTS} int kind; float gR; float gM; float gCoat; vec3 gCarve = vec3(0.0);`,
     colour: /* glsl */ `
       { kind = int(vStuff + 0.5); vec4 s = STUFF[kind]; vec2 t = STUFF2[kind]; vec3 own = diffuseColor.rgb; bool painted = kind == ${id('paint')};
-        diffuseColor.rgb = painted ? own : s.rgb; gR = painted ? 0.42 : s.w; gM = painted ? 0.55 : t.x; gCavity = kind == ${id('rim')} || kind == ${id('steel')} ? sqrt(vBake) : vBake; gCoat = painted || kind == ${id('gloss')} || kind == ${id('red')} || kind == ${id('tail')} ? 1.0 : 0.0;
+        diffuseColor.rgb = painted ? own : s.rgb; gR = painted ? 0.36 : s.w; gM = painted ? 0.62 : t.x; gCavity = kind == ${id('rim')} || kind == ${id('steel')} ? sqrt(vBake) : vBake; gCoat = painted || kind == ${id('gloss')} || kind == ${id('red')} || kind == ${id('tail')} ? 1.0 : 0.0;
         float n = texture2D(uNoise, vPlace.zy * 0.7).r, dirt = dust(vPlace, n) * 0.6;
+        // Spokes are turned bright on the front and painted dark at the sides.
+        if (kind == ${id('rim')} || kind == ${id('pocket')}) { float front = smoothstep(0.6, 0.88, abs(normalize(vOwnway).x)); diffuseColor.rgb = mix(STUFF[${id('pocket')}].rgb, STUFF[${id('rim')}].rgb, front); gR = mix(STUFF[${id('pocket')}].w, STUFF[${id('rim')}].w, front); }
+        if (kind == ${id('plate')}) { diffuseColor.rgb = plateAt(vPlace, vBake, fract(dot(own, vec3(91.7, 37.3, 53.9)))); gCavity = 0.9; }
+        else if (kind == ${id('mesh')}) { float rib = comb(vPlace.xy); diffuseColor.rgb *= 0.15 + rib * 1.6; gR = mix(1.0, gR, rib); }
+        else if (kind == ${id('rubber')}) {
+          // Blocks of the tread with their fine cuts, and raised letters on the side wall.
+          float d = length(vPlace.yz), a = atan(vPlace.y, vPlace.z), flat2 = smoothstep(0.75, 0.45, abs(vOwnway.x)); vec2 q = vec2(a * uTyre.y / 0.034 + abs(vPlace.x) * 9.0, vPlace.x / 0.03), w = fwidth(q) + 0.001;
+          float cuts = 1.0 - (1.0 - smoothstep(0.05, 0.06 + w.x, abs(fract(q.x) - 0.5))) * (1.0 - smoothstep(0.3, 0.9, w.x));
+          float fine2 = 1.0 - (1.0 - smoothstep(0.03, 0.05 + w.x * 4.0, abs(fract(q.x * 4.0) - 0.5))) * 0.5 * (1.0 - smoothstep(0.08, 0.25, w.x));
+          diffuseColor.rgb *= mix(1.0, cuts * fine2, flat2) * 1.5; gCavity *= mix(1.0, 0.35 + 0.65 * cuts, flat2);
+          float band = (d - mix(uTyre.x, uTyre.y, 0.3)) / ((uTyre.y - uTyre.x) * 0.36);
+          if (band > 0.0 && band < 1.0 && abs(vOwnway.x) > 0.6) { float turn = fract(a / 6.28318 * 2.0 * sign(vPlace.x)); float ink = texture2D(uPlates, vec2(turn, (band * 0.9 + 0.05) / ${PLATE_ROWS}.0)).r; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05), ink * 0.8); gR = mix(gR, 0.55, ink); }
+          float ribs = sin(d * 1400.0) * (1.0 - smoothstep(0.3, 1.2, fwidth(d) * 1400.0)) * (1.0 - flat2); diffuseColor.rgb *= 1.0 + 0.22 * ribs;
+        }
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.115, 0.095), dirt * 0.4); gR = mix(gR, 0.8, dirt * 0.5); gCoat *= 1.0 - dirt * 0.8;
         // Colour runs a little darker where the surface turns away, as metallic paint does.
-        if (painted) diffuseColor.rgb *= 0.72 + 0.5 * abs(dot(normalize(vNormal), normalize(vFogView))); }`,
+        if (painted) diffuseColor.rgb *= 0.55 + 0.85 * abs(dot(normalize(vNormal), normalize(vFogView))); }`,
     rough: 'roughnessFactor = gR;',
     metal: 'metalnessFactor = gM;',
     normal: /* glsl */ `
@@ -84,7 +119,7 @@ export function ownMaterial(): THREE.MeshPhysicalMaterial {
     emissive: LAMPS('uOwnLamps'),
   });
   const base = m.onBeforeCompile;
-  m.onBeforeCompile = (s, r) => { base.call(m, s, r); s.uniforms.uOwnLamps = ownLamps; };
+  m.onBeforeCompile = (s, r) => { base.call(m, s, r); s.uniforms.uOwnLamps = ownLamps; s.uniforms.uTyre = tyreSize; };
   return m;
 }
 
@@ -92,8 +127,9 @@ export function ownMaterial(): THREE.MeshPhysicalMaterial {
 export function glassMaterial(): THREE.MeshStandardMaterial {
   return patched(new THREE.MeshStandardMaterial({ color: 0x05080a, roughness: 0.03, transparent: true, opacity: 0.42, depthWrite: false }), 'glass', {
     cube: true,
-    vertexPars: VERTEX, vertex: PASS, pars: 'varying float vBake; flat varying float vStuff; varying vec3 vPlace;',
-    colour: `if (int(vStuff + 0.5) == ${id('lens')}) diffuseColor = vec4(0.4, 0.42, 0.45, 0.1);`,
+    vertexPars: VERTEX, vertex: PASS, pars: 'varying float vBake; flat varying float vStuff; varying vec3 vPlace; varying vec3 vOwnway;',
+    // Side and rear windows are tinted, the windscreen is nearly clear, and so are lamp covers.
+    colour: `if (int(vStuff + 0.5) == ${id('lens')}) diffuseColor = vec4(0.2, 0.21, 0.22, 0.04); else diffuseColor.a = mix(0.72, 0.34, smoothstep(0.15, 0.45, vOwnway.z));`,
     // What the pane mirrors is added at full strength, however clear the pane is.
     last: '{ vec3 shine = reflectedLight.directSpecular + reflectedLight.indirectSpecular; float a = clamp(diffuseColor.a + max(shine.r, max(shine.g, shine.b)), diffuseColor.a, 1.0); outgoingLight = ((totalDiffuse) * diffuseColor.a + shine) / a; diffuseColor.a = a; }',
   });

@@ -1,6 +1,6 @@
 /** Shapes for street furniture, trees and other cars. Each model is one mesh, so it can be drawn many times at once. */
 import * as THREE from 'three';
-import type { PropKind } from '../sim/world/city.ts';
+import { CLUTTER_KINDS, type PropKind } from '../sim/world/city.ts';
 import { props } from './models.ts';
 import { loft } from './loft.ts';
 
@@ -86,7 +86,19 @@ const STEEL = 0x6b7176, DARK = 0x2a2d30;
 export function furnitureModels(): Partial<Record<PropKind, THREE.BufferGeometry>> {
   const make = (fn: (m: ModelBuilder) => void) => { const m = new ModelBuilder(); fn(m); return m.build(); };
   return {
-    ...Object.fromEntries((['lamp', 'lampTall', 'signal', 'stop', 'post', 'bench', 'hydrant', 'bin', 'cactus', 'rock', 'bale'] as const).map((k) => [k, props.get(k)!])),
+    ...Object.fromEntries((['lamp', 'lampTall', 'signal', 'stop', 'post', 'bench', 'hydrant', 'bin', 'cactus', 'rock', 'bale', ...CLUTTER_KINDS] as const).flatMap((k) => (props.has(k) ? [[k, props.get(k)!]] : []))),
+    // Boards over the parking lane, level with the kerb, with a rail towards the traffic.
+    deck: make((m) => {
+      for (let z = -0.88; z < 0.95; z += 0.147) m.box(5.8, 0.035, 0.135, 0, 0.125, z, z % 0.3 < 0.1 ? 0x9a7550 : 0x8c6946, { gloss: 0.05 });
+      m.box(5.8, 0.1, 1.86, 0, 0.055, 0, 0x3a3029);
+      for (const y of [0.42, 0.68, 0.94]) m.box(5.0, 0.07, 0.03, 0, y, 0.9, 0x8c6946, { gloss: 0.05 });
+      for (let x = -2.5; x < 2.6; x += 1.0) m.box(0.06, 0.88, 0.06, x, 0.54, 0.93, 0x23262a, { gloss: 0.2 });
+    }),
+    fence: make((m) => {
+      for (let x = -0.93; x < 0.95; x += 0.155) m.box(0.085, 0.82, 0.022, x, 0.47, 0, 0xffffff, { tint: 1 }).add(new THREE.ConeGeometry(0.06, 0.07, 4).rotateY(Math.PI / 4).scale(1, 1, 0.26).translate(x, 0.915, 0), 0xffffff, { tint: 1 });
+      for (const y of [0.25, 0.68]) m.box(1.96, 0.07, 0.035, 0, y, -0.026, 0xffffff, { tint: 1 });
+      m.box(0.09, 0.92, 0.09, -0.975, 0.46, -0.05, 0xffffff, { tint: 1 });
+    }),
     mast: make((m) => m.post(0.3, 0.06, 20, 0, 0, 0, 0xb8bcc0).box(0.35, 0.35, 0.35, 0, 20, 0, 0xff2a1a, { glow: 1.45 }).box(1.6, 0.1, 0.1, 0, 12, 0, 0xb8bcc0).box(0.1, 0.1, 1.6, 0, 14, 0, 0xb8bcc0)),
     tank: make((m) => { m.post(3, 3, 6, 0, 3.5, 0, 0xffffff, { tint: 1 }, 14).add(new THREE.ConeGeometry(3.3, 2, 14).translate(0, 10.5, 0), 0x4b4a48); for (const a of [0.8, 2.4, 3.9, 5.5]) m.box(0.3, 3.6, 0.3, Math.cos(a) * 2.3, 1.8, Math.sin(a) * 2.3, DARK); }),
     boat: make((m) => {

@@ -40,7 +40,7 @@ export async function openGame(options: { path?: string; args?: string[]; viewpo
   });
   if (!options.asPlayer) await context.addInitScript(() => {
     const key = 'endless-drive.settings.v1', saved = JSON.parse(localStorage.getItem(key) ?? '{}');
-    localStorage.setItem(key, JSON.stringify({ 'menu.start': false, 'graphics.auto': false, 'graphics.version': '3', ...saved }));
+    localStorage.setItem(key, JSON.stringify({ 'menu.start': false, 'graphics.auto': false, 'graphics.version': '4', ...saved }));
   });
   const page: Page = await context.newPage();
   const errors: string[] = [];

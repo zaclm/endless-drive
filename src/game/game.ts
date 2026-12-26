@@ -6,6 +6,7 @@ import type { DriveInput } from '../sim/car/drive.ts';
 import { FixedClock, FrameStats } from '../sim/core/clock.ts';
 import { lighter } from '../sim/core/presets.ts';
 import { SettingsRegistry } from '../sim/core/settings.ts';
+import { KERB } from '../sim/world/blocks.ts';
 import { startPoint } from '../sim/world/city.ts';
 import { CITY_NAMES } from '../sim/world/country.ts';
 import { highwayStart, inWater, nearestRoad, wayToHighway, type Spot } from '../sim/world/wayfinder.ts';
@@ -25,6 +26,8 @@ import { MainMenu } from '../ui/mainMenu.ts';
 import { PauseMenu } from '../ui/menu.ts';
 import { radioPage } from '../ui/radioPage.ts';
 import { TuningPanel } from '../ui/tuningPanel.ts';
+import { CastUi, castPage } from '../ui/castUi.ts';
+import { CastWorld } from './castWorld.ts';
 import { CameraRig } from './cameras.ts';
 import { AudioMix, CarAudio } from './carAudio.ts';
 import { CarModel } from './carModel.ts';
@@ -87,6 +90,9 @@ export class Game {
   readonly city: CityWorld | null = null;
   readonly traffic: TrafficWorld | null = null;
   readonly people: PeopleWorld | null = null;
+  /** The fifty with a name: a mode of its own. */
+  readonly cast: CastWorld | null = null;
+  readonly castUi: CastUi | null = null;
   seed = '';
   shifts = 0;
   private pad: TestPad | null = null;
@@ -134,7 +140,8 @@ export class Game {
 
     const spec = structuredClone(this.garage.spec);
     this.tuning = new TuningPanel(ui, this.settings, spec, () => this.car.applyTuning());
-    this.tuning.allowed = () => !this.input.blocked;
+    // Among the fifty the same key is for talking; the panel is in the menu under Car all the same.
+    this.tuning.allowed = () => !this.input.blocked && (this.tuning.open || !this.cast?.on || !this.input.bindings.keyboard.talk?.includes('KeyT'));
     this.tuning.fit(this.garage.id, spec);
     this.car = new Vehicle(this.world, spec);
     this.model = new CarModel(this.view.scene, this.garage);
@@ -158,11 +165,16 @@ export class Game {
       this.roads.city = this.city;
       this.traffic = new TrafficWorld(this.view.scene, this.settings, this.world);
       this.people = new PeopleWorld(this.view.scene, this.settings);
+      this.cast = new CastWorld(this.view.scene, this.settings);
       this.view.lamps = this.city.lamps;
       this.view.water = (camera) => this.city!.waterAhead(camera);
       this.settings.register({ id: 'country.on', group: 'Countryside', label: 'Open country between cities', type: 'toggle', default: true, hint: 'Off: one city without end. Switching takes you back to the start of the city if you are far out.' });
       this.goToCity(normaliseSeed(query.get('seed') ?? '') || randomSeed());
       this.settings.bind('country.on', () => this.switchCountry());
+      this.castUi = new CastUi(ui, this.cast, this.settings);
+      this.castUi.blocked = () => this.input.blocked;
+      this.castUi.key = () => (this.input.current()?.profile === 'controller' ? 'B' : (this.input.bindings.keyboard.talk?.[0] ?? 'KeyT').replace(/^(Key|Digit)/, ''));
+      this.settings.bind('cast.on', () => this.gather());
     }
 
     this.photo = new PhotoMode(ui, canvas, this.view, this.settings);
@@ -174,9 +186,10 @@ export class Game {
     });
     this.menu = new PauseMenu(ui, this.settings, [{ label: 'Photo mode', run: () => this.photo.toggle(true) }, ...(this.roads ? [{ label: 'To the highway', run: () => this.goToHighway() }, { label: 'Main menu', run: () => this.showTitle() }] : []), ...(desktop ? [{ label: 'Quit game', run: () => desktop!.quit() }] : [])]);
     this.title = new MainMenu(ui, this.settings, {
-      drive: () => this.startDriving(),
+      drive: () => { this.settings.set('cast.on', false); this.startDriving(); },
+      neighbourhood: () => this.goToNeighbourhood(),
       newCity: () => this.goToCity(randomSeed()),
-      highway: () => { this.goToHighway(); this.startDriving(); },
+      highway: () => { this.settings.set('cast.on', false); this.goToHighway(); this.startDriving(); },
       lastCity: () => this.goToCity(lastCity),
       settings: () => this.menu.toggle(true),
       ...(desktop && { quit: () => desktop!.quit() }),
@@ -189,6 +202,7 @@ export class Game {
     if (this.roads) this.menu.addPage(cityPage(() => this.seed, (s) => this.goToCity(s), randomSeed, this.settings, () => { this.goToHighway(); this.startDriving(); this.menu.toggle(false); }));
     this.menu.addPage(garagePage(this.settings, () => { this.startDriving(); this.menu.toggle(false); this.tuning.toggle(true); }));
     this.menu.addPage(radioPage(this.radio, this.settings));
+    if (this.cast) this.menu.addPage(castPage(this.cast, this.settings, () => this.air.hour, () => { this.goToNeighbourhood(); this.menu.toggle(false); }));
     this.menu.addPage(controlsPage(this.input, this.settings));
     this.menu.onToggle.push((open) => {
       const title = this.title.open;
@@ -200,6 +214,7 @@ export class Game {
     });
     this.input.on('pause', () => { if (this.photo.open) this.photo.toggle(false); else this.menu.toggle(); });
     this.input.on('photo', () => this.photo.toggle(true));
+    this.input.on('talk', () => this.castUi?.press());
     this.input.on('cruise', () => { if (this.settings.bool('car.cruise')) this.cruise.toggle(this.car.speed); });
     this.input.on('blinkLeft', () => { if (this.settings.bool('car.blinkers')) this.indicators.toggle(-1); });
     this.input.on('blinkRight', () => { if (this.settings.bool('car.blinkers')) this.indicators.toggle(1); });
@@ -208,8 +223,8 @@ export class Game {
     this.input.on('reset', () => this.resetCar());
     this.input.on('radioNext', () => this.radio.turn(1));
     this.input.on('radioPrev', () => this.radio.turn(-1));
-    this.input.on('radioUp', () => this.radio.changeVolume(0.05));
-    this.input.on('radioDown', () => this.radio.changeVolume(-0.05));
+    this.input.on('radioUp', () => { if (!this.castUi?.move(-1)) this.radio.changeVolume(0.05); });
+    this.input.on('radioDown', () => { if (!this.castUi?.move(1)) this.radio.changeVolume(-0.05); });
     this.input.on('radioFavourite', () => this.radio.toggleFavourite());
     this.input.on('radioPower', () => this.radio.togglePower());
     const showRadio = () => {
@@ -342,7 +357,7 @@ export class Game {
     const { roads, city, view } = this;
     if (!roads) return;
     this.cruise.off();
-    if (far) { roads.shift(spot.x, spot.z); this.traffic?.jump(); this.people?.jump(); }
+    if (far) { roads.shift(spot.x, spot.z); this.traffic?.jump(); this.people?.jump(); this.cast?.town?.settle(); }
     roads.update(spot.x, spot.z, Infinity);
     city?.update(spot.x, spot.z, Infinity);
     this.car.place(spot.x - roads.origin.x, spot.z - roads.origin.z, spot.yaw, spot.y + 0.75);
@@ -356,6 +371,25 @@ export class Game {
     this.veil.classList.add('lift');
   }
   private veil = el('div.veil');
+
+  /** The mode with the fifty: a parking spot across from the café, and everybody where they are at this hour. */
+  goToNeighbourhood(): void {
+    if (!this.roads || !this.cast) return;
+    this.settings.set('cast.on', true);
+    const { rosa } = this.cast.places ?? {};
+    if (rosa) this.moveTo(nearestRoad(this.roads.map, rosa.x, rosa.z, this.car.yaw, (p) => Math.hypot(p.x - rosa.x, p.z - rosa.z) > 4), true);
+    this.startDriving();
+    this.say(`Little Rosa is right here. Stop beside somebody and press ${this.castUi!.key()} to talk, or just listen.`);
+  }
+  /** Lets the fifty into this city, or sends them away. */
+  private gather(): void {
+    const { cast, roads } = this;
+    if (!cast || !roads) return;
+    const on = this.settings.bool('cast.on');
+    cast.reset(on ? roads.map : null);
+    if (this.people?.sim) this.people.sim.standing = [];
+    if (on) cast.load().catch((e) => { console.error('The fifty could not be loaded', e); this.settings.set('cast.on', false); this.say('The people of the Neighbourhood could not be loaded.'); });
+  }
 
   /** Out on the open highway beyond the edge of the city, heading away from it. */
   goToHighway(): void {
@@ -383,6 +417,7 @@ export class Game {
     roads.reset(seedFromText(this.seed), w.x, w.z, on);
     this.traffic?.reset(roads.map);
     this.people?.reset(roads.map);
+    this.gather();
     this.city?.update(w.x, w.z, Infinity);
   }
 
@@ -396,6 +431,7 @@ export class Game {
     this.roads.reset(seedFromText(seed), 0, 0, this.settings.bool('country.on'));
     this.traffic?.reset(this.roads.map);
     this.people?.reset(this.roads.map);
+    this.gather();
     const start = startPoint(this.roads.map);
     this.roads.shift(start.x, start.z);
     this.roads.update(start.x, start.z, Infinity);
@@ -471,11 +507,24 @@ export class Game {
     viewer.x = at.x; viewer.z = at.z; viewer.dx = f.x; viewer.dz = f.z; viewer.vx = v.x; viewer.vz = v.z;
     this.traffic.step(STEP, viewer, this.air.hour, this.air.weather.wet, this.roads.origin);
     this.people?.step(STEP, viewer, this.air.hour, this.air.weather.rain, this.traffic.time, this.traffic.on ? this.traffic.sim : null);
+    if (this.cast?.town) {
+      this.cast.step(STEP, viewer, this.air.hour, this.air.weather.rain, this.air.sky.night > 0.5, this.gaze());
+      if (this.input.horn && !this.honked) this.cast.town.honk();
+      this.honked = this.input.horn;
+      // Passers-by walk around them.
+      if (this.people?.sim && this.stepCount % 15 === 0) this.people.sim.standing = this.cast.town.actors.filter((a) => a.out);
+    }
     this.city?.signals(this.traffic.time);
   }
   /** What the car was last told to do, after cruise control. */
   private pedals: DriveInput = PARKED;
   private viewer = { x: 0, z: 0, dx: 0, dz: 1, vx: 0, vz: 0 };
+  private honked = false;
+  /** Which way the camera looks, on the flat. */
+  private gaze(): { dx: number; dz: number } {
+    const e = this.view.camera.matrixWorld.elements, dx = -e[8]!, dz = -e[10]!, len = Math.hypot(dx, dz) || 1;
+    return { dx: dx / len, dz: dz / len };
+  }
 
   /** Runs the simulation without drawing, for tests: many minutes of driving in seconds. */
   advance(seconds: number): void {
@@ -517,7 +566,10 @@ export class Game {
     this.pad?.update();
     if (this.photo.open) this.photo.update(p, this.input.current(this.input.pads())?.pad ?? null, realDt);
     else if (this.title.open) this.titleCamera(p, realDt);
-    else this.cameras.update(this.view.camera, p, q, car.speed, this.input.look, dt);
+    else {
+      this.cameras.focus = this.facing(a);
+      this.cameras.update(this.view.camera, p, q, car.speed, this.input.look, dt);
+    }
     // On a hillside the camera stays above the grass.
     const eye = this.view.camera.position;
     if (this.roads?.map.country) eye.y = Math.max(eye.y, this.ground(eye.x, eye.z) + 0.45);
@@ -530,6 +582,8 @@ export class Game {
     const origin = this.roads?.origin ?? ZERO;
     this.traffic?.draw(a, p.x + origin.x, p.z + origin.z, origin, this.air.sky.night);
     this.people?.draw(a, p.x + origin.x, p.z + origin.z, origin);
+    this.cast?.draw(a, p.x + origin.x, p.z + origin.z, origin, this.air.sky.night);
+    this.castUi?.update((x, y, z) => this.onScreen(x - origin.x, y, z - origin.z), this.title.open || this.photo.open || this.menu.open);
     this.showNumbers();
     if (indicators.lit !== this.blinkWas) { this.blinkWas = indicators.lit; if (!this.paused) this.carAudio.click(this.blinkWas); }
     this.carAudio.horn(this.input.horn && !this.paused);
@@ -566,10 +620,29 @@ export class Game {
     cockpit.update(dash, this.air.sky.night);
   }
 
+  /** The face of whoever you are talking to, in drawing coordinates. */
+  private facing(a: number): { x: number; y: number; z: number } | null {
+    const who = this.castUi?.talk && this.settings.bool('cast.camera') ? this.castUi.with : null;
+    if (!who || !this.roads) return null;
+    const { origin } = this.roads, x = who.lastX + (who.x - who.lastX) * a, z = who.lastZ + (who.z - who.lastZ) * a;
+    return { x: x - origin.x, y: this.roads.map.heightAt(x, z) + KERB + 1.58 * (who.soul.size ?? 1) - 0.44 * who.sit, z: z - origin.z };
+  }
+  private spot = new THREE.Vector3();
+  /** A point in drawing coordinates, as pixels of the page. Null behind the camera or outside the picture. */
+  private onScreen(x: number, y: number, z: number): { x: number; y: number } | null {
+    const v = this.spot.set(x, y, z).project(this.view.camera), { clientWidth: w, clientHeight: h } = this.view.renderer.domElement;
+    return v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05 ? null : { x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h };
+  }
+
   /** Where the highway is, or where it leads. */
   private showWay(): void {
     if (!this.hud.wantsWay) return;
-    const w = this.where, f = this.car.forward(), way = wayToHighway(this.roads!.map, w.x, w.z, this.car.yaw);
+    const w = this.where, f = this.car.forward(), rosa = this.settings.bool('cast.way') ? this.cast?.places?.rosa : null;
+    if (rosa && this.open < 0.5) {
+      const dx = rosa.x - w.x, dz = rosa.z - w.z;
+      return this.hud.showWay('Little Rosa', Math.hypot(dx, dz), Math.atan2(-(f.z * dx - f.x * dz), f.x * dx + f.z * dz));
+    }
+    const way = wayToHighway(this.roads!.map, w.x, w.z, this.car.yaw);
     // Clockwise from straight ahead, as seen from above.
     const turn = Math.atan2(-(f.z * (way.x - w.x) - f.x * (way.z - w.z)), f.x * (way.x - w.x) + f.z * (way.z - w.z));
     if (way.far > 0) this.hud.showWay('Highway', way.far, turn);
@@ -604,7 +677,7 @@ export class Game {
     air.apply(view, this.roads?.origin ?? ZERO, dt);
     model.dark = air.sky.night;
     model.windscreen.uniforms.uScene.value = view.post.small;
-    model.windscreen.uniforms.uSize.value.copy(view.size);
+    model.windscreen.uniforms.uSize.value.set(view.post.target.width, view.post.target.height);
     model.windscreen.update(air.wipers, air.showGlass ? air.glass : 0, inside);
     this.rain.beam(model.beamAt, model.beamDir, model.headlightsOn ? 0.75 * air.sky.night : 0);
     this.rain.update(dt, air.rainAmount, air.wind, view.camera, this.carSpeed.copy(car.body.linvel() as THREE.Vector3), air.dropLight);

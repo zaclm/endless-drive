@@ -10,6 +10,7 @@ import { GpuClock } from './gpuClock.ts';
 import { pools, ViewCone } from './instancePool.ts';
 import type { LampMap } from './lampMap.ts';
 import { Mirror, NOT_MIRRORED } from './mirror.ts';
+import { leafEdges } from './cityMaterials.ts';
 import { Post } from './post.ts';
 import { Shafts } from './shafts.ts';
 import { SkyDome } from './skyDome.ts';
@@ -120,22 +121,33 @@ export class SceneView {
       { id: 'graphics.resolution', group, label: 'Resolution', type: 'choice', default: '0', options: [{ value: '0', label: 'Same as the screen' }, { value: '1440', label: '1440 lines' }, { value: '2160', label: '4K, 2160 lines' }], hint: 'More lines than your screen has still make the picture calmer and finer, but cost a lot of speed.' },
       { id: 'graphics.scale', group, label: 'Render scale', type: 'slider', default: 1, min: 0.5, max: 2, step: 0.05, unit: '×', hint: 'Lower this first if the game is not smooth.' },
       { id: 'graphics.drawDistance', group, label: 'Draw distance', type: 'slider', default: 900, min: 400, max: 1600, step: 100, unit: ' m' },
-      { id: 'graphics.antialias', group, label: 'Smooth edges', type: 'choice', default: '4', options: [{ value: '0', label: 'Off' }, { value: '1', label: 'Fast' }, { value: '2', label: 'Good' }, { value: '4', label: 'Best' }] },
+      { id: 'graphics.antialias', group, label: 'Smooth edges', type: 'choice', default: 'film', options: [{ value: '0', label: 'Off' }, { value: '1', label: 'Fast' }, { value: '2', label: 'Good' }, { value: '4', label: 'Best' }, { value: 'film', label: 'Film' }], hint: 'Film builds each picture from the last few. It is calm, fine and much faster than Best.' },
       { id: 'graphics.surface', group, label: 'Surface detail', type: 'choice', default: '3', options: [{ value: '0', label: 'Plain' }, { value: '1', label: 'Normal' }, { value: '2', label: 'Full' }, { value: '3', label: 'Full, with depth' }], hint: 'Bumps, rooms behind windows, reflections of the city, and joints and cracks one can look into.' },
       { id: 'graphics.water', group, label: 'Water', type: 'choice', default: '2', options: [{ value: '0', label: 'Plain' }, { value: '1', label: 'Reflections' }, { value: '2', label: 'Full' }], hint: 'Sea, harbours and ponds. Full adds light playing on the bottom and on quay walls.' },
       { id: 'graphics.shadows', group, label: 'Shadows', type: 'toggle', default: true },
       { id: 'graphics.shadowSize', group, label: 'Shadow sharpness', type: 'choice', default: '2048', options: [{ value: '1024', label: 'Soft and fast' }, { value: '2048', label: 'Normal' }, { value: '4096', label: 'Sharp' }] },
       { id: 'graphics.contact', group, label: 'Contact shadows', type: 'choice', default: '2', options: [{ value: '0', label: 'Off' }, { value: '1', label: 'Fast' }, { value: '2', label: 'Best' }], hint: 'The soft dark where things touch.' },
       { id: 'graphics.air', group, label: 'Light in the air', type: 'choice', default: '1', options: [{ value: '0', label: 'Off' }, { value: '1', label: 'On' }, { value: '2', label: 'Best' }], hint: 'Beams of sun, street lamps and headlights in haze and fog.' },
+      { id: 'graphics.clouds', group, label: 'Clouds', type: 'choice', default: '1', options: [{ value: '0', label: 'Flat' }, { value: '1', label: 'With volume' }], hint: 'Clouds that the sun shines through and lights from the side.' },
       { id: 'graphics.rim', group, label: 'Light along edges', type: 'slider', default: 1, min: 0, max: 2, step: 0.1, unit: '×', hint: 'The bright outline of people, trees and cars against the sky.' },
       { id: 'graphics.bloom', group, label: 'Glow around lights', type: 'toggle', default: true },
       { id: 'graphics.bloomStrength', group, label: 'Glow strength', type: 'slider', default: 1, min: 0, max: 2, step: 0.1, unit: '×' },
       { id: 'graphics.motion', group, label: 'Motion blur', type: 'slider', default: 0.5, min: 0, max: 1, step: 0.1, format: (v) => (v ? `${Math.round(v * 100)} %` : 'off') },
     );
-    settings.bind('graphics.antialias', (v) => { this.post.samples = v === '1' ? 0 : Number(v); this.post.smooth = v !== '0'; });
-    settings.bind('graphics.surface', (v) => { airUniforms.uFine.value = Number(v); this.carMirror.on = v !== '0'; this.carMirror.resolution = Number(v) >= 2 ? 256 : 128; });
+    settings.bind('graphics.antialias', (v) => {
+      const film = v === 'film';
+      this.post.samples = film || v === '1' ? 0 : Number(v);
+      this.post.smooth = v !== '0';
+      if (film === this.post.film) return;
+      this.post.film = film;
+      leafEdges(!film);
+      this.resize();
+      this.post.cut();
+    });
+    settings.bind('graphics.surface', (v) => { airUniforms.uFine.value = Number(v); this.carMirror.on = v !== '0'; this.carMirror.resolution = Number(v) >= 2 ? 512 : 128; });
     settings.bind('graphics.resolution', (v) => { this.lines = Number(v); this.resize(); });
     settings.bind('graphics.air', (v) => { this.shafts.quality = Number(v); });
+    settings.bind('graphics.clouds', (v) => { this.sky.clouds.on = v === '1'; });
     settings.bind('graphics.rim', (v) => { airUniforms.uRim.value = v as number; });
     settings.bind('graphics.water', (v) => { this.waterMirror = v !== '0'; airUniforms.uCaustics.value = v === '2' ? 1 : 0; });
     settings.bind('graphics.contact', (v) => { this.post.contact = Number(v); });
@@ -159,8 +171,10 @@ export class SceneView {
     this.renderer.setSize(w, h, false);
     const size = this.renderer.getDrawingBufferSize(this.size);
     this.post.setSize(size.x, size.y);
-    this.mirror.setSize(size.x, size.y);
-    this.shafts.setSize(size.x, size.y);
+    // The world itself may be drawn smaller than the picture that is shown.
+    const { width, height } = this.post.target;
+    this.mirror.setSize(width, height);
+    this.shafts.setSize(width, height);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -172,6 +186,7 @@ export class SceneView {
     this.city.dirty = true;
     if (this.lamps) this.lamps.dirty = true;
     this.sky.forget();
+    this.sky.clouds.refresh();
     this.cone.reset();
     this.post.cut();
     this.gpuTime.forget();
@@ -202,6 +217,15 @@ export class SceneView {
   }
 
   readonly size = new THREE.Vector2();
+  /** A picture to keep. A film needs a few rounds until every edge has settled. */
+  still(size: number): void {
+    this.post.whole = size === 1;
+    this.zoomOutput(size);
+    for (let k = this.post.film ? 32 : 1; k > 0; k--) this.render(1);
+  }
+  /** Back from a saved picture to the screen. */
+  live(): void { this.post.whole = false; this.zoomOutput(1); }
+
   render(now = 0, dt = 0): void {
     const { renderer: r, camera } = this;
     r.info.reset();
@@ -210,6 +234,7 @@ export class SceneView {
     camera.getWorldDirection(this.look).setY(0).normalize();
     airUniforms.uSunward.value.copy(this.sunward);
     const at = this.carMatrix.elements;
+    this.sky.clouds.render(r);
     this.lamps?.render(r, camera.position.x, camera.position.z, this.look);
     this.city.render(r, camera.position.x, camera.position.z);
     this.shadow.render(r, camera, this.sunward, this.sun.intensity);
@@ -226,8 +251,10 @@ export class SceneView {
     airUniforms.uMirrorOn.value = wet ? 1 : 0;
     // Fades in within a moment, so nothing flips when a harbour comes into view.
     airUniforms.uSeaMirror.value = water === null ? 0 : Math.min(1, sea + (dt > 0 ? dt * 5 : 1));
+    this.post.begin(camera);
     r.setRenderTarget(this.post.target);
     r.render(this.scene, camera);
+    this.post.end(camera);
     const air = this.shafts.on;
     if (air) this.shafts.render(r, camera, now);
     this.post.finish(r, { air: air ? this.shafts.texture : null, camera, car: this.inverse.copy(this.carMatrix).invert(), dt: at[15] ? dt : 0, seed: now });

@@ -336,5 +336,23 @@ def marble():
     col = (0.42 + 0.05 * fine + 0.03 * v + 0.5 * vein) * (0.35 + 0.65 * on)
     save('marble', grey(col), on * 0.002, 0.2 + 0.06 * fine * 0.5 + 0.5 * (1 - on), 2.4, 1.0, size=512)
 
+@surface
+def bark():
+    """Furrowed bark of an old oak: long plates with deep cracks between them. Once around a trunk, 0.95 m."""
+    a = noise(171, 8, 17, .3, stretch=(1, 4.5)) + .22 * noise(176, 20, 90, 1.1, stretch=(1, 2)); b = noise(172, 22, 90, .9, stretch=(1, 1.5)); fine = noise(173, 60, 500, .5, stretch=(1, 2)); big = noise(174, 1, 5, 1.2); moss = noise(175, 2, 60, 1.1)
+    plate = smooth(0.05, 1.35, np.abs(a)) ** .8; small = smooth(0.0, 0.35, np.abs(b)); h = plate * (0.72 + 0.28 * small); top = smooth(.55, 1, h)
+    col = mix(np.array([.036, .028, .021]), np.array([.205, .175, .142]), h) * (1 + .10 * fine + .12 * big + .10 * b * top)[..., None]
+    green = smooth(1.0, 2.2, moss) * top * .55; col = mix(col, np.array([.17, .19, .10]), green)
+    save('bark', col, h * .016 + fine * .0006 + b * .0012 * top, .93 + .02 * fine, .95, 1.1, 1.0, size=512)
+
+@surface
+def bark_plane():
+    """Bark of a plane tree: grey-brown plates that fall off and leave olive and cream patches. 0.95 m."""
+    a = noise(181, 2, 60, 1.35, stretch=(1, 1.5)); b = noise(182, 2, 70, 1.3, stretch=(1, 1.4)); fine = noise(183, 50, 500, .5); mid = noise(184, 8, 90, 1); soft = noise(185, 2, 20, 1.3)
+    one = smooth(-.10, -.03, a); two = smooth(.55, .62, b); rim = np.exp(-((a + .065) / .05) ** 2) * .5 + np.exp(-((b - .585) / .05) ** 2) * .5
+    col = mix(np.array([.46, .425, .31]), np.array([.245, .235, .150]), smooth(-.6, .9, soft)); col = mix(col, np.array([.205, .180, .142]), one); col = mix(col, np.array([.120, .104, .083]), two)
+    spots = smooth(1.7, 2.3, noise(186, 12, 60, .8)); col = col * (1 + .05 * fine + .07 * mid - .34 * rim - .3 * spots)[..., None]
+    save('bark_plane', col, one * .0022 + two * .0026 + mid * .0003 + fine * .00012, .82 + .08 * one + .02 * fine, .95, 1.0, 1.0, size=512)
+
 if __name__ == '__main__':
     for name in sys.argv[1:] or SURFACES: SURFACES[name]()

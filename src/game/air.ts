@@ -51,6 +51,8 @@ export const airUniforms = {
   /** The street around the player's car, for its paint, glass and mirrors. */
   uCarCube: { value: null as THREE.CubeTexture | null },
   uCarCubeOn: { value: 0 },
+  /** Which way the leaves on the sheet of trees look. */
+  uLeafN: { value: null as THREE.Texture | null },
   /** Counts pictures while a film is drawn, else 0. Thin leaves use it to let part of the background through, a different part each time. */
   uGrain: { value: 0 },
   /** Number plates, and the writing on tyres. */
@@ -202,9 +204,9 @@ const LIGHTS = /* glsl */ `
     directLight.color = directionalLights[0].color;
     float facing = dot(geometryNormal, directLight.direction);
     #ifdef THIN
-      // Leaves let some of the light through.
+      // Leaves let some of the light through: seen from their dark side they glow yellow-green.
       { float lit = sunAt(gSpot, worldNormal * 0.4);
-        reflectedLight.directDiffuse += directLight.color * lit * BRDF_Lambert(material.diffuseContribution) * (max(facing * 0.7 + 0.3, 0.0) + THIN * pow(saturate(dot(-directLight.direction, geometryViewDir)), 3.0) * 2.2 * vec3(1.0, 1.05, 0.45)); }
+        reflectedLight.directDiffuse += directLight.color * lit * BRDF_Lambert(material.diffuseContribution) * (max(facing * 0.7 + 0.3, 0.0) + THIN * (max(0.25 - facing, 0.0) * 1.3 + pow(saturate(dot(-directLight.direction, geometryViewDir)), 3.0) * 1.9) * vec3(1.0, 1.08, 0.42)); }
     #else
       if (directLight.color.g > 0.0 && (facing > 0.0 || gScatter > 0.0)) {
         directLight.color *= sunAt(gSpot, worldNormal) * gSunGate; gLitBy = directLight.color;

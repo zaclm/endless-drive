@@ -22,11 +22,20 @@ Order: A car bodies, B car interiors, C trees and plants, D faces, E light, then
 
 How it works: `art/fit.py` has the tools (plates, vents, knobs, seams, pipes), `art/cabinbook.py` paints leather, cloth and printed switches on three pages of the car book, `art/cockpits.py` builds the cars. The same file tells the game where eye, wheel, dials, radio and windscreen are, so a dashboard and its dials can never drift apart. Shiny things in the cabin mirror the street only where a window lets it in.
 
+## The trees
+
+- **They grow.** Branches reach for free space in the crown, thicken towards the trunk by the rule real trees follow, and carry leaves at their ends (`art/trees.py`). No downloads: all our own.
+- **Three street trees instead of one:** plane, oak and honey locust. Each neighbourhood has its own, with a few others between them. Poplars, firs, palms and bushes are new as well.
+- **Real leaves:** lobed plane leaves, oak leaves, feathered locust leaves, each with veins, laid along twigs and photographed in Blender. A second sheet knows which way each leaf looks, so light plays over the crown.
+- **Bark is a surface:** furrowed for oaks, peeling in cream and olive patches for planes.
+- **Light in the crown:** how much sky reaches a leaf is worked out from how densely the leaves around it stand; leaves seen from their dark side glow yellow-green.
+- **Four versions by distance:** all branches up to 44 m, then two simpler crowns, from 180 m on a portrait of the same tree, lit by the same sun.
+
 ## Checklist
 
 - [x] A. Car bodies: sedan, hatchback, sports car, taxi, 4x4, SUV, van, truck, and five more models in traffic (saloon, limousine, estate, pickup, coupe). Measured on Zac's laptop, 1080p High: 4.8 to 8.7 ms per picture (before: 5.7 to 9.9)
 - [x] B. Interiors: sedan, sports car, taxi, 4x4, each with its own dashboard, seats, wheel, doors, dials and radio. Measured on Zac's laptop, 1080p High: 4.9 to 8.1 ms per picture from the driver's seat, 5.1 to 8.6 ms from behind the car
-- [ ] C. Trees and plants
+- [x] C. Trees and plants: seven new kinds with real leaves, bark and shade. Measured on Zac's laptop, 1080p High: 5.1 to 8.6 ms per picture, the same as before them
 - [ ] D. Faces: better shapes and skin, blinking, moving lips, gestures
 - [ ] E. Light: walls and streets give their colour to each other
 - [ ] All tests, measurements, notes, installer

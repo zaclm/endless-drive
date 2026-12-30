@@ -31,7 +31,10 @@ const SORTS = ['building', 'tree', 'car', 'furniture', 'clutter'] as const;
 /** Small things on the street and how far away they are drawn; flowers and hedges after them. */
 const CLUTTER = new Set<string>(CLUTTER_KINDS);
 const PLANTS = { hedge: 210, bed: 130, bed2: 130, tuft: 55, paddles: 170, climber: 190, climber2: 190 } as const;
-const TREES = ['tree', 'poplar', 'conifer', 'palm', 'bush'] as const;
+const TREES = ['tree', 'plane', 'locust', 'poplar', 'conifer', 'palm', 'bush'] as const;
+/** The broad trees of a neighbourhood: oaks, planes or airy honey locusts, with a few others between them. */
+const BROAD = [['plane', 'plane', 'plane', 'locust'], ['locust', 'locust', 'tree', 'locust'], ['tree', 'tree', 'plane', 'tree']] as const;
+const broadTree = (pick: number, cx: number, cz: number): (typeof TREES)[number] => BROAD[Math.abs(Math.floor(cx / 3) * 5 + Math.floor(cz / 3) * 7) % 3]![pick % 4]!;
 const CARS = ['sedan', 'suv', 'van', 'truck'] as const;
 const FAR = Infinity;
 /** How far the towers of the skyline are drawn. */
@@ -120,17 +123,22 @@ export class CityWorld {
     // Leaves on branches up close, fewer and larger sprays half way off, a picture of the tree beyond.
     const leaves = leafMaterial(treeSheet), wood = woodMaterial(), tree = (id: string) => trees.get(id)!;
     for (const t of TREES) {
-      const near = t === 'bush' ? 40 : 62, mid = t === 'bush' ? 240 : 175;
-      pool(`${t}Wood`, tree(`${t}0w`), wood, 700, 'solid', undefined, false);
-      pool(`${t}Leaves`, tree(`${t}0l`), leaves, 700, 'leaf');
+      const near = t === 'bush' ? 26 : 44, half = 95, mid = t === 'bush' ? 240 : 180;
+      // The simpler tree, trunk and all, throws the shadow.
+      pool(`${t}Wood`, tree(`${t}0w`), wood, 700, false);
+      pool(`${t}Leaves`, tree(`${t}0l`), leaves, 700, 'leaf', tree(`${t}${t === 'bush' ? 2 : 1}`));
       layer(t, 'trees', `${t}Wood`, 0, near);
       layer(t, 'trees', `${t}Leaves`, 0, near);
       for (const id of [`${t}Wood`, `${t}Leaves`]) this.pools.get(id)!.mesh.layers.set(NOT_MIRRORED);
-      pool(`${t}Far`, tree(`${t}1`), leaves, t === 'bush' ? 2500 : 4000, 'leaf');
-      layer(t, 'trees', `${t}Far`, near, mid);
-      if (t !== 'bush') { pool(`${t}Dot`, tree(`${t}2`), leaves, t === 'conifer' ? 20000 : 8000, false); layer(t, 'trees', `${t}Dot`, mid, FAR); }
+      // What stands close by, and what is small, throws nothing that could be seen in the far zone.
+      this.pools.get(`${t}Leaves`)!.noZone = 4;
+      if (t !== 'bush') { pool(`${t}Mid`, tree(`${t}1`), leaves, 1500, 'leaf'); layer(t, 'trees', `${t}Mid`, near, half); this.pools.get(`${t}Mid`)!.mesh.layers.enable(WATERSIDE); }
+      pool(`${t}Far`, tree(`${t}2`), leaves, t === 'bush' ? 2500 : 4000, 'leaf');
+      layer(t, 'trees', `${t}Far`, t === 'bush' ? near : half, mid);
+      this.pools.get(`${t}Far`)!.noZone = t === 'bush' ? 4 : 1;
+      if (t !== 'bush') { pool(`${t}Dot`, tree(`${t}3`), leaves, t === 'conifer' ? 20000 : 8000, false); layer(t, 'trees', `${t}Dot`, mid, FAR); }
     }
-    for (const [t, to] of Object.entries(PLANTS)) { pool(t, tree(`${t}0l`), leaves, t === 'tuft' ? 3000 : 1200, t !== 'tuft' && 'leaf'); layer(t, 'clutter', t, 0, to); this.pools.get(t)!.mesh.layers.set(NOT_MIRRORED); }
+    for (const [t, to] of Object.entries(PLANTS)) { pool(t, tree(`${t}0l`), leaves, t === 'tuft' ? 3000 : 1200, t !== 'tuft' && 'leaf'); layer(t, 'clutter', t, 0, to); this.pools.get(t)!.mesh.layers.set(NOT_MIRRORED); this.pools.get(t)!.noZone = 4; }
     const fleet = fleetMaterial();
     for (const c of FLEET) {
       const near = 42, mid = 125;
@@ -198,7 +206,7 @@ export class CityWorld {
     const list = (id: string) => { let l = lists.get(id); if (!l) lists.set(id, (l = new InstanceList())); return l; };
     for (const p of content.parts) addPart(list(p.detail === 2 ? `${p.shape}+` : p.shape), p, at);
     for (const p of content.props) {
-      const parked = (CARS as readonly string[]).includes(p.kind), name = parked ? parkedModel(p.kind as (typeof CARS)[number], Math.floor(p.seed * 997), cx, cz) : p.kind, colour = name === 'taxi' ? 0xe3ab22 : p.kind === 'conifer' ? EVERGREEN[Math.floor(p.seed * 97) % EVERGREEN.length]! : p.colour;
+      const parked = (CARS as readonly string[]).includes(p.kind), name = parked ? parkedModel(p.kind as (typeof CARS)[number], Math.floor(p.seed * 997), cx, cz) : p.kind === 'tree' ? broadTree(Math.floor(p.seed * 991), cx, cz) : p.kind, colour = name === 'taxi' ? 0xe3ab22 : p.kind === 'conifer' ? EVERGREEN[Math.floor(p.seed * 97) % EVERGREEN.length]! : p.colour;
       const add = (id: string, w: number, h: number) => list(id).add(p.x - at.x, p.y, p.z - at.z, p.yaw, w, h, h, colour, parked ? [0, 0, 0, p.seed * 6] : [1, 0, 0, p.kind === 'boat' ? 1 + p.seed * 6 : 0]);
       // The scale of a signal is the length of its arm; the pole stays as it is.
       if (p.kind === 'wire') list('wire').add(p.x - at.x, p.y, p.z - at.z, p.yaw, p.scale, 1, 1, 0, [0, 0, 0, 0]);

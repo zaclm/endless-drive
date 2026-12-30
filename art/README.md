@@ -26,7 +26,7 @@ art/.venv/bin/pip install bpy numpy scipy pillow
 | `props.py [look]` | lamps, traffic lights, benches, hydrants, bins, signs, rocks, cacti |
 | `cabinbook.py` | the three pages for the cabins: leather, cloth, and printed switches and small gauges |
 | `cockpits.py [name ...]` | the inside of the four cars you can drive (run `cabinbook.py` first); `fit.py` has its tools |
-| `trees.py` | trees and the leaf sheet |
+| `trees.py [shapes]` | trees, their bark coordinates and the two leaf sheets (colour, and which way each leaf looks); `shapes` skips the sheets, which take about four minutes. The bark itself is in `textures.py` |
 | `rooms.py [from to]` | the rooms behind the windows |
 | `textures.py [name ...]` | asphalt, brick, paving, grass and so on |
 

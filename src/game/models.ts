@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { airUniforms } from './air.ts';
 
 /** What art/autos.py and art/pack.py write in front of the numbers. */
 interface PartInfo { name: string; points: number; indices: number; wide: boolean; place: number; turn: number; /** Place in the book of pictures, and the page. */ uv?: number; page?: number; index: number; middle: [number, number, number]; half: number; groups: [material: string, start: number, count: number][] }
@@ -111,8 +112,11 @@ export function wholeCar(name: string, lod: 1 | 2 | 3): THREE.BufferGeometry {
 /** Trees by name and distance, for example tree0l: the leaves of a broad tree seen from close by. Made by art/trees.py. */
 export const trees = new Map<string, THREE.BufferGeometry>();
 export let treeSheet: THREE.Texture;
+/** Which way each leaf on the sheet looks (red, green) and how bright it is among its neighbours (blue). */
+export let leafSlopes: THREE.Texture;
 export async function loadTrees(): Promise<void> {
-  const [shapes, picture] = await Promise.all([fetch('./trees/trees.bin').then((r) => r.arrayBuffer()), fetch('./tex/trees.webp').then((r) => r.blob()).then((b) => createImageBitmap(b, { imageOrientation: 'flipY', colorSpaceConversion: 'none', premultiplyAlpha: 'none' }))]);
+  const open = (url: string) => fetch(url).then((r) => r.blob()).then((b) => createImageBitmap(b, { imageOrientation: 'flipY', colorSpaceConversion: 'none', premultiplyAlpha: 'none' }));
+  const [shapes, picture, ways] = await Promise.all([fetch('./trees/trees.bin').then((r) => r.arrayBuffer()), open('./tex/trees.webp'), open('./tex/trees.n.webp')]);
   const length = new DataView(shapes).getUint32(0, true), list = JSON.parse(new TextDecoder().decode(new Uint8Array(shapes, 4, length))) as { name: string; points: number; indices: number; at: number }[];
   for (const p of list) {
     const g = new THREE.BufferGeometry(), n = p.points;
@@ -129,6 +133,10 @@ export async function loadTrees(): Promise<void> {
   treeSheet.colorSpace = THREE.SRGBColorSpace;
   treeSheet.anisotropy = 4;
   treeSheet.needsUpdate = true;
+  leafSlopes = new THREE.Texture(ways);
+  leafSlopes.flipY = false;
+  leafSlopes.needsUpdate = true;
+  airUniforms.uLeafN.value = leafSlopes;
 }
 
 const KINDS = { float32: Float32Array, int8: Int8Array, uint8: Uint8Array, uint16: Uint16Array, int16: Int16Array } as const;

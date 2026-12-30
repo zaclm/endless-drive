@@ -3,13 +3,13 @@ import { airUniforms } from './air.ts';
 
 /** Surfaces made by art/textures.py. Their place in the list is their number in the shaders. */
 export const GROUNDS = ['asphalt', 'asphalt_old', 'pavement', 'granite', 'concrete', 'grass', 'gravel'] as const;
-export const WALLS = ['plaster', 'brick', 'stone', 'panel', 'corrugated', 'boards', 'shingles', 'roofing', 'marble'] as const;
+export const WALLS = ['plaster', 'brick', 'stone', 'panel', 'corrugated', 'boards', 'shingles', 'roofing', 'marble', 'bark', 'bark_plane'] as const;
 /** Pages with the pictures of all cars, made by art/autos.py; the last three are for the cabins (art/cabinbook.py). */
 export const CAR_PAGES = 17;
 /** Metres covered by one tile. */
 const TILE: Record<(typeof GROUNDS)[number] | (typeof WALLS)[number], number> = {
   asphalt: 3, asphalt_old: 5, pavement: 3, granite: 2.4, concrete: 4, grass: 2, gravel: 2.5,
-  plaster: 3, brick: 2.08, stone: 3.2, panel: 3, corrugated: 2, boards: 2.4, shingles: 2, roofing: 4, marble: 2.4,
+  plaster: 3, brick: 2.08, stone: 3.2, panel: 3, corrugated: 2, boards: 2.4, shingles: 2, roofing: 4, marble: 2.4, bark: 0.95, bark_plane: 0.95,
 };
 /** Rooms seen through windows, made by art/rooms.py. The first eight are homes and offices, the others shops. */
 export const ROOMS = 16;
@@ -20,7 +20,7 @@ const sampler = (name: string) => `uniform sampler2DArray ${name};`;
 /** How deep cracks, joints and blades go, in metres. 0: too fine to be worth following. */
 const DEPTH: Record<(typeof GROUNDS)[number] | (typeof WALLS)[number], number> = {
   asphalt: 0, asphalt_old: 0.007, pavement: 0.014, granite: 0.02, concrete: 0, grass: 0.045, gravel: 0.014,
-  plaster: 0, brick: 0.02, stone: 0.026, panel: 0.016, corrugated: 0, boards: 0.016, shingles: 0.024, roofing: 0, marble: 0,
+  plaster: 0, brick: 0.02, stone: 0.026, panel: 0.016, corrugated: 0, boards: 0.016, shingles: 0.024, roofing: 0, marble: 0, bark: 0, bark_plane: 0,
 };
 /**
  * Parallax: the view ray is followed into the joints of a surface until it meets something, and from

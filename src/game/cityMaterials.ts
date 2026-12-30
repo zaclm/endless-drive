@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { patched } from './air.ts';
-import { GROUND_PARS, WALL_PARS } from './surfaces.ts';
+import { GROUND_PARS, WALL_PARS, WALLS } from './surfaces.ts';
 import { WATER_LAST, WATER_NORMAL, WATER_PARS, WATER_ROUGH } from './water.ts';
 
 // Buildings ------------------------------------------------------------------------
@@ -264,7 +264,7 @@ export function leafMaterial(map: THREE.Texture): THREE.MeshStandardMaterial {
     thin: 0.32,
     vertexPars: 'attribute float aOpen; varying float vOpen; uniform float uTime; uniform float uGust;\n#define LEAFY 1.0',
     shape: WIND, vertex: 'vOpen = aOpen;',
-    pars: 'varying float vOpen; uniform float uGrain;',
+    pars: 'varying float vOpen; uniform float uGrain; uniform sampler2D uLeafN;',
     colour: /* glsl */ `
       { vec4 leaf = texture2D(map, vMapUv); vec2 size = vec2(textureSize(map, 0)), dx = dFdx(vMapUv * size), dy = dFdy(vMapUv * size); float lod = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
         // Bark on the sheet is brown and keeps its colour.
@@ -275,24 +275,27 @@ export function leafMaterial(map: THREE.Texture): THREE.MeshStandardMaterial {
         diffuseColor.a = leaf.a * (1.0 + lod * 0.24);
         // In a film the sprays stay airy: each pixel draws lots whether it is leaf or gap, and the pictures add up to the right share.
         if (uGrain > 0.0) { float lot = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * uGrain, vec2(0.06711056, 0.00583715)))); diffuseColor.a = min(leaf.a * (1.0 + lod * 0.06), 1.0) + 0.42 - mix(0.42, 0.1 + 0.85 * lot, smoothstep(0.2, 1.8, lod)); }
-        gCavity = vOpen; }`,
+        gCavity = 0.24 + 0.76 * vOpen; }`,
     // Cards face every way; light them all from their place on the crown. What looks away from the eye would mirror the bright sky and seem frosted.
-    normal: '{ vec3 to = normalize(vViewPosition); normal = normalize(vNormal); normal = normalize(normal + to * max(0.0, 0.2 - dot(normal, to))); }',
+    // Every leaf turns its own way a little, as photographed with the sheet.
+    normal: '{ vec3 to = normalize(vViewPosition); normal = normalize(vNormal); vec2 lean = texture2D(uLeafN, vMapUv).xy * 2.0 - 1.0; normal = bumped(normal, vFogView, vMapUv, lean * 0.9); normal = normalize(normal + to * max(0.0, 0.2 - dot(normal, to))); }',
     physical: 'material.specularF90 = 0.3;',
   });
 }
 
-/** Trunks and branches with cracked bark. */
+/** Trunks and branches. The bark is a picture laid around them: once around is one tile, on every branch. */
 export function woodMaterial(): THREE.MeshStandardMaterial {
   return patched(new THREE.MeshStandardMaterial({ roughness: 0.92 }), 'wood', {
-    vertexPars: 'attribute float aOpen; varying float vOpen; varying vec3 vPlace; varying vec3 vAround; uniform float uTime; uniform float uGust;\n#define LEAFY 0.0',
-    shape: WIND, vertex: 'vOpen = aOpen; vPlace = position; vAround = normal;',
-    pars: 'varying float vOpen; varying vec3 vPlace; varying vec3 vAround; vec2 gBark = vec2(0.0);',
+    vertexPars: 'attribute float aOpen; varying float vOpen; varying vec3 vBark; uniform float uTime; uniform float uGust;\n#define LEAFY 0.0',
+    shape: WIND, vertex: 'vOpen = aOpen; vBark = vec3(uv, position.y);',
+    pars: `varying float vOpen; varying vec3 vBark; uniform sampler2DArray uWall; uniform sampler2DArray uWallN; vec2 gBump = vec2(0.0); vec2 gLay; float gRough = 0.9; const float BARK = ${WALLS.indexOf('bark')}.0;`,
     colour: /* glsl */ `
-      { vec2 q = vec2(atan(vAround.x, vAround.z) * 0.55, vPlace.y * 0.32); float a = texture2D(uNoise, q * vec2(3.0, 1.0)).g, b = texture2D(uNoise, q * vec2(3.0, 1.0) + vec2(0.012, 0.0)).g, moss = texture2D(uNoise, q * 0.6).r;
-        float crack = smoothstep(0.32, 0.6, a); gBark = vec2((a - b) * 9.0, 0.0);
-        diffuseColor.rgb = mix(vec3(0.045, 0.036, 0.028), vec3(0.17, 0.14, 0.11), crack) * (0.75 + 0.5 * moss); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.07, 0.085, 0.035), 0.4 * smoothstep(0.55, 0.75, moss) * smoothstep(2.5, 0.2, vPlace.y)); gCavity = vOpen * (0.6 + 0.4 * crack); gRim = 0.35; }`,
-    normal: 'normal = normalize(normal + (viewMatrix * vec4(vAround.z, 0.0, -vAround.x, 0.0)).xyz * gBark.x * 0.5);',
+      { float smoothBark = step(0.5, vBark.x), kind = BARK + smoothBark; gLay = vec2(vBark.x * 2.0 - smoothBark, vBark.y * 32.0);
+        vec3 c = texture(uWall, vec3(gLay, kind)).rgb; vec4 n = texture(uWallN, vec3(gLay, kind)); float moss = texture2D(uNoise, gSpot.xz * 0.21 + vBark.y).r;
+        gBump = (n.xy * 2.0 - 1.0) * 1.15; gRough = n.z; diffuseColor.rgb = c * c * (0.8 + 0.4 * moss);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.075, 0.03), 0.45 * smoothstep(0.5, 0.75, moss) * smoothstep(1.6, 0.1, vBark.z) * (1.0 - smoothBark)); gCavity = vOpen * n.w; gRim = 0.2; }`,
+    rough: 'roughnessFactor = gRough;',
+    normal: 'normal = bumped(normal, vFogView, gLay, gBump);',
   });
 }
 

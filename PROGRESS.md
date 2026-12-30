@@ -20,7 +20,7 @@ Next: Zac looks at the new picture and at the Neighbourhood (NEEDS_ZAC.md, first
 | Closer to real (asked for by Zac) | Built, tested and measured on Zac's laptop; his eyes decide what comes next |
 | The Neighbourhood, a mode with fifty people (asked for by Zac) | Built and tested; whether the texts and people feel right waits for Zac |
 | Windows program (the optional wrapper of phase 9, asked for by Zac) | Built and tested in a Windows environment on Linux (Wine); start on a real Windows laptop waits for Zac |
-| Five looks: car bodies, car interiors, trees, faces, light (asked for by Zac) | A and B built, tested and measured; C to E in work |
+| Five looks: car bodies, car interiors, trees, faces, light (asked for by Zac) | A, B and C built, tested and measured; D and E in work |
 | 10 Godot rebuild | Not started |
 | 11 Unreal rebuild (optional) | Not started |
 

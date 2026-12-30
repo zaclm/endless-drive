@@ -13,7 +13,7 @@ const require = createRequire(import.meta.url);
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type Page = any;
 
-function loadPlaywright(): any {
+export function loadPlaywright(): any {
   try { return require('playwright'); } catch { /* fall through to the global folder */ }
   const root = execSync('npm root -g').toString().trim();
   return require(join(root, 'playwright'));

@@ -8,13 +8,14 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
+import { loadPlaywright } from './helpers.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const require = createRequire(import.meta.url), here = resolve('desktop');
 const missing = !existsSync(join(here, 'node_modules/electron')) ? 'desktop packages are not installed' : process.platform === 'linux' && !process.env.DISPLAY ? 'no screen' : false;
 
 test('program: starts full screen, plays, keeps settings, saves photos and quits', { skip: missing, timeout: 170000 }, async () => {
-  const { _electron } = require('playwright'), home = mkdtempSync(join(tmpdir(), 'endless-drive-')), errors: string[] = [];
+  const { _electron } = loadPlaywright(), home = mkdtempSync(join(tmpdir(), 'endless-drive-')), errors: string[] = [];
   const launch = async () => {
     const app = await _electron.launch({
       executablePath: require(join(here, 'node_modules/electron')) as string, cwd: here,
@@ -32,6 +33,8 @@ test('program: starts full screen, plays, keeps settings, saves photos and quits
   const call = (page: any, id: string) => page.evaluate((id: string) => (window as any).__game.settings.get(id), id);
   try {
     const first = await launch();
+    // Windows knows only one pictures folder, the player's own. The test keeps out of it.
+    await first.app.evaluate(({ app }: any, home: string) => app.setPath('pictures', home), home);
     const state = await first.app.evaluate(({ app, BrowserWindow }: any) => ({ full: BrowserWindow.getAllWindows()[0].isFullScreen(), windows: BrowserWindow.getAllWindows().length, fast: app.commandLine.hasSwitch('force_high_performance_gpu') }));
     assert.deepEqual(state, { full: true, windows: 1, fast: true });
     assert.deepEqual(await first.page.evaluate(() => [location.origin, isSecureContext, typeof (window as any).require, typeof (window as any).showDirectoryPicker]), ['game://endless-drive', true, 'undefined', 'function']);

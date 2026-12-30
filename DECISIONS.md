@@ -120,7 +120,7 @@ Simplest option that fits PLAN.md, newest phase last. Change any of them.
 ## New look (after phase 9, asked for by Zac)
 
 - **Same game, new drawing.** Rules, world, traffic, people and radio are unchanged. Only what paints them was rebuilt. A city code still gives the same city.
-- **Cars, people, trees and street furniture are modelled by scripts in Blender** (folder `art/`). No bought models, no downloads, no real car brands: the designs are our own. Blender is only needed to change a model, never to play.
+- **Cars, people, trees and street furniture are modelled by scripts in Blender** (folder `art/`). No real car brands. Since Dec 30, 2026 Zac allows downloaded models that are free to use and change: the cars are now reworked models by Daniel Zhabotinsky (see CREDITS.md), everything else is still our own. Blender is only needed to change a model, never to play.
 - **"Baked" light:** the soft dark in seams, under arches and inside the cabin is calculated in Blender and stored in the models. The city is endless and different every time, so its light cannot be baked beforehand. It is worked out live: sun shadows in three zones, how much sky each spot sees between the houses, and contact shadows.
 - **Rooms behind windows are 16 small pictures** rendered in Blender and shown with depth. There is no real room to look into from the side.
 - **The car's paint, windows and mirrors reflect a live picture of the street.** One of its six sides is painted per frame, so a reflection can be up to six frames old. The driving mirrors use the same picture, so they are a little soft.

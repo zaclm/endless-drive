@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../sim/core/rng.ts';
 
-/** 2 columns of 16 number plates; the last row is the writing on the side of a tyre. */
+/** 4 columns of 8 number plates, each two rows high; the last row is the writing on the side of a tyre. */
 export const PLATE_ROWS = 17;
 const W = 1024, ROW = 64;
 
@@ -12,26 +12,36 @@ export function plateTexture(): THREE.CanvasTexture {
   canvas.height = ROW * PLATE_ROWS;
   const c = canvas.getContext('2d')!;
   c.textBaseline = 'middle';
+  const wide = W / 4, high = ROW * 2;
   for (let k = 0; k < 32; k++) {
-    const x = (k % 2) * 512, y = Math.floor(k / 2) * ROW, style = k % 8;
-    const [paper, ink] = style === 7 ? ['#e9c23c', '#15181c'] : style === 3 ? ['#e6eef0', '#1c5a4e'] : ['#eef0ec', '#1b2740'];
+    const x = (k % 4) * wide, y = Math.floor(k / 4) * high, style = k % 8;
+    const [paper, ink] = style === 7 ? ['#e9c23c', '#15181c'] : style === 3 ? ['#2a4a3c', '#eef0e6'] : ['#eef0ec', '#1b2740'];
     c.fillStyle = paper!;
-    c.fillRect(x, y, 512, ROW);
-    // A strip with the sun over the sea.
-    const sky = c.createLinearGradient(0, y, 0, y + ROW);
-    sky.addColorStop(0, '#2b6ca3'); sky.addColorStop(0.55, '#e88b4d'); sky.addColorStop(0.56, '#1d4a72'); sky.addColorStop(1, '#16365a');
-    c.fillStyle = sky;
-    c.fillRect(x + 8, y + 6, 46, ROW - 12);
-    c.fillStyle = '#ffe2a0';
-    c.beginPath(); c.arc(x + 31, y + 35, 9, Math.PI, 0); c.fill();
-    c.fillStyle = ink!;
+    c.fillRect(x, y, wide, high);
+    // A low sun over the sea along the lower edge, faded into the paper.
+    if (style !== 7 && style !== 3) {
+      const sky = c.createLinearGradient(0, y, 0, y + high);
+      sky.addColorStop(0, 'rgb(88 150 196 / 0.55)'); sky.addColorStop(0.45, 'rgb(240 176 120 / 0.28)'); sky.addColorStop(0.74, 'rgb(236 130 84 / 0.5)'); sky.addColorStop(0.75, 'rgb(40 96 134 / 0.6)'); sky.addColorStop(1, 'rgb(28 70 104 / 0.75)');
+      c.fillStyle = sky;
+      c.fillRect(x, y, wide, high);
+      c.fillStyle = 'rgb(255 214 140 / 0.7)';
+      c.beginPath(); c.arc(x + wide / 2, y + high * 0.75, 24, Math.PI, 0); c.fill();
+    }
     const L = () => pick('ABCDEFGHJKLMNPRSTUVXYZ'), D = () => pick('0123456789');
-    c.font = '700 52px "Arial Narrow", Arial, sans-serif';
+    c.fillStyle = ink!;
     c.textAlign = 'center';
-    c.save(); c.translate(x + 280, y + 35); c.scale(1.12, 1); c.fillText(`${L()}${L()} ${D()}${D()}${D()} ${L()}${L()}`, 0, 0); c.restore();
-    // A small round seal, and two screws.
-    c.beginPath(); c.arc(x + 482, y + 32, 11, 0, 7); c.fillStyle = style % 2 ? '#c23b2e' : '#2f8a5b'; c.fill();
-    c.strokeStyle = ink!; c.lineWidth = 3; c.strokeRect(x + 3, y + 3, 506, ROW - 6);
+    c.font = '700 17px Arial, sans-serif';
+    c.fillText(style === 7 ? 'CITY CAB' : 'SOLANA COAST', x + wide / 2, y + 17);
+    // The characters are pressed into the metal: a light edge below, a dark one above.
+    c.font = '700 74px "Arial Narrow", Arial, sans-serif';
+    const text = `${L()}${L()}${D()} ${D()}${D()}${L()}`;
+    for (const [dy, style2] of [[2, 'rgb(255 255 255 / 0.6)'], [-1.5, 'rgb(0 0 0 / 0.35)'], [0, ink!]] as const) { c.fillStyle = style2; c.save(); c.translate(x + wide / 2, y + 71 + dy); c.scale(0.9, 1); c.fillText(text, 0, 0, 262); c.restore(); }
+    c.fillStyle = style === 3 ? '#c8d2c4' : '#4a5563';
+    c.font = '600 12px Arial, sans-serif';
+    c.fillText('THE LONG WAY HOME', x + wide / 2, y + high - 11);
+    // Four screws and the pressed rim.
+    c.strokeStyle = 'rgb(0 0 0 / 0.35)'; c.lineWidth = 2.5; c.beginPath(); c.roundRect(x + 4, y + 4, wide - 8, high - 8, 9); c.stroke();
+    for (const [sx, sy] of [[30, 13], [wide - 30, 13], [30, high - 11], [wide - 30, high - 11]] as const) { c.fillStyle = '#6d7277'; c.beginPath(); c.arc(x + sx, y + sy, 4.5, 0, 7); c.fill(); }
   }
   const y = 16 * ROW;
   c.fillStyle = '#000';

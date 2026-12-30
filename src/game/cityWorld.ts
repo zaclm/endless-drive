@@ -10,8 +10,8 @@ import { facadeMaterial, groundMaterial, leafMaterial, propMaterial, signMateria
 import { WATERSIDE, type CasterKind } from './casters.ts';
 import { InstanceList, InstancePool, STRIDE, type Source } from './instancePool.ts';
 import { fleetMaterial } from './carMaterials.ts';
-import { FLEET, props, trees, treeSheet, wholeCar } from './models.ts';
-import { modelOf } from './trafficWorld.ts';
+import { FAR_LIKE, FLEET, SIZE_OF, props, trees, treeSheet, wholeCar } from './models.ts';
+import { parkedModel } from './trafficWorld.ts';
 import { buildingShapes, furnitureModels, lampDot, shadeGeometry, shadeMaterial, lampFar, simpleFurniture, simpleSignalHead } from './propModels.ts';
 import { LandWorld } from './landWorld.ts';
 import { GLOW_STRIDE, LampMap } from './lampMap.ts';
@@ -134,12 +134,17 @@ export class CityWorld {
     const fleet = fleetMaterial();
     for (const c of FLEET) {
       const near = 42, mid = 125;
-      ([[1, 0, near, 260], [2, near, mid, 700], [3, mid, 380, 1500]] as const).forEach(([lod, from, to, room]) => { pool(`${c}${lod}`, wholeCar(c, lod), fleet, room, lod < 3 && 'solid', lod < 3 ? wholeCar(c, lod + 1 as 2 | 3) : undefined, lod === 1); layer(c, 'parked', `${c}${lod}`, from, to); });
+      ([[1, 0, near, 260], [2, near, mid, 700], [3, mid, 380, 1500]] as const).forEach(([lod, from, to, room]) => {
+        const like = lod === 3 && FAR_LIKE[c];
+        if (like) { layer(c, 'parked', `${like}3`, from, to); return; }
+        pool(`${c}${lod}`, wholeCar(c, lod), fleet, room, lod < 3 && 'solid', lod < 3 ? wholeCar(c, lod + 1 as 2 | 3) : undefined, lod === 1); layer(c, 'parked', `${c}${lod}`, from, to);
+        this.pools.get(`${c}${lod}`)!.noZone = lod === 1 ? 4 : 1;
+      });
     }
     for (const c of CARS) {
       // Soft dark under the car, so it stands on the road on grey days too.
       pool(`${c}Shade`, shadeGeometry(c), shade, 700, false);
-      for (const m of FLEET) if (m === c || (c === 'sedan' && (m === 'hatch' || m === 'taxi'))) layer(m, 'parked', `${c}Shade`, 0, 130);
+      for (const m of FLEET) if (SIZE_OF[m] === c) layer(m, 'parked', `${c}Shade`, 0, 130);
       this.pools.get(`${c}Shade`)!.mesh.layers.set(NOT_MIRRORED);
     }
     const simple = simpleFurniture();
@@ -148,6 +153,7 @@ export class CityWorld {
       const lit = kind === 'lamp' || kind === 'lampTall';
       pool(kind, g, prop, 1200, 'solid', lit ? lampFar(kind) : simple[kind], lit || kind === 'signal' || SOLID_LOOK.has(kind));
       if (lit) { pool(`${kind}Far`, lampFar(kind), prop, 4000, false); layer(kind, 'furniture', kind, 0, 85); layer(kind, 'furniture', `${kind}Far`, 85, reach[kind]!); continue; }
+      if ((reach[kind] ?? 160) <= 170) this.pools.get(kind)!.noZone = 4;
       if (CLUTTER.has(kind)) { layer(kind, 'clutter', kind, 0, reach[kind]!); if (reach[kind]! < 130) this.pools.get(kind)!.mesh.layers.set(NOT_MIRRORED); continue; }
       const building = kind === 'mast' || kind === 'crane' || kind === 'tank' || kind === 'boat';
       const grown = kind === 'cactus' || kind === 'rock' || kind === 'bale';
@@ -192,7 +198,7 @@ export class CityWorld {
     const list = (id: string) => { let l = lists.get(id); if (!l) lists.set(id, (l = new InstanceList())); return l; };
     for (const p of content.parts) addPart(list(p.detail === 2 ? `${p.shape}+` : p.shape), p, at);
     for (const p of content.props) {
-      const parked = (CARS as readonly string[]).includes(p.kind), name = parked ? modelOf(p.kind as (typeof CARS)[number], Math.floor(p.seed * 997)) : p.kind, colour = name === 'taxi' ? 0xe3ab22 : p.kind === 'conifer' ? EVERGREEN[Math.floor(p.seed * 97) % EVERGREEN.length]! : p.colour;
+      const parked = (CARS as readonly string[]).includes(p.kind), name = parked ? parkedModel(p.kind as (typeof CARS)[number], Math.floor(p.seed * 997), cx, cz) : p.kind, colour = name === 'taxi' ? 0xe3ab22 : p.kind === 'conifer' ? EVERGREEN[Math.floor(p.seed * 97) % EVERGREEN.length]! : p.colour;
       const add = (id: string, w: number, h: number) => list(id).add(p.x - at.x, p.y, p.z - at.z, p.yaw, w, h, h, colour, parked ? [0, 0, 0, p.seed * 6] : [1, 0, 0, p.kind === 'boat' ? 1 + p.seed * 6 : 0]);
       // The scale of a signal is the length of its arm; the pole stays as it is.
       if (p.kind === 'wire') list('wire').add(p.x - at.x, p.y, p.z - at.z, p.yaw, p.scale, 1, 1, 0, [0, 0, 0, 0]);

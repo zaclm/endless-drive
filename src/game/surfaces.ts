@@ -4,6 +4,8 @@ import { airUniforms } from './air.ts';
 /** Surfaces made by art/textures.py. Their place in the list is their number in the shaders. */
 export const GROUNDS = ['asphalt', 'asphalt_old', 'pavement', 'granite', 'concrete', 'grass', 'gravel'] as const;
 export const WALLS = ['plaster', 'brick', 'stone', 'panel', 'corrugated', 'boards', 'shingles', 'roofing', 'marble'] as const;
+/** Pages with the pictures of all cars, made by art/autos.py. */
+export const CAR_PAGES = 14;
 /** Metres covered by one tile. */
 const TILE: Record<(typeof GROUNDS)[number] | (typeof WALLS)[number], number> = {
   asphalt: 3, asphalt_old: 5, pavement: 3, granite: 2.4, concrete: 4, grass: 2, gravel: 2.5,
@@ -42,8 +44,8 @@ export const WALL_PARS = `${sampler('uWall')} ${sampler('uWallN')} ${sampler('uR
 export const GROUND_PARS = `${sampler('uGround')} ${sampler('uGroundN')} ${glslList('GROUND_TILE', GROUNDS.map((g) => TILE[g]))} ${glslList('GROUND_DEPTH', GROUNDS.map((g) => DEPTH[g]))} ${SINK('uGround', 1024)}
   const float GROUND_MEAN[${GROUNDS.length}] = float[${GROUNDS.length}](0.043, 0.07, 0.319, 0.294, 0.317, 0.058, 0.2);`;
 
-const image = async (name: string, side?: number): Promise<ImageBitmap> => {
-  const answer = await fetch(`./tex/${name}.webp`);
+const image = async (name: string, side?: number, folder = 'tex'): Promise<ImageBitmap> => {
+  const answer = await fetch(`./${folder}/${name}.webp`);
   if (!answer.ok) throw new Error(`Picture ${name} is missing`);
   return createImageBitmap(await answer.blob(), { imageOrientation: 'flipY', colorSpaceConversion: 'none', premultiplyAlpha: 'none', ...(side ? { resizeWidth: side, resizeHeight: side, resizeQuality: 'high' as const } : {}) });
 };
@@ -52,7 +54,7 @@ const image = async (name: string, side?: number): Promise<ImageBitmap> => {
 export async function loadSurfaces(renderer: THREE.WebGLRenderer, progress: (share: number) => void): Promise<void> {
   const small = Math.min(renderer.capabilities.maxTextureSize, 8192) < 4096;
   const stacks: [names: readonly string[], size: number, into: 'uGround' | 'uWall'][] = [[GROUNDS, small ? 512 : 1024, 'uGround'], [WALLS, 512, 'uWall']];
-  const total = (GROUNDS.length + WALLS.length) * 2 + ROOMS;
+  const total = (GROUNDS.length + WALLS.length + CAR_PAGES) * 2 + ROOMS;
   let done = 0;
   const step = <T>(p: Promise<T>): Promise<T> => p.then((v) => { progress(++done / total); return v; });
   const painter = new Painter(renderer);
@@ -64,6 +66,13 @@ export async function loadSurfaces(renderer: THREE.WebGLRenderer, progress: (sha
     names.forEach((n, k) => {
       jobs.push(step(image(n, size)).then((b) => painter.colour(b, colour, k)), step(image(`${n}.n`, size * 2)).then((b) => painter.data(b, data, k)));
     });
+  }
+  const pages = stack(1024, CAR_PAGES, renderer), slopes = stack(1024, CAR_PAGES, renderer);
+  airUniforms.uBook.value = pages.texture;
+  airUniforms.uBookN.value = slopes.texture;
+  for (let k = 0; k < CAR_PAGES; k++) {
+    const n = String(k).padStart(2, '0');
+    jobs.push(step(image(n, undefined, 'cars/book')).then((b) => painter.page(b, pages, k)), step(image(`${n}.n`, undefined, 'cars/book')).then((b) => painter.data(b, slopes, k)));
   }
   const rooms = stack(512, ROOMS, renderer);
   airUniforms.uRooms.value = rooms.texture;
@@ -84,11 +93,13 @@ class Painter {
   private quad: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private renderer: THREE.WebGLRenderer;
   private one: THREE.ShaderMaterial;
+  private withShare: THREE.ShaderMaterial;
   private four: THREE.ShaderMaterial;
   constructor(renderer: THREE.WebGLRenderer) {
     this.renderer = renderer;
     const make = (body: string) => new THREE.ShaderMaterial({ uniforms: { tIn: { value: null } }, depthTest: false, depthWrite: false, toneMapped: false, vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: `varying vec2 vUv; uniform sampler2D tIn; void main() { ${body} }` });
     this.one = make('vec3 c = texture2D(tIn, vUv).rgb; c = mix(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, vec3(lessThan(c, vec3(0.04045)))); gl_FragColor = vec4(sqrt(c), 1.0);');
+    this.withShare = make('vec4 t = texture2D(tIn, vUv); vec3 c = mix(pow((t.rgb + 0.055) / 1.055, vec3(2.4)), t.rgb / 12.92, vec3(lessThan(t.rgb, vec3(0.04045)))); gl_FragColor = vec4(sqrt(c), t.a);');
     // Four grey pictures side by side become the four channels of one.
     this.four = make('vec2 q = vUv * 0.5; gl_FragColor = vec4(texture2D(tIn, q + vec2(0.0, 0.5)).g, texture2D(tIn, q + 0.5).g, texture2D(tIn, q).g, texture2D(tIn, q + vec2(0.5, 0.0)).g);');
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.one);
@@ -96,6 +107,8 @@ class Painter {
     this.scene.add(this.quad);
   }
   colour(b: ImageBitmap, to: THREE.WebGLArrayRenderTarget, layer: number): void { this.paint(this.one, b, to, layer); }
+  /** A colour picture whose fourth channel says how much of it is paint. */
+  page(b: ImageBitmap, to: THREE.WebGLArrayRenderTarget, layer: number): void { this.paint(this.withShare, b, to, layer); }
   data(b: ImageBitmap, to: THREE.WebGLArrayRenderTarget, layer: number): void { this.paint(this.four, b, to, layer); }
   private paint(m: THREE.ShaderMaterial, b: ImageBitmap, to: THREE.WebGLArrayRenderTarget, layer: number): void {
     const t = new THREE.Texture(b);
@@ -111,5 +124,5 @@ class Painter {
     t.dispose();
     b.close();
   }
-  dispose(): void { this.one.dispose(); this.four.dispose(); this.quad.geometry.dispose(); }
+  dispose(): void { this.one.dispose(); this.withShare.dispose(); this.four.dispose(); this.quad.geometry.dispose(); }
 }

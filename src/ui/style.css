@@ -36,6 +36,7 @@ button.quiet { background: none; color: var(--dim); margin-top: 1rem; }
 .page { padding: 1.25rem; overflow: auto; }
 .row { display: flex; justify-content: space-between; align-items: center; gap: 1.5rem; padding: 0.6rem 0; border-bottom: 1px solid var(--line); }
 .row small { display: block; color: var(--dim); }
+.credit { margin: 18px 0 0; font-size: 12px; color: var(--dim); }
 .control { display: flex; align-items: center; gap: 0.75rem; flex: none; }
 .control input[type='range'] { width: 190px; accent-color: var(--accent); }
 .control output { width: 4.5rem; text-align: right; font-variant-numeric: tabular-nums; color: var(--dim); }

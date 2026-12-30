@@ -88,7 +88,7 @@ export class SunShadow {
       target!.scissor.set(k * size, 0, size, size);
       // On the ground a zone is longer the lower the sun stands. What is further away than that cannot reach it.
       const low = Math.max(sunward.y, 0.06), cot = Math.sqrt(1 - low * low) / low, eyeAt = eye.matrixWorld.elements;
-      for (const p of pools) p.cast(eyeAt[12]!, eyeAt[14]!, ahead + (half * 1.45) / low, cot);
+      for (const p of pools) p.cast(eyeAt[12]!, eyeAt[14]!, p.noZone & (1 << k) ? -Infinity : ahead + (half * 1.45) / low, cot);
       renderer.setRenderTarget(target);
       renderer.render(casters, camera);
       this.drawn[k]!++;

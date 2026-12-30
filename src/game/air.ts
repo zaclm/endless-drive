@@ -55,6 +55,9 @@ export const airUniforms = {
   uGrain: { value: 0 },
   /** Number plates, and the writing on tyres. */
   uPlates: { value: null as THREE.Texture | null },
+  /** Pictures of the cars: colour, and slope with roughness and metal. */
+  uBook: { value: null as THREE.Texture | null },
+  uBookN: { value: null as THREE.Texture | null },
   /** 1: the softest shadow edges. */
   uSoft: { value: 1 },
   /** How strong the light along the edges of people, trees and things is. */

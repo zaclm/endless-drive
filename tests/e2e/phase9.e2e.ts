@@ -236,10 +236,13 @@ test('phase 9: graphics presets set everything, and changing one thing makes it 
       G.autopilot = () => ({ handbrake: 1 });
       for (const p of ['low', 'medium', 'ultra', 'high']) {
         S.set('graphics.preset', p);
-        G.advance(3); // the city is filled in again bit by bit while driving
-        G.draw(1 / 60, 0);
-        G.draw(1 / 60, 16);
-        out[p] = { still: S.str('graphics.preset'), width: G.view.canvas.width, samples: G.view.post.target.samples, film: G.view.post.film, fog: G.view.fog.far, triangles: G.view.renderer.info.render.triangles, bloom: S.bool('graphics.bloom') };
+        G.advance(3);
+        // The city is filled in bit by bit while driving. Counted is the full one.
+        G.roads.update(G.where.x, G.where.z, Infinity); G.city.update(G.where.x, G.where.z, Infinity); G.settle();
+        // The far shadow zone is drawn in every seventh picture only, so the fullest of eight counts.
+        let triangles = 0;
+        for (let k = 0; k < 8; k++) { G.draw(1 / 60, 16 * k); triangles = Math.max(triangles, G.view.renderer.info.render.triangles); }
+        out[p] = { still: S.str('graphics.preset'), width: G.view.canvas.width, samples: G.view.post.target.samples, film: G.view.post.film, fog: G.view.fog.far, triangles, bloom: S.bool('graphics.bloom') };
       }
       S.set('graphics.drawDistance', 1200);
       out.own = S.str('graphics.preset');

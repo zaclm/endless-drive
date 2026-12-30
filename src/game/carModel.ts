@@ -12,11 +12,11 @@ import { Windscreen } from './rain.ts';
 import type { Vehicle } from './vehicle.ts';
 
 /** The shapes of one car, sorted by how they are drawn. Made once and kept, so changing cars costs nothing. */
-interface Shapes { body: THREE.BufferGeometry; /** The body as seen from the seat: without lamps, whose backs show under the bonnet. */ seat: THREE.BufferGeometry; glass: THREE.BufferGeometry; wheel: THREE.BufferGeometry; /** Simpler shapes for the shadow. */ dark: THREE.BufferGeometry; darkWheel: THREE.BufferGeometry; track: number; base: number; radius: number }
+interface Shapes { body: THREE.BufferGeometry; /** Seats and dashboard as seen through the windows. */ room: THREE.BufferGeometry; /** The body as seen from the seat: without lamps, whose backs show under the bonnet. */ seat: THREE.BufferGeometry; glass: THREE.BufferGeometry; wheel: THREE.BufferGeometry; /** Simpler shapes for the shadow. */ dark: THREE.BufferGeometry; darkWheel: THREE.BufferGeometry; track: number; base: number; radius: number }
 const clear = (m: string): boolean => m === 'glass' || m === 'lens';
 const LAMP_PARTS = new Set(['head', 'red', 'tail', 'left', 'right', 'reverse', 'amber']);
 
-/** Moves the player's car. Its shape comes from art/cars.py, everything else from the garage list. */
+/** Moves the player's car. Its shape comes from art/autos.py, everything else from the garage list. */
 export class CarModel {
   readonly root = new THREE.Group();
   readonly cockpit = new Cockpit();
@@ -42,6 +42,7 @@ export class CarModel {
   private mats = { head: { emissiveIntensity: 0 }, tail: { emissiveIntensity: 0 }, left: { emissiveIntensity: 0 }, right: { emissiveIntensity: 0 } };
   private body: THREE.Mesh;
   private panes: THREE.Mesh;
+  private room: THREE.Mesh;
   private bonnet: THREE.Mesh;
   /** The dark inner side of the body. Closes the gaps between cabin and bonnet as seen from the seat. */
   private lining: THREE.Mesh;
@@ -49,8 +50,6 @@ export class CarModel {
   private spins: THREE.Mesh[] = [];
   private followers: Follower[] = [];
   private shade: THREE.Mesh;
-  private sign: THREE.Mesh;
-  private signMat = new THREE.MeshBasicMaterial({ map: taxiSign(), toneMapped: false });
   private lookDir = new THREE.Vector3();
   private lean = { pitch: 0, roll: 0, speed: 0, side: 0 };
   private turn = new THREE.Quaternion();
@@ -61,7 +60,8 @@ export class CarModel {
     this.body = new THREE.Mesh(empty, this.paint);
     this.panes = new THREE.Mesh(empty, this.glass);
     this.bonnet = new THREE.Mesh(empty, this.paint);
-    this.outside.add(this.body, this.panes);
+    this.room = new THREE.Mesh(empty, this.paint);
+    this.outside.add(this.body, this.room, this.panes);
     this.lining = new THREE.Mesh(empty, new THREE.MeshBasicMaterial({ color: 0x020202, side: THREE.BackSide, fog: false }));
     this.interior.add(this.bonnet, this.lining);
     this.shell.add(this.outside, this.interior, this.cockpit.root, this.windscreen.blades);
@@ -70,8 +70,6 @@ export class CarModel {
     this.pivot.add(this.shell);
     this.root.add(this.pivot);
     this.interior.add(this.windscreen.glass);
-    this.sign = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.15, 0.14), this.signMat);
-    this.outside.add(this.sign);
     for (let i = 0; i < 4; i++) {
       const wheel = new THREE.Group(), spin = new THREE.Mesh(empty, this.paint);
       // The right side is the same wheel turned round; the pattern of the rim then runs the same way as on a real car.
@@ -98,7 +96,7 @@ export class CarModel {
     let s = this.shapes.get(name);
     if (!s) {
       const { parts, info } = model(name), body = parts.get('body0')!;
-      this.shapes.set(name, (s = { body: pick(body, (m) => !clear(m)), seat: pick(body, (m) => !clear(m) && !LAMP_PARTS.has(m)), glass: pick(body, clear), wheel: parts.get('wheel0')!.geometry, dark: pick(parts.get('body1')!, (m) => !clear(m)), darkWheel: parts.get('wheel1')!.geometry, track: info.track!, base: info.base!, radius: info.radius! }));
+      this.shapes.set(name, (s = { body: pick(body, (m) => !clear(m)), room: parts.get('inside0')!.geometry, seat: pick(body, (m) => !clear(m) && !LAMP_PARTS.has(m)), glass: pick(body, clear), wheel: parts.get('wheel0')!.geometry, dark: pick(parts.get('body1')!, (m) => !clear(m)), darkWheel: parts.get('wheel1')!.geometry, track: info.track!, base: info.base!, radius: info.radius! }));
     }
     return s;
   }
@@ -108,6 +106,7 @@ export class CarModel {
     const { look, spec } = car, s = this.shape(car.id);
     this.look = look;
     this.body.geometry = s.body;
+    this.room.geometry = s.room;
     this.bonnet.geometry = s.seat;
     this.lining.geometry = s.dark;
     this.panes.geometry = s.glass;
@@ -115,8 +114,6 @@ export class CarModel {
     this.followers.forEach((f, k) => { f.mesh.geometry = k ? s.darkWheel : s.dark; });
     this.wheels.forEach((w, i) => w.position.set((i % 2 ? -1 : 1) * s.track, spec.wheelRadius, i < 2 ? spec.halfWheelbase : -spec.halfWheelbase));
     tyreSize.value.copy(tyre(s.wheel));
-    this.sign.visible = look.extras?.includes('taxiSign') ?? false;
-    this.sign.position.set(0, 1.535, -0.2);
     this.lampAt.set(0, look.head[4] + 0.05, look.head[5] + 0.05);
     this.shade.geometry.dispose();
     this.shade.geometry = shadeGeometry(look.shade);
@@ -125,9 +122,9 @@ export class CarModel {
     this.cockpit.build(car.id, look, car.dial, spec.redlineRpm);
   }
 
-  showAll(): void { this.interior.visible = this.outside.visible = this.cockpit.instruments.visible = true; }
+  showAll(): void { this.interior.visible = this.outside.visible = this.cockpit.root.visible = this.cockpit.instruments.visible = true; }
   setCockpit(inside: boolean): void {
-    this.interior.visible = this.cockpit.instruments.visible = inside;
+    this.interior.visible = this.cockpit.root.visible = this.cockpit.instruments.visible = inside;
     this.outside.visible = !inside;
   }
   /** After everything has moved: the shadows go where the parts are. */
@@ -166,7 +163,6 @@ export class CarModel {
     mats.left.emissiveIntensity = this.blink.left ? 5 : 0;
     mats.right.emissiveIntensity = this.blink.right ? 5 : 0;
     ownLamps.value.set(mats.head.emissiveIntensity, mats.tail.emissiveIntensity, mats.left.emissiveIntensity, mats.right.emissiveIntensity);
-    this.signMat.color.setScalar(0.4 + 0.6 * this.dark);
     const u = airUniforms, at = this.beamAt.copy(this.lampAt).applyQuaternion(quat).add(this.root.position);
     u.uHeadAt.value.set(at.x, at.y, at.z, on ? 60 + 440 * this.dark : 0);
     u.uHeadDir.value.set(0, 0, 1).applyQuaternion(quat);
@@ -184,21 +180,4 @@ function tyre(wheel: THREE.BufferGeometry): THREE.Vector2 {
   const p = wheel.getAttribute('position'), stuff = wheel.getAttribute('aBake'), rubber = CAR_STUFF.indexOf('rubber'), out = new THREE.Vector2(9, 0);
   for (let k = 0; k < p.count; k++) if (Math.round(stuff.getY(k)) === rubber) { const r = Math.hypot(p.getY(k), p.getZ(k)); out.set(Math.min(out.x, r), Math.max(out.y, r)); }
   return out;
-}
-
-function taxiSign(): THREE.Texture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 96;
-  const c = canvas.getContext('2d')!;
-  c.fillStyle = '#ffc928';
-  c.fillRect(0, 0, 256, 96);
-  c.fillStyle = '#141414';
-  c.font = '800 78px Arial, sans-serif';
-  c.textAlign = 'center';
-  c.textBaseline = 'middle';
-  c.fillText('TAXI', 128, 52);
-  const t = new THREE.CanvasTexture(canvas);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
 }

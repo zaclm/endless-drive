@@ -85,7 +85,7 @@ export const GARAGE: readonly GarageCar[] = [
     },
   },
   {
-    id: 'taxi', name: 'Old taxi', about: 'A soft diesel that has seen every street. Nothing hurries it.', spec: TAXI, paint: 0xe4d6ae, dial: 200,
+    id: 'taxi', name: 'Old taxi', about: 'A soft diesel that has seen every street. Nothing hurries it.', spec: TAXI, paint: 0xe0a01c, dial: 200,
     sound: { fires: 2, note: 52, rasp: 0.35, uneven: 0.4, knock: 0.9, dull: 300, bright: 950, gain: 1.1, horn: [330, 415] },
     look: {
       body: [[-2.36, 0.78, 0.42, 0.84], [-2.3, 0.86, 0.32, 0.93], [-1.9, 0.885, 0.25, 0.96], [-1.2, 0.89, 0.22, 0.97], [0.8, 0.89, 0.22, 0.97], [1.3, 0.885, 0.22, 0.95], [2.1, 0.87, 0.24, 0.92], [2.28, 0.84, 0.3, 0.88], [2.33, 0.8, 0.36, 0.82]], bodyRound: 8,

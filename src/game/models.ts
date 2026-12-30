@@ -1,19 +1,26 @@
 import * as THREE from 'three';
 
-/** What art/pack.py writes in front of the numbers. */
-interface PartInfo { name: string; points: number; indices: number; wide: boolean; place: number; turn: number; index: number; middle: [number, number, number]; half: number; groups: [material: string, start: number, count: number][] }
+/** What art/autos.py and art/pack.py write in front of the numbers. */
+interface PartInfo { name: string; points: number; indices: number; wide: boolean; place: number; turn: number; /** Place in the book of pictures, and the page. */ uv?: number; page?: number; index: number; middle: [number, number, number]; half: number; groups: [material: string, start: number, count: number][] }
 export interface Part { geometry: THREE.BufferGeometry; groups: PartInfo['groups'] }
 export interface Model { name: string; parts: Map<string, Part>; info: Record<string, number> }
 
 /** Materials of the cars and of their cabins, in the order used by art/cars.py and art/cabins.py. */
-export const CAR_STUFF = ['paint', 'gap', 'trim', 'gloss', 'chrome', 'glass', 'lens', 'head', 'red', 'tail', 'left', 'right', 'rubber', 'rim', 'steel', 'caliper', 'plate', 'mirror', 'liner', 'cloth', 'reverse', 'amber', 'pocket', 'mesh'] as const;
+export const CAR_STUFF = ['paint', 'gap', 'trim', 'gloss', 'chrome', 'glass', 'lens', 'head', 'red', 'tail', 'left', 'right', 'rubber', 'rim', 'steel', 'caliper', 'plate', 'mirror', 'liner', 'cloth', 'reverse', 'amber', 'pocket', 'mesh', 'skin', 'sign'] as const;
+/** Points without a picture have this page. */
+const NO_PAGE = 255;
 export const CABIN_STUFF = ['dash', 'soft', 'lining', 'accent', 'gloss', 'black', 'chrome', 'carpet', 'cloth', 'thread', 'mirror', 'metal', 'red', 'belt'] as const;
 
 const models = new Map<string, Model>();
 export const model = (name: string): Model => { const m = models.get(name); if (!m) throw new Error(`Model ${name} is not loaded`); return m; };
 
 export const DRIVEN = ['sedan', 'sport', 'taxi', 'offroad'] as const;
-export const FLEET = ['sedan', 'hatch', 'taxi', 'suv', 'van', 'truck'] as const;
+export const FLEET = ['sedan', 'hatch', 'saloon', 'limo', 'wagon', 'coupe', 'taxi', 'suv', 'pickup', 'offroad', 'van', 'truck'] as const;
+export type FleetName = (typeof FLEET)[number];
+/** Which size of car in the rules a model stands for. */
+export const SIZE_OF: Record<FleetName, 'sedan' | 'suv' | 'van' | 'truck'> = { sedan: 'sedan', hatch: 'sedan', saloon: 'sedan', limo: 'sedan', wagon: 'sedan', coupe: 'sedan', taxi: 'sedan', suv: 'suv', pickup: 'suv', offroad: 'suv', van: 'van', truck: 'truck' };
+/** Far down the road similar cars share one shape, which saves drawing calls. */
+export const FAR_LIKE: Partial<Record<FleetName, FleetName>> = { hatch: 'sedan', limo: 'saloon', wagon: 'saloon', coupe: 'saloon', offroad: 'suv' };
 
 export async function loadModels(progress: (share: number) => void): Promise<void> {
   const names = [...new Set<string>([...DRIVEN, ...FLEET, ...DRIVEN.map((n) => `${n}.cabin`)])];
@@ -26,23 +33,25 @@ export async function loadModels(progress: (share: number) => void): Promise<voi
   }));
 }
 
-/** Place, direction, openness to the sky (aBake) and material (aStuff) of every point. */
+/** Place, direction, openness to the sky, material and page (aBake) and place in the picture (aBook) of every point. */
 export function unpack(file: ArrayBuffer): Model {
   const length = new DataView(file).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(file, 4, length))) as { name: string; parts: PartInfo[]; info: Record<string, number> }, at = 4 + length;
   const parts = new Map<string, Part>();
   for (const p of head.parts) {
     const place = new Int16Array(file, at + p.place, p.points * 4), turn = new Int8Array(file, at + p.turn, p.points * 4);
-    const pos = new Float32Array(p.points * 3), normal = new Int8Array(p.points * 4), bake = new Uint8Array(p.points * 2), k = p.half / 32767;
+    const pos = new Float32Array(p.points * 3), normal = new Int8Array(p.points * 4), bake = new Uint8Array(p.points * 4), k = p.half / 32767, page = p.page === undefined ? null : new Uint8Array(file, at + p.page, p.points);
     for (let n = 0; n < p.points; n++) {
       for (let a = 0; a < 3; a++) { pos[n * 3 + a] = place[n * 4 + a]! * k + p.middle[a]!; normal[n * 4 + a] = turn[n * 4 + a]!; }
-      bake[n * 2] = (place[n * 4 + 3]! / 32767) * 255;
-      bake[n * 2 + 1] = turn[n * 4 + 3]!;
+      bake[n * 4] = (place[n * 4 + 3]! / 32767) * 255;
+      bake[n * 4 + 1] = turn[n * 4 + 3]!;
+      bake[n * 4 + 2] = page ? page[n]! : NO_PAGE;
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(normal, 4, true));
-    // Openness 0..255 and the number of the material, both as they are.
-    g.setAttribute('aBake', new THREE.BufferAttribute(bake, 2));
+    // Openness 0..255, the number of the material and the page, all as they are.
+    g.setAttribute('aBake', new THREE.BufferAttribute(bake, 4));
+    g.setAttribute('aBook', new THREE.BufferAttribute(p.uv === undefined ? new Int16Array(p.points * 2) : new Int16Array(file, at + p.uv, p.points * 2), 2, true));
     g.setIndex(new THREE.BufferAttribute(p.wide ? new Uint32Array(file, at + p.index, p.indices) : new Uint16Array(file, at + p.index, p.indices), 1));
     parts.set(p.name, { geometry: g, groups: p.groups });
   }
@@ -63,23 +72,24 @@ export function pick(part: Part, want: (material: string) => boolean): THREE.Buf
 /** Body and four wheels in one shape for the traffic. aHub: height and place of the wheel a point belongs to, so the shader can turn it; radius 0 for the body. */
 export function wholeCar(name: string, lod: 1 | 2 | 3): THREE.BufferGeometry {
   const m = model(name), body = m.parts.get(`body${lod}`)!.geometry, wheel = m.parts.get(`wheel${lod}`)!.geometry, { base, track, radius } = m.info as { base: number; track: number; radius: number };
-  const axles = name === 'truck' ? [2.5, -2.3] : [base, -base], spots = axles.flatMap((z) => [[track, z], [-track, z]] as [number, number][]);
+  const axles = [base, -base], spots = axles.flatMap((z) => [[track, z], [-track, z]] as [number, number][]);
   const bn = body.getAttribute('position').count, wn = wheel.getAttribute('position').count, bi = body.getIndex()!.array, wi = wheel.getIndex()!.array, total = bn + wn * 4;
-  const pos = new Float32Array(total * 3), normal = new Int8Array(total * 4), bake = new Uint8Array(total * 2), hub = new Float32Array(total * 3), index = new (total > 65535 ? Uint32Array : Uint16Array)(bi.length + wi.length * 4);
-  pos.set(body.getAttribute('position').array); normal.set(body.getAttribute('normal').array); bake.set(body.getAttribute('aBake').array); index.set(bi);
-  const p = wheel.getAttribute('position').array, q = wheel.getAttribute('normal').array, b = wheel.getAttribute('aBake').array;
+  const pos = new Float32Array(total * 3), normal = new Int8Array(total * 4), bake = new Uint8Array(total * 4), book = new Int16Array(total * 2), hub = new Float32Array(total * 3), index = new (total > 65535 ? Uint32Array : Uint16Array)(bi.length + wi.length * 4);
+  pos.set(body.getAttribute('position').array); normal.set(body.getAttribute('normal').array); bake.set(body.getAttribute('aBake').array); book.set(body.getAttribute('aBook').array); index.set(bi);
+  const p = wheel.getAttribute('position').array, q = wheel.getAttribute('normal').array, b = wheel.getAttribute('aBake').array, u = wheel.getAttribute('aBook').array;
   spots.forEach(([x, z], w) => {
     const o = bn + w * wn, side = x > 0 ? 1 : -1;
     for (let n = 0; n < wn; n++) {
       pos[(o + n) * 3] = p[n * 3]! * side + x; pos[(o + n) * 3 + 1] = p[n * 3 + 1]! + radius; pos[(o + n) * 3 + 2] = p[n * 3 + 2]! + z;
       normal[(o + n) * 4] = q[n * 4]! * side; normal[(o + n) * 4 + 1] = q[n * 4 + 1]!; normal[(o + n) * 4 + 2] = q[n * 4 + 2]!;
-      bake[(o + n) * 2] = b[n * 2]!; bake[(o + n) * 2 + 1] = b[n * 2 + 1]!;
+      for (let a = 0; a < 3; a++) bake[(o + n) * 4 + a] = b[n * 4 + a]!;
+      book[(o + n) * 2] = u[n * 2]!; book[(o + n) * 2 + 1] = u[n * 2 + 1]!;
       hub[(o + n) * 3] = radius; hub[(o + n) * 3 + 1] = z; hub[(o + n) * 3 + 2] = 1;
     }
     for (let n = 0; n < wi.length; n += 3) { const at = bi.length + w * wi.length + n; index[at] = wi[n]! + o; index[at + 1] = wi[n + (side > 0 ? 1 : 2)]! + o; index[at + 2] = wi[n + (side > 0 ? 2 : 1)]! + o; }
   });
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(normal, 4, true)); g.setAttribute('aBake', new THREE.BufferAttribute(bake, 2)); g.setAttribute('aHub', new THREE.BufferAttribute(hub, 3));
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(normal, 4, true)); g.setAttribute('aBake', new THREE.BufferAttribute(bake, 4)); g.setAttribute('aBook', new THREE.BufferAttribute(book, 2, true)); g.setAttribute('aHub', new THREE.BufferAttribute(hub, 3));
   g.setIndex(new THREE.BufferAttribute(index, 1));
   return g;
 }

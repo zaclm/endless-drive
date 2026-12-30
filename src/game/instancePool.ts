@@ -85,6 +85,11 @@ export class InstancePool {
   static warm = false;
   /** Shadows are thrown up to this far from the base point, in metres. */
   shadowReach = 130;
+  /**
+   * Shadow zones this pool is left out of, one bit each. Small things are less than a dot in the far zone,
+   * shapes for close by never stand there, and shapes for further away never stand in the near one.
+   */
+  noZone = 0;
   private look: THREE.InstancedBufferAttribute;
   private all: { matrix: Float32Array; colour: Float32Array; look: Float32Array };
   private casterLook: THREE.InstancedBufferAttribute | null = null;
@@ -215,11 +220,11 @@ export class InstancePool {
     for (let r = 0; r < RINGS.length; r++) if (d <= RINGS[r]!) return this.upto[r]!;
     return this.thrown;
   }
-  /** Keeps only the casters that can throw a shadow within `reach` metres of (x, z). `cot` is how long shadows are, in heights. */
+  /** Keeps only the casters that can throw a shadow within `reach` metres of (x, z); none if that is negative. `cot` is how long shadows are, in heights. */
   cast(x: number, z: number, reach: number, cot: number): void {
     const c = this.caster;
     if (!c) return;
-    const n = this.within(Math.hypot(x - c.position.x, z - c.position.z) + reach + this.tallest * Math.max(0, cot - LEAN));
+    const n = reach < 0 ? 0 : this.within(Math.hypot(x - c.position.x, z - c.position.z) + reach + this.tallest * Math.max(0, cot - LEAN));
     c.count = Math.max(1, n);
     c.visible = n > 0 || !InstancePool.warm;
   }

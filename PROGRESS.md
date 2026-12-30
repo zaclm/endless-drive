@@ -20,11 +20,13 @@ Next: Zac looks at the new picture and at the Neighbourhood (NEEDS_ZAC.md, first
 | Closer to real (asked for by Zac) | Built, tested and measured on Zac's laptop; his eyes decide what comes next |
 | The Neighbourhood, a mode with fifty people (asked for by Zac) | Built and tested; whether the texts and people feel right waits for Zac |
 | Windows program (the optional wrapper of phase 9, asked for by Zac) | Built and tested in a Windows environment on Linux (Wine); start on a real Windows laptop waits for Zac |
+| Five looks: car bodies, car interiors, trees, faces, light (asked for by Zac) | A built, tested and measured; B to E in work |
 | 10 Godot rebuild | Not started |
 | 11 Unreal rebuild (optional) | Not started |
 
 ## What exists
 
+- Five looks (Dec 30, 2026, see `design/five-looks.md`): asked for by Zac, one phase each. A, car bodies: thirteen real-looking cars from freely licensed models (CREDITS.md), reworked by `art/autos.py`; their pictures share one book of 14 pages; new number plates; every neighbourhood parks its own mix; small things no longer cost drawing in the far shadow zone.
 - Closer to real (Dec 26, 2026, see `design/realism.md`): the world is drawn as a film, put together from slightly shifted pictures; new clouds, sky and light; pale houses with balconies; streets full of small things; new trees, palms and flowers; eight finely modelled cars with print on plates and tyres; people with faces, hair and folds.
 - The Neighbourhood (mode, see `design/README.md`): fifty people with a past, a wish and a secret live around the start of every city. They have their hours, sit, stroll, visit each other and talk (104 conversations). You talk to them from the car, they remember you, and you can pass on a word. Notebook and switches in the menu.
 

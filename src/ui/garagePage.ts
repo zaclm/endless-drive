@@ -14,7 +14,8 @@ export function garagePage(settings: SettingsRegistry, tune: () => void): MenuPa
       }, el('b', {}, c.name), el('span', {}, c.about))));
       const stop = settings.bind('car.model', draw);
       const defs = settings.groups().get('Car')!.filter((d) => d.type !== 'data' && d.id !== 'car.model');
-      body.append(cards, ...settingRows(settings, defs), el('button.quiet', { onclick: tune }, 'Tune how this car drives (T)'));
+      body.append(cards, ...settingRows(settings, defs), el('button.quiet', { onclick: tune }, 'Tune how this car drives (T)'),
+        el('p.credit', {}, 'Car models by Daniel Zhabotinsky (sketchfab.com/DanielZhabotinsky), licence CC BY 4.0, changed for this game.'));
       return stop;
     },
   };

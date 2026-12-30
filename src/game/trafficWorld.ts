@@ -7,7 +7,7 @@ import type { RoadMap } from '../sim/world/roads.ts';
 import { InstancePool, STRIDE } from './instancePool.ts';
 import { NOT_MIRRORED } from './mirror.ts';
 import { fleetMaterial } from './carMaterials.ts';
-import { FLEET, model, wholeCar } from './models.ts';
+import { FAR_LIKE, FLEET, model, wholeCar, type FleetName } from './models.ts';
 import { beamGeometry, beamMaterial, shadeGeometry, shadeMaterial } from './propModels.ts';
 
 const KINDS = ['sedan', 'suv', 'van', 'truck'] as const;
@@ -52,7 +52,9 @@ export class TrafficWorld {
     for (const k of FLEET) {
       pool(`${k}1`, wholeCar(k, 1), paint, true, true, wholeCar(k, 2), true);
       pool(`${k}2`, wholeCar(k, 2), paint, true, true, wholeCar(k, 3));
-      pool(`${k}3`, wholeCar(k, 3), paint, false, true);
+      this.pools.get(`${k}1`)!.noZone = 4;
+      this.pools.get(`${k}2`)!.noZone = 1;
+      if (!FAR_LIKE[k]) pool(`${k}3`, wholeCar(k, 3), paint, false, true);
     }
     for (const k of KINDS) pool(`${k}Shade`, shadeGeometry(k), shade, false, false);
     pool('beam', beamGeometry(), beam, false, false);
@@ -165,7 +167,7 @@ export class TrafficWorld {
       const name = modelOf(c.kind, c.id);
       if (name === 'taxi') { row[8] = 0.78; row[9] = 0.42; row[10] = 0.02; }
       row[14] = (c.d / (model(name).info.radius ?? 0.33)) % (Math.PI * 2);
-      this.pools.get(`${name}${d < NEAR ? 1 : d < MIDDLE ? 2 : 3}`)!.add(source, 0, FAR, tilt);
+      this.pools.get(d < NEAR ? `${name}1` : d < MIDDLE ? `${name}2` : `${FAR_LIKE[name] ?? name}3`)!.add(source, 0, FAR, tilt);
       if (d < 130) this.pools.get(SHADE_OF[c.kind])!.add(source, 0, FAR, tilt);
       if (night > 0.02 && d < BEAMS) {
         // The beam starts at the front bumper.
@@ -180,5 +182,19 @@ export class TrafficWorld {
   }
 }
 /** Which model a car of the simulation gets. The rules only know its size; the looks are chosen by its number, so it keeps them for life. */
-export const modelOf = (kind: CarKind, pick: number): (typeof FLEET)[number] => (kind === 'sedan' ? (['sedan', 'hatch', 'sedan', 'hatch', 'taxi'] as const)[pick % 5]! : kind);
+export const modelOf = (kind: CarKind, pick: number): FleetName => { const of = LOOKS[kind]; return of ? of[pick % of.length]! : kind; };
+/**
+ * Cars at the kerb: every neighbourhood of a few blocks has its own mix. A street with four kinds of cars looks
+ * as varied as one with twelve and takes half the drawing calls.
+ */
+export const parkedModel = (kind: CarKind, pick: number, cx: number, cz: number): FleetName => {
+  const of = LOOKS[kind];
+  if (!of) return kind;
+  const area = Math.abs(Math.floor(cx / 4) * 7 + Math.floor(cz / 4) * 3), wide = Math.min(of.length, kind === 'sedan' ? 4 : 2);
+  return of[(area + (pick % wide)) % of.length]!;
+};
+const LOOKS: Partial<Record<CarKind, readonly FleetName[]>> = {
+  sedan: ['sedan', 'hatch', 'saloon', 'limo', 'taxi', 'sedan', 'wagon', 'hatch', 'coupe', 'saloon', 'taxi'],
+  suv: ['suv', 'pickup', 'suv', 'offroad', 'suv'],
+};
 const SHADE_OF = { sedan: 'sedanShade', suv: 'suvShade', van: 'vanShade', truck: 'truckShade' } as const;

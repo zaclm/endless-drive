@@ -91,7 +91,7 @@ def lamp_kind(rgb, z, x):
 def read(name):
     """Body, wheel (rear left, around its own middle) and what is known about the car."""
     spec, f = CARS[name], File(name); pieces = f.pieces(); pics = {}
-    body, wheels, inside = [], [], []
+    body, wheels, inside, rooms = [], [], [], []
     size = np.ptp(np.concatenate([v for _, _, v, *_ in pieces]), 0)
     if size[0] > size[2]:
         # Lies across: turned so that the bonnet is ahead.
@@ -125,12 +125,13 @@ def read(name):
             uv = uv * s + [a, b]
         sk = Skin(v, n, uv, t, K[kind] if isinstance(kind, str) else kind, page)
         (wheels if is_wheel else inside if is_in else body).append(sk)
+        if is_in or kind_is(kind, 'glass'): rooms.append((node, sk))
     W = join(wheels); c = W.mid(); rear = W.only((c[:, 2] < 0) & (c[:, 0] > 0)); front = W.only((c[:, 2] > 0) & (c[:, 0] > 0))
     hub = lambda q: (q.v.min(0) + q.v.max(0)) / 2
     r0 = (rear.v[:, 1].max() - rear.v[:, 1].min()) / 2; zr, zf = hub(rear)[2], hub(front)[2]; scale = spec['half'] * 2 / (zf - zr); shift = -(zf + zr) / 2; x = hub(rear)[0]
     lift = spec['R'] - r0 * scale
     fit = lambda q: Skin((q.v + [0, 0, shift]) * scale + [0, lift, 0], q.n, q.uv, q.t, q.m, q.page)
-    body, inside = fit(join(body)), fit(join(inside)); wheel = rear.moved(-hub(rear)); g = spec['R'] / r0; wheel.v = wheel.v * g
+    spec['rooms'] = [(n, fit(q)) for n, q in rooms]; body, inside = fit(join(body)), fit(join(inside)); wheel = rear.moved(-hub(rear)); g = spec['R'] / r0; wheel.v = wheel.v * g
     lo, hi = body.v.min(0), body.v.max(0); print(f"{name}: scale {scale:.4f} length {hi[2] - lo[2]:.2f} width {hi[0] - lo[0]:.2f} height {hi[1]:.2f} tyre {r0 * scale:.3f} track {x * scale:.3f} nose {hi[2]:.2f} tail {lo[2]:.2f}  triangles {len(body.t)}+{len(inside.t)}+4x{len(wheel.t)}", flush=True)
     info = dict(base=spec['half'], track=round(x * scale, 4), radius=spec['R'], nose=round(float(hi[2]), 3), tail=round(float(lo[2]), 3), high=round(float(hi[1]), 3))
     plates = [((a + [0, 0, shift]) * scale + [0, lift, 0], (b + [0, 0, shift]) * scale + [0, lift, 0]) for a, b in spec.get('found', [])]
@@ -215,7 +216,7 @@ def reach(body, y, sign, x=0.):
     from mathutils.bvhtree import BVHTree; from mathutils import Vector
     t = BVHTree.FromPolygons(body.v.tolist(), body.t.tolist(), all_triangles=True); h = t.ray_cast(Vector((x, y, sign * 9)), Vector((0, 0, -sign)), 18.); return h[0].z if h[0] else sign * 2.2
 
-def write(name, parts, info):
+def write(name, parts, info, stuff=STUFF):
     """One file per car. Every point: place and openness (4 x 16 bit), direction and stuff (4 x 8 bit), place in the picture (2 x 16 bit, quarters), page (8 bit)."""
     blob = bytearray(); list_ = []
     def add(a):
@@ -224,7 +225,7 @@ def write(name, parts, info):
         order = np.lexsort((s.page, s.m)); t, m, pg = s.t[order], s.m[order], s.page[order]; c = t.reshape(-1); lo, hi = s.v.min(0), s.v.max(0); mid = (lo + hi) / 2; half = max((hi - lo).max() / 2, 1e-6)
         q = np.round((s.v[c] - mid) / half * 32767).astype(np.int16); ao = np.round(s.ao[c] * 32767).astype(np.int16); n = s.n[c]; n = np.round(n / (np.linalg.norm(n, axis=1, keepdims=True) + 1e-9) * 127).astype(np.int8); uv = np.round(np.clip(s.uv[c] / 4, -1, 1) * 32767).astype(np.int16)
         rows = np.concatenate([q, ao[:, None], n.astype(np.int16), np.repeat(m, 3)[:, None].astype(np.int16), uv, np.repeat(pg, 3)[:, None].astype(np.int16)], 1); u, inv = np.unique(rows, axis=0, return_inverse=True); inv = inv.reshape(-1); big = len(u) > 65535
-        groups = [[STUFF[g], int(np.searchsorted(m, g) * 3), int((m == g).sum() * 3)] for g in np.unique(m)]
+        groups = [[stuff[g], int(np.searchsorted(m, g) * 3), int((m == g).sum() * 3)] for g in np.unique(m)]
         list_.append(dict(name=part, points=len(u), indices=len(inv), wide=big, place=add(u[:, :4].astype(np.int16)), turn=add(u[:, 4:8].astype(np.int8)), uv=add(u[:, 8:10].astype(np.int16)), page=add(u[:, 10].astype(np.uint8)), index=add(inv.astype(np.uint32 if big else np.uint16)), middle=[round(float(x), 5) for x in mid], half=round(float(half), 6), groups=groups))
     head = json.dumps(dict(name=name, parts=list_, info=info)).encode(); head += b' ' * (-(len(head) + 4) % 4); os.makedirs(OUT, exist_ok=True)
     with open(f'{OUT}/{name}.bin', 'wb') as f: f.write(len(head).to_bytes(4, 'little') + head + bytes(blob))
@@ -235,6 +236,22 @@ def our_wheel(design, R, lod):
     import cars
     c = getattr(cars, design)(); c.rim = c.rim * R / c.R; c.R = R; w = c.wheel(lod); n = cars.MATERIALS; return Skin(w.v, w.n, np.zeros((len(w.v), 2)), w.t, np.array([K[n[m]] for m in w.m]), NONE)
 
+def flat_mirrors(s):
+    """The glass of the outside mirrors as one even sheet; its corners had been rounded with the frame."""
+    c = s.v[s.t]; n = np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0]); n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-12; q = c.mean(1); out = [s]
+    for side in (1, -1):
+        pick = (s.m == K['chrome']) & (q[:, 0] * side > .66) & (q[:, 1] > .85) & (q[:, 2] > .2) & (n[:, 2] < -.4)
+        if not pick.any(): continue
+        g = s.only(pick); a = n[pick].mean(0); g.n[:] = a / np.linalg.norm(a); g.m[:] = K['mirror']; out[0] = out[0].only(~pick[:len(out[0].t)]) if side > 0 else out[0]; out.append(g)
+        if side > 0: s = join([out[0]]); c = s.v[s.t]; n = np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0]); n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-12; q = c.mean(1)
+        else: out[0] = s.only(~pick)
+    print('  mirrors', [len(g.t) for g in out[1:]]); return join(out)
+# Direction of the glass in the outside mirrors on the left, and the least x and y of its middle.
+MIRRORS = {'sport': ((-.4, 0, -.92), .86, .80), 'taxi': ((-.1, 0, -1), .78, 1.0), 'offroad': ((0, 0, -1), .93, 1.28)}
+def clear_mirrors(s, way, x, y):
+    c = s.v[s.t]; n = np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0]); n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-12; m = c.mean(1); way = np.array(way, float); way /= np.linalg.norm(way)
+    for k in (1, -1): p = (n @ (way * [k, 1, 1]) > .985) & (m[:, 0] * k > x) & (m[:, 1] > y) & (m[:, 2] > .1) & (m[:, 2] < .9) & (s.m == K['skin']); s.m[p] = K['mirror']; s.page[p] = NONE; print('  mirror glass', int(p.sum()))
+    return s
 def build(name):
     bpy = fresh(); body, inside, wheel, info, plates = read(name); spec = CARS[name]; design = spec.get('own')
     if design: wheel = our_wheel(design, spec['R'], 0)
@@ -249,6 +266,8 @@ def build(name):
         print('  plate', 'front' if sign > 0 else 'rear', bool(found), round(float(x), 2), round(float(y), 2), round(float(z), 2))
         if not (sign > 0 and spec.get('bare')): body = join([body, number_plate(y, z + sign * .006, sign).moved((x, 0, 0))])
     if name == 'taxi': body = join([body, taxi_sign(1.5, .12)])
+    if design: body = flat_mirrors(body)
+    if name in MIRRORS: body = clear_mirrors(body, *MIRRORS[name])
     whole = join([body, inside]); part = np.r_[np.zeros(len(body.t), bool), np.ones(len(inside.t), bool)]
     clear = ~np.isin(whole.m, [K['glass'], K['lens']]); vis = seen(whole, clear); near = whole.only(vis | ~clear); part = part[vis | ~clear]; print('  seen', int(vis.sum()), 'of', len(vis), flush=True)
     if not design: fine = rounder(bpy, wheel)
@@ -256,11 +275,10 @@ def build(name):
     near, fine = shade(bpy, near, fine, info)
     # From further away the windows are dark mirrors, and nothing behind them has to be drawn.
     out = seen(body, body.m != K['lens'], 26); far = body.only(out)
-    lods = [('0', near.only(~part), fine)]; room = near.only(part)
+    lods = [('0', near.only(~part), fine)]
     for k, (b, w) in (('1', (8600, 620)), ('2', (1700, 120)), ('3', (420, 36))):
         fb = thinner(bpy, far, b, 40 if k == '1' else 55); fw = our_wheel(design, spec['R'], 1 if k == '1' else 2) if design and k != '3' else thinner(bpy, wheel if not design else our_wheel(design, spec['R'], 2), w, 40 if k == '1' else 60); fw = thinner(bpy, fw, w * (1.5 if k == '1' else 1), 50); lods.append((k, *shade(bpy, fb, fw, info, samples=24)))
-    write(name, [(f'{n}{k}', s) for k, b, w in lods for n, s in (('body', b), ('wheel', w))] + [('inside0', room)], info)
-    np.savez_compressed(os.path.join(HERE, 'build', name + '.inside.npz'), v=inside.v, n=inside.n, uv=inside.uv, t=inside.t, m=inside.m, page=inside.page)
+    write(name, [(f'{n}{k}', s) for k, b, w in lods for n, s in (('body', b), ('wheel', w))], info)
 
 def book():
     """All pictures of all cars on a few pages: colour (with the painted share), and slope, roughness and metal."""

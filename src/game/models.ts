@@ -9,7 +9,21 @@ export interface Model { name: string; parts: Map<string, Part>; info: Record<st
 export const CAR_STUFF = ['paint', 'gap', 'trim', 'gloss', 'chrome', 'glass', 'lens', 'head', 'red', 'tail', 'left', 'right', 'rubber', 'rim', 'steel', 'caliper', 'plate', 'mirror', 'liner', 'cloth', 'reverse', 'amber', 'pocket', 'mesh', 'skin', 'sign'] as const;
 /** Points without a picture have this page. */
 const NO_PAGE = 255;
-export const CABIN_STUFF = ['dash', 'soft', 'lining', 'accent', 'gloss', 'black', 'chrome', 'carpet', 'cloth', 'thread', 'mirror', 'metal', 'red', 'belt'] as const;
+/** Materials of the cabins, in the order of art/fit.py. */
+export const CABIN_STUFF = ['dash', 'soft', 'lining', 'accent', 'gloss', 'black', 'chrome', 'carpet', 'cloth', 'thread', 'mirror', 'metal', 'red', 'belt', 'skin', 'carbon', 'wood', 'paint', 'perf', 'glow', 'print', 'second'] as const;
+/** Where things are in the cabin of one car, as art/cockpits.py built it. Metres in car coordinates. */
+export interface CabinLayout {
+  eye: [number, number, number]; hub: [number, number, number]; /** How far the steering wheel leans, and the panel with the dials. */ lean: number; tilt: number;
+  /** Rev counter and speedometer: middle and radius. */
+  dials: [x: number, y: number, z: number, r: number][];
+  middle: [x: number, y: number, z: number, w: number, h: number];
+  radio: [x: number, y: number, z: number, w: number, h: number, tilt: number];
+  /** The windscreen: its lower and its upper corner on the left. */
+  screen: [low: [number, number, number], top: [number, number, number]];
+  /** How the screens are drawn: glass panels, or dials and radio of their time. */
+  look: 'new' | 'sport' | 'old';
+}
+export const layoutOf = (name: string): CabinLayout => model(`${name}.cabin`).info as unknown as CabinLayout;
 
 const models = new Map<string, Model>();
 export const model = (name: string): Model => { const m = models.get(name); if (!m) throw new Error(`Model ${name} is not loaded`); return m; };

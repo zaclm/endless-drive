@@ -4,8 +4,8 @@ import { airUniforms } from './air.ts';
 /** Surfaces made by art/textures.py. Their place in the list is their number in the shaders. */
 export const GROUNDS = ['asphalt', 'asphalt_old', 'pavement', 'granite', 'concrete', 'grass', 'gravel'] as const;
 export const WALLS = ['plaster', 'brick', 'stone', 'panel', 'corrugated', 'boards', 'shingles', 'roofing', 'marble'] as const;
-/** Pages with the pictures of all cars, made by art/autos.py. */
-export const CAR_PAGES = 14;
+/** Pages with the pictures of all cars, made by art/autos.py; the last three are for the cabins (art/cabinbook.py). */
+export const CAR_PAGES = 17;
 /** Metres covered by one tile. */
 const TILE: Record<(typeof GROUNDS)[number] | (typeof WALLS)[number], number> = {
   asphalt: 3, asphalt_old: 5, pavement: 3, granite: 2.4, concrete: 4, grass: 2, gravel: 2.5,

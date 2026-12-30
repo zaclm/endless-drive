@@ -16,8 +16,14 @@ const CARS: Record<(typeof CAR_STUFF)[number], Stuff> = {
   skin: [0.03, 0.03, 0.032, 0.6, 0, 0], sign: [0.8, 0.5, 0.05, 0.3, 0, 0],
 };
 const CABIN: Record<(typeof CABIN_STUFF)[number], Stuff> = {
-  dash: [1, 1, 1, 0.72, 0, 1], soft: [1, 1, 1, 0.52, 0, 2], lining: [0.36, 0.35, 0.33, 0.96, 0, 0], accent: [1, 1, 1, 0.3, 0.8, 3], gloss: [0.007, 0.007, 0.008, 0.1, 0, 0], black: [0.014, 0.014, 0.015, 0.55, 0, 0], chrome: [0.72, 0.73, 0.75, 0.12, 1, 0],
-  carpet: [0.017, 0.017, 0.018, 1, 0, 0], cloth: [0.04, 0.038, 0.037, 0.95, 0, 0], thread: [0.42, 0.37, 0.3, 0.8, 0, 0], mirror: [0.72, 0.75, 0.78, 0.02, 1, 0], metal: [0.42, 0.42, 0.44, 0.34, 1, 0], red: [0.45, 0.012, 0.01, 0.4, 0, 0], belt: [0.02, 0.02, 0.022, 0.85, 0, 0],
+  // Last number: 0 its own colour, 1 dash, 2 seats, 3 trim, 4 paint of the car, 5 second colour of the seats, 6 roof lining, 7 seams.
+  dash: [1, 1, 1, 0.62, 0, 1], soft: [1, 1, 1, 0.46, 0, 2], lining: [1, 1, 1, 0.94, 0, 6], accent: [1, 1, 1, 0.3, 0.85, 3], gloss: [0.007, 0.007, 0.008, 0.07, 0, 0], black: [0.02, 0.02, 0.0215, 0.5, 0, 0], chrome: [0.78, 0.79, 0.81, 0.09, 1, 0],
+  carpet: [0.022, 0.022, 0.024, 1, 0, 0], cloth: [1, 1, 1, 0.92, 0, 5], thread: [1, 1, 1, 0.75, 0, 7], mirror: [0.72, 0.75, 0.78, 0.02, 1, 0], metal: [0.46, 0.465, 0.48, 0.3, 1, 0], red: [0.27, 0.009, 0.008, 0.38, 0, 0], belt: [0.028, 0.028, 0.03, 0.8, 0, 0],
+  skin: [0.05, 0.05, 0.052, 0.6, 0, 0], carbon: [0.03, 0.031, 0.034, 0.3, 0.2, 0], wood: [0.2, 0.09, 0.04, 0.24, 0, 0], paint: [1, 1, 1, 0.24, 0, 4], perf: [1, 1, 1, 0.5, 0, 2], glow: [0.5, 0.5, 0.5, 0.4, 0, 0], print: [0.02, 0.02, 0.02, 0.4, 0, 0], second: [1, 1, 1, 0.48, 0, 5],
+};
+/** The surface each material has from close by: page in the book, metres covered by the page, how deep it is. */
+const GRAIN: Partial<Record<(typeof CABIN_STUFF)[number], readonly [page: number, size: number, deep: number]>> = {
+  dash: [14, 0.085, 0.55], soft: [14, 0.13, 0.85], perf: [14, 0.13, 0.7], second: [14, 0.13, 0.85], black: [14, 0.05, 0.25], lining: [15, 0.024, 0.3], cloth: [15, 0.07, 1], belt: [15, 0.035, 1], carpet: [15, 0.045, 1.6],
 };
 const table = (name: string, list: readonly Stuff[], from: number, to: number): string =>
   `const vec${to - from} ${name}[${list.length}] = vec${to - from}[${list.length}](${list.map((s) => `vec${to - from}(${s.slice(from, to).map((v) => v.toFixed(4)).join(',')})`).join(',')});`;
@@ -163,31 +169,71 @@ export function glassMaterial(): THREE.MeshStandardMaterial {
   });
 }
 
-/** The cabin. Colours of dash, seats and trim come from the car; bright wood grain if it has any. */
-export function cabinMaterial(): THREE.MeshStandardMaterial & { own: { dash: THREE.Color; soft: THREE.Color; accent: THREE.Color; wood: { value: number }; glow: { value: number } } } {
-  const own = { dash: new THREE.Color(0x23262b), soft: new THREE.Color(0x3a322c), accent: new THREE.Color(0xb8bcc2), wood: { value: 0 }, glow: { value: 0 } };
+/** Colours of one cabin. */
+export interface CabinColours { dash: THREE.Color; soft: THREE.Color; accent: THREE.Color; second: THREE.Color; lining: THREE.Color; thread: THREE.Color; paint: THREE.Color; light: THREE.Color; glow: { value: number }; /** Lower and upper edge of the windscreen: height and forward, each. */ screen: THREE.Vector4 }
+const cid = (n: (typeof CABIN_STUFF)[number]): string => `${CABIN_STUFF.indexOf(n)}`;
+
+/** The cabin: leather with its grain and holes, cloth, wood, carbon, printed switches that light up at night. */
+export function cabinMaterial(): THREE.MeshStandardMaterial & { own: CabinColours } {
+  const own: CabinColours = { dash: new THREE.Color(0x23262b), soft: new THREE.Color(0x3a322c), accent: new THREE.Color(0xb8bcc2), second: new THREE.Color(0x3a322c), lining: new THREE.Color(0xbdb8ae), thread: new THREE.Color(0xb0a898), paint: new THREE.Color(0x9c1f24), light: new THREE.Color(0xffb454), glow: { value: 0 }, screen: new THREE.Vector4(1, 1.1, 1.4, 0.4) };
+  const grains = CABIN_STUFF.map((n) => GRAIN[n] ?? [0, 1, 0]);
   const m = patched(new THREE.MeshStandardMaterial({ roughness: 0.7 }), 'cabin', {
     cube: true,
     vertexPars: VERTEX, vertex: PASS,
-    pars: `varying float vBake; flat varying float vStuff; varying vec3 vPlace; uniform vec3 uDash; uniform vec3 uSeat; uniform vec3 uAccent; uniform float uWood; uniform float uCabinGlow; ${tables(CABIN_STUFF.map((n) => CABIN[n]))} int kind; float gR; float gM; float gGrain;`,
+    pars: `varying float vBake; flat varying float vStuff; varying vec3 vPlace; varying vec3 vOwnway; uniform vec3 uTones[8]; uniform vec3 uCabinLight; uniform float uCabinGlow; uniform mat4 uOwnTurn; uniform vec4 uScreen; ${tables(CABIN_STUFF.map((n) => CABIN[n]))}
+      const vec3 GRAIN[${grains.length}] = vec3[${grains.length}](${grains.map((g) => `vec3(${g.map((v) => v.toFixed(3)).join(',')})`).join(',')});
+      ${BOOK} int kind; float gR; float gM; vec2 gFine = vec2(0.0); vec3 gSlopeX = vec3(0.0); vec3 gSlopeY = vec3(0.0);
+      // What a shiny thing in here mirrors: the world through a window, or only the dark roof, doors and floor.
+      // Follows the mirrored ray to the walls of the room. uScreen: lower and upper edge of the windscreen (height, forward).
+      float throughWindow(vec3 at, vec3 ray) {
+        vec2 slope = normalize(vec2(uScreen.y - uScreen.w, uScreen.z - uScreen.x)); float ahead = dot(ray.yz, slope), gone = dot(at.yz - uScreen.xy, slope);
+        float t = min((ray.x > 0.0 ? 0.76 - at.x : 0.76 + at.x) / max(abs(ray.x), 1e-3), ray.y > 0.0 ? (uScreen.z + 0.06 - at.y) / max(ray.y, 1e-3) : (at.y - uScreen.x + 0.9) / max(-ray.y, 1e-3));
+        t = min(t, ahead > 0.0 ? max(-gone, 0.0) / ahead : (at.z + 1.5) / max(-ray.z, 1e-3)); float h = at.y + ray.y * max(t, 0.0);
+        return smoothstep(uScreen.x - 0.12, uScreen.x + 0.02, h) * (1.0 - smoothstep(uScreen.z - 0.05, uScreen.z + 0.05, h));
+      }`,
     colour: /* glsl */ `
-      { kind = int(vStuff + 0.5); vec4 s = STUFF[kind]; vec2 t = STUFF2[kind];
-        vec3 c = t.y < 0.5 ? s.rgb : t.y < 1.5 ? uDash : t.y < 2.5 ? uSeat : uAccent; gR = s.w; gM = t.x; gGrain = 0.0;
-        vec2 q = vPlace.xy + vPlace.zz * vec2(0.7, 0.4);
-        if (t.y > 2.5 && uWood > 0.5) { float ring = texture2D(uNoise, vec2(vPlace.x * 0.6, vPlace.y * 7.0 + vPlace.z * 3.0)).r; c = mix(vec3(0.05, 0.017, 0.006), vec3(0.26, 0.1, 0.035), smoothstep(0.25, 0.75, ring)); gM = 0.0; gR = 0.16; }
-        if (kind == 0) gGrain = 0.1; else if (kind == 1) gGrain = 0.14; else if (kind == 8 || kind == 2 || kind == 7) { gGrain = 0.3; c *= 0.85 + 0.3 * texture2D(uNoise, q * 9.0).b; }
+      { kind = int(vStuff + 0.5); vec4 s = STUFF[kind]; vec2 t = STUFF2[kind]; vec3 c = t.y < 0.5 ? s.rgb : uTones[int(t.y + 0.5)]; gR = s.w; gM = t.x;
+        // The cabin is lit more than it would be; paint must not look brighter than on the outside.
+        if (kind == ${cid('paint')}) c *= 0.42;
+        vec3 side = abs(vOwnway); vec3 grain = GRAIN[kind];
+        // Laid over the shape from the side it faces most.
+        vec2 q; if (side.x > side.y && side.x > side.z) { q = vPlace.zy; gSlopeX = vec3(0.0, 0.0, 1.0); gSlopeY = vec3(0.0, 1.0, 0.0); } else if (side.y > side.z) { q = vPlace.xz; gSlopeX = vec3(1.0, 0.0, 0.0); gSlopeY = vec3(0.0, 0.0, 1.0); } else { q = vPlace.xy; gSlopeX = vec3(1.0, 0.0, 0.0); gSlopeY = vec3(0.0, 1.0, 0.0); }
+        vec4 fine = vec4(1.0), feel = vec4(0.5, 0.5, 0.5, 0.0);
+        if (grain.z > 0.0) {
+          vec3 at = vec3(q / grain.y, grain.x); fine = texture(uBook, at); feel = texture(uBookN, at); gFine = (feel.xy * 2.0 - 1.0) * grain.z;
+          c *= fine.r * fine.r * 1.12; gR = clamp(gR + (feel.z - 0.52) * 0.45, 0.05, 1.0);
+          // Large soft patches: no material is the same everywhere.
+          c *= 0.9 + 0.2 * texture2D(uNoise, q * 1.7).g; }
+        if (kind == ${cid('perf')}) { vec2 g = q / 0.0052; g.x += 0.5 * mod(floor(g.y), 2.0); vec2 h = fract(g) - 0.5; float w = fwidth(g.x) + fwidth(g.y), d = length(h), hole = mix(1.0 - smoothstep(0.19 - w * 0.5, 0.21 + w * 0.5, d), 0.12, smoothstep(0.5, 1.4, w)); c *= 1.0 - 0.93 * hole; gR = mix(gR, 1.0, hole); }
+        else if (kind == ${cid('carpet')}) c *= 0.7 + 0.7 * texture2D(uNoise, q * 13.0).b;
+        else if (kind == ${cid('wood')}) { vec2 w = q * vec2(0.55, 6.0) + vec2(0.0, 0.35 * texture2D(uNoise, q * 0.8).r); float ring = texture2D(uNoise, w * vec2(1.0, 0.8)).r, pore = texture2D(uNoise, q * vec2(3.0, 90.0)).g; c = mix(vec3(0.052, 0.02, 0.009), vec3(0.25, 0.105, 0.04), smoothstep(0.28, 0.72, ring)) * (0.72 + 0.5 * pore); gR = 0.2 + 0.12 * pore; }
+        else if (kind == ${cid('carbon')}) { vec2 g = q / 0.0042; float over = step(0.5, fract((floor(g.x) + floor(g.y)) * 0.25)); vec2 f = fract(g) - 0.5; float w = smoothstep(0.35, 1.2, fwidth(g.x) + fwidth(g.y)); gFine = mix(over > 0.5 ? vec2(f.x * 1.1, 0.12) : vec2(0.12, f.y * 1.1), vec2(0.0), w); c = mix(over > 0.5 ? vec3(0.05, 0.051, 0.055) : vec3(0.016, 0.0165, 0.018), vec3(0.032), w); gR = 0.22; gM = 0.45; }
+        else if (kind == ${cid('metal')} || kind == ${cid('accent')}) { float brushed = texture2D(uNoise, vec2(q.x * 0.6, q.y * 60.0)).r; c *= 0.86 + 0.28 * brushed; gR *= 0.85 + 0.5 * brushed; }
+        if (vPage < 254.5) { vec4 pic = texture(uBook, vec3(vBook, vPage)); gPage = texture(uBookN, vec3(vBook, vPage)); gInk = pic.rgb * pic.rgb; gR = clamp(gPage.z, 0.05, 1.0); gM = gPage.w;
+          // The pictures of the old cabins are very dark; the eye behind the wheel is used to that.
+          float ink = dot(gInk, vec3(0.333));
+          if (kind == ${cid('print')}) c = gInk;
+          // Seats, doors and roof take their colour from the car; folds, seams and trim come from the picture.
+          else if (kind != ${cid('skin')}) { float usual = kind == ${cid('soft')} ? 0.0165 : 0.0075; c = mix(c * clamp(ink / usual, 0.3, 1.7), gInk * 1.7, smoothstep(0.05, 0.16, ink)); gFine *= 0.7; }
+          else c = max(gInk * mix(vec3(1.0), uTones[1] / max(max(uTones[1].r, uTones[1].g), max(uTones[1].b, 0.01)), 0.6 * (1.0 - smoothstep(0.08, 0.3, gInk.g))) * 1.7, vec3(0.004)); }
         diffuseColor.rgb = c;
         // Eyes get used to the inside of a car, so it is lit more than a meter would say. Most near the windows.
-        gCavity = vBake * (1.2 + 0.9 * smoothstep(0.1, 0.9, vPlace.z)); gShine = kind == 10 ? 1.0 : 0.22; }`,
+        gCavity = vBake * (1.35 + 0.95 * smoothstep(-0.5, 0.9, vPlace.z)); vec3 eye = normalize((transpose(mat3(viewMatrix * uOwnTurn))) * vFogView);
+        gShine = kind == ${cid('mirror')} ? 1.0 : mix(mix(0.12, 0.42, gM), 1.0, throughWindow(vPlace, reflect(eye, normalize(vOwnway)))); }`,
     rough: 'roughnessFactor = gR;',
     metal: 'metalnessFactor = gM;',
     normal: /* glsl */ `
-      if (gGrain > 0.0) { vec2 q = vPlace.xy + vPlace.zz * vec2(0.7, 0.4); vec2 g = texture2D(uNoise, q * 11.0).rg + 0.6 * texture2D(uNoise, q * 27.0).ba - 0.8; normal = normalize(normal + (viewMatrix * vec4(g.x, g.y, g.x - g.y, 0.0)).xyz * gGrain); }`,
-    // At night the lit dials and the screen lift the cabin out of the dark.
-    emissive: 'totalEmissiveRadiance += diffuseColor.rgb * (1.0 - gM) * uCabinGlow * vec3(1.0, 0.86, 0.7) * smoothstep(0.2, 0.9, vBake) * smoothstep(-0.6, 0.5, vPlace.z);',
-  }) as THREE.MeshStandardMaterial & { own: typeof own };
-  const base = m.onBeforeCompile;
-  m.onBeforeCompile = (s, r) => { base.call(m, s, r); Object.assign(s.uniforms, { uDash: { value: own.dash }, uSeat: { value: own.soft }, uAccent: { value: own.accent }, uWood: own.wood, uCabinGlow: own.glow }); };
+      if (vPage < 254.5 && kind != ${cid('print')}) normal = sloped(normal, vFogView, vBook, gPage.xy);
+      if (dot(gFine, gFine) > 0.0) { vec3 bend = gSlopeX * gFine.x + gSlopeY * gFine.y; normal = normalize(normal + (viewMatrix * uOwnTurn * vec4(bend, 0.0)).xyz * (1.0 - smoothstep(1.2, 3.5, length(vFogView)))); }`,
+    // At night the printed switches and the line of light in the trim glow, and lift the cabin out of the dark.
+    emissive: `totalEmissiveRadiance += (diffuseColor.rgb + 0.004) * (1.0 - 0.8 * gM) * uCabinGlow * vec3(2.6, 2.2, 1.8) * smoothstep(0.05, 0.8, vBake) * smoothstep(-0.6, 0.5, vPlace.z);
+      if (kind == ${cid('print')}) totalEmissiveRadiance += gInk * uCabinGlow * 5.0;
+      else if (kind == ${cid('glow')}) totalEmissiveRadiance += uCabinLight * (0.06 + uCabinGlow * 9.0);`,
+  }) as THREE.MeshStandardMaterial & { own: CabinColours };
+  const base = m.onBeforeCompile, none = new THREE.Color(1, 1, 1);
+  m.onBeforeCompile = (s, r) => { base.call(m, s, r); Object.assign(s.uniforms, { uTones: { value: [none, own.dash, own.soft, own.accent, own.paint, own.second, own.lining, own.thread] }, uCabinLight: { value: own.light }, uCabinGlow: own.glow, uOwnTurn: ownTurn, uScreen: { value: own.screen } }); };
   m.own = own;
   return m;
 }
+/** How the player's car is turned in the world, for grain that is bent in its own directions. */
+export const ownTurn = { value: new THREE.Matrix4() };

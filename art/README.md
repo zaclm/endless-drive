@@ -24,6 +24,8 @@ art/.venv/bin/pip install bpy numpy scipy pillow
 | `cast.py [id ...]` | the fifty people of the Neighbourhood, from `cast.json` (written by `node scripts/cast.ts`) |
 | `figures.py` | bodies, faces, hair and clothes: the workshop both of them use |
 | `props.py [look]` | lamps, traffic lights, benches, hydrants, bins, signs, rocks, cacti |
+| `cabinbook.py` | the three pages for the cabins: leather, cloth, and printed switches and small gauges |
+| `cockpits.py [name ...]` | the inside of the four cars you can drive (run `cabinbook.py` first); `fit.py` has its tools |
 | `trees.py` | trees and the leaf sheet |
 | `rooms.py [from to]` | the rooms behind the windows |
 | `textures.py [name ...]` | asphalt, brick, paving, grass and so on |

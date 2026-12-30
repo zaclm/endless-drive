@@ -43,7 +43,7 @@ import { Radio } from './radio.ts';
 import { RainStreaks } from './rain.ts';
 import { RoadWorld } from './roadWorld.ts';
 import { SceneView } from './scene.ts';
-import { loadModels, loadPeople, loadProps, loadTrees } from './models.ts';
+import { layoutOf, loadModels, loadPeople, loadProps, loadTrees } from './models.ts';
 import { loadSurfaces } from './surfaces.ts';
 import { TestPad } from './testPad.ts';
 import { TrafficWorld } from './trafficWorld.ts';
@@ -287,7 +287,8 @@ export class Game {
   private placeCameras(): void {
     const { look, spec } = this.garage, ride = rideHeight(spec);
     this.cameras.hood.set(0, look.hood[0] - ride, look.hood[1]);
-    this.cameras.eye.set(0.36, 1.163 + look.cabin[0] - ride, look.cabin[1] - 0.02);
+    const [x, y, z] = layoutOf(this.garage.id).eye;
+    this.cameras.eye.set(x, y - ride, z);
   }
   readonly world: RAPIER.World;
   private floor: RAPIER.Collider;

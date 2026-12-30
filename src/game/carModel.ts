@@ -2,17 +2,17 @@ import * as THREE from 'three';
 import { rideHeight, standing, type CarLook, type GarageCar } from '../sim/car/garage.ts';
 import { clamp, ease, lerp } from '../sim/core/maths.ts';
 import { airUniforms, patched } from './air.ts';
-import { glassMaterial, ownLamps, ownMaterial, tyreSize } from './carMaterials.ts';
+import { glassMaterial, ownLamps, ownMaterial, ownTurn, tyreSize } from './carMaterials.ts';
 import { Follower } from './casters.ts';
 import { Cockpit } from './cockpit.ts';
 import { NOT_MIRRORED } from './mirror.ts';
-import { CAR_STUFF, DRIVEN, model, pick } from './models.ts';
+import { CAR_STUFF, DRIVEN, layoutOf, model, pick } from './models.ts';
 import { shadeGeometry, shadeMaterial } from './propModels.ts';
 import { Windscreen } from './rain.ts';
 import type { Vehicle } from './vehicle.ts';
 
 /** The shapes of one car, sorted by how they are drawn. Made once and kept, so changing cars costs nothing. */
-interface Shapes { body: THREE.BufferGeometry; /** Seats and dashboard as seen through the windows. */ room: THREE.BufferGeometry; /** The body as seen from the seat: without lamps, whose backs show under the bonnet. */ seat: THREE.BufferGeometry; glass: THREE.BufferGeometry; wheel: THREE.BufferGeometry; /** Simpler shapes for the shadow. */ dark: THREE.BufferGeometry; darkWheel: THREE.BufferGeometry; track: number; base: number; radius: number }
+interface Shapes { body: THREE.BufferGeometry; /** The body as seen from the seat: without lamps, whose backs show under the bonnet. */ seat: THREE.BufferGeometry; glass: THREE.BufferGeometry; wheel: THREE.BufferGeometry; /** Below the windows and behind the windscreen, against gaps. */ lining: THREE.BufferGeometry; /** Simpler shapes for the shadow. */ dark: THREE.BufferGeometry; darkWheel: THREE.BufferGeometry; track: number; base: number; radius: number }
 const clear = (m: string): boolean => m === 'glass' || m === 'lens';
 const LAMP_PARTS = new Set(['head', 'red', 'tail', 'left', 'right', 'reverse', 'amber']);
 
@@ -42,7 +42,6 @@ export class CarModel {
   private mats = { head: { emissiveIntensity: 0 }, tail: { emissiveIntensity: 0 }, left: { emissiveIntensity: 0 }, right: { emissiveIntensity: 0 } };
   private body: THREE.Mesh;
   private panes: THREE.Mesh;
-  private room: THREE.Mesh;
   private bonnet: THREE.Mesh;
   /** The dark inner side of the body. Closes the gaps between cabin and bonnet as seen from the seat. */
   private lining: THREE.Mesh;
@@ -60,8 +59,7 @@ export class CarModel {
     this.body = new THREE.Mesh(empty, this.paint);
     this.panes = new THREE.Mesh(empty, this.glass);
     this.bonnet = new THREE.Mesh(empty, this.paint);
-    this.room = new THREE.Mesh(empty, this.paint);
-    this.outside.add(this.body, this.room, this.panes);
+    this.outside.add(this.body, this.panes);
     this.lining = new THREE.Mesh(empty, new THREE.MeshBasicMaterial({ color: 0x020202, side: THREE.BackSide, fog: false }));
     this.interior.add(this.bonnet, this.lining);
     this.shell.add(this.outside, this.interior, this.cockpit.root, this.windscreen.blades);
@@ -90,13 +88,14 @@ export class CarModel {
     this.root.traverse((o) => { if (o !== this.panes && o !== this.windscreen.glass) o.renderOrder = -20; });
   }
 
-  set colour(hex: number) { this.paint.color.setHex(hex); }
+  set colour(hex: number) { this.paint.color.setHex(hex); this.cockpit.material.own.paint.setHex(hex); }
 
   private shape(name: string): Shapes {
     let s = this.shapes.get(name);
     if (!s) {
       const { parts, info } = model(name), body = parts.get('body0')!;
-      this.shapes.set(name, (s = { body: pick(body, (m) => !clear(m)), room: parts.get('inside0')!.geometry, seat: pick(body, (m) => !clear(m) && !LAMP_PARTS.has(m)), glass: pick(body, clear), wheel: parts.get('wheel0')!.geometry, dark: pick(parts.get('body1')!, (m) => !clear(m)), darkWheel: parts.get('wheel1')!.geometry, track: info.track!, base: info.base!, radius: info.radius! }));
+      const [low, top] = layoutOf(name).screen, shut = (g: THREE.BufferGeometry) => noWipers(g, low, top);
+      this.shapes.set(name, (s = { lining: below(parts.get('body1')!.geometry, low[1] - 0.06, low[2] - 0.12), body: shut(pick(body, (m) => !clear(m))), seat: shut(pick(body, (m) => !clear(m) && !LAMP_PARTS.has(m))), glass: pick(body, clear), wheel: parts.get('wheel0')!.geometry, dark: pick(parts.get('body1')!, (m) => !clear(m)), darkWheel: parts.get('wheel1')!.geometry, track: info.track!, base: info.base!, radius: info.radius! }));
     }
     return s;
   }
@@ -106,25 +105,23 @@ export class CarModel {
     const { look, spec } = car, s = this.shape(car.id);
     this.look = look;
     this.body.geometry = s.body;
-    this.room.geometry = s.room;
     this.bonnet.geometry = s.seat;
-    this.lining.geometry = s.dark;
+    this.lining.geometry = s.lining;
     this.panes.geometry = s.glass;
     this.spins.forEach((m) => { m.geometry = s.wheel; });
     this.followers.forEach((f, k) => { f.mesh.geometry = k ? s.darkWheel : s.dark; });
     this.wheels.forEach((w, i) => w.position.set((i % 2 ? -1 : 1) * s.track, spec.wheelRadius, i < 2 ? spec.halfWheelbase : -spec.halfWheelbase));
     tyreSize.value.copy(tyre(s.wheel));
-    this.lampAt.set(0, look.head[4] + 0.05, look.head[5] + 0.05);
+    this.lampAt.set(0, look.lamps[0], look.lamps[1] + 0.1);
     this.shade.geometry.dispose();
     this.shade.geometry = shadeGeometry(look.shade);
-    this.windscreen.place(look.cabin[0], look.cabin[1]);
-    this.windscreen.glass.position.set(0, look.cabin[0], look.cabin[1]);
+    this.windscreen.place(...layoutOf(car.id).screen);
     this.cockpit.build(car.id, look, car.dial, spec.redlineRpm);
   }
 
-  showAll(): void { this.interior.visible = this.outside.visible = this.cockpit.root.visible = this.cockpit.instruments.visible = true; }
+  showAll(): void { this.interior.visible = this.outside.visible = this.cockpit.fine.visible = this.cockpit.instruments.visible = true; }
   setCockpit(inside: boolean): void {
-    this.interior.visible = this.cockpit.root.visible = this.cockpit.instruments.visible = inside;
+    this.interior.visible = this.cockpit.fine.visible = this.cockpit.instruments.visible = inside;
     this.outside.visible = !inside;
   }
   /** After everything has moved: the shadows go where the parts are. */
@@ -136,6 +133,7 @@ export class CarModel {
   update(car: Vehicle, pos: THREE.Vector3, quat: THREE.Quaternion, dt: number, braking: number): void {
     this.root.position.copy(pos).sub(this.lookDir.set(0, rideHeight(car.spec), 0).applyQuaternion(quat));
     this.root.quaternion.copy(quat);
+    ownTurn.value.makeRotationFromQuaternion(quat);
 
     // Weight transfer you can see: the body leans out of corners, squats and dives.
     const l = this.lean;
@@ -173,6 +171,30 @@ export class CarModel {
     this.shade.quaternion.copy(this.turn.copy(quat));
     this.shade.visible = car.upright > 0.8 && car.wheels.every((w) => w.contact);
   }
+}
+
+/** The part of a shape under a height and behind a place. */
+function below(g: THREE.BufferGeometry, high: number, ahead: number): THREE.BufferGeometry {
+  const p = g.getAttribute('position'), all = g.getIndex()!, keep: number[] = [], out = new THREE.BufferGeometry();
+  for (let k = 0; k < all.count; k += 3) {
+    const c = [all.getX(k), all.getX(k + 1), all.getX(k + 2)];
+    if (c.every((i) => p.getY(i) < high && p.getZ(i) < ahead)) keep.push(...c);
+  }
+  out.setAttribute('position', p);
+  out.setIndex(keep);
+  return out;
+}
+
+/** The wipers that came with the model stand still; the windscreen has its own that move. They lie just above the glass, near its lower edge. */
+function noWipers(g: THREE.BufferGeometry, low: [number, number, number], top: [number, number, number]): THREE.BufferGeometry {
+  const p = g.getAttribute('position'), kind = g.getAttribute('aBake'), all = g.getIndex()!, keep: number[] = [], length = Math.hypot(top[1] - low[1], top[2] - low[2]), up = (low[2] - top[2]) / length, out = (top[1] - low[1]) / length, skin = CAR_STUFF.indexOf('skin');
+  for (let k = 0; k < all.count; k += 3) {
+    const c = [all.getX(k), all.getX(k + 1), all.getX(k + 2)];
+    const wiper = kind.getY(c[0]!) === skin && c.every((i) => { const y = p.getY(i) - low[1], d = y * up + (p.getZ(i) - low[2]) * out; return d > 0.006 && d < 0.11 && y > -0.07 && y < 0.17 && Math.abs(p.getX(i)) < low[0] - 0.03; });
+    if (!wiper) keep.push(...c);
+  }
+  g.setIndex(keep);
+  return g;
 }
 
 /** Where the rubber of a wheel begins and ends, measured from its middle. */

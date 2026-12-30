@@ -70,7 +70,8 @@ const wrap = (v: number, n: number): number => ((v % n) + n) % n;
 /** Pivot across (seen from inside, metres from the middle), blade length, first angle, sweep. */
 const BLADES = [[-0.52, 0.6, 0.07, 1.62], [0.1, 0.52, 0.07, 1.75]] as const;
 /** Bottom and top edge of the glass in car coordinates: half width, height, forward. */
-const LOW = [0.68, 0.945, 1.1] as const, TOP = [0.6, 1.345, 0.4] as const;
+type Edge = readonly [number, number, number];
+const LOW: Edge = [0.68, 0.945, 1.1], TOP: Edge = [0.6, 1.345, 0.4];
 
 /** The windscreen from the driver's seat: drops that gather, and blades that wipe them away. */
 export class Windscreen {
@@ -83,10 +84,9 @@ export class Windscreen {
   };
 
   constructor() {
-    const g = new THREE.BufferGeometry(), slope = Math.hypot(TOP[1] - LOW[1], TOP[2] - LOW[2]);
-    g.setAttribute('position', new THREE.Float32BufferAttribute([LOW[0], LOW[1], LOW[2], -LOW[0], LOW[1], LOW[2], TOP[0], TOP[1], TOP[2], -TOP[0], TOP[1], TOP[2]], 3));
-    // Metres on the glass: x to the right as the driver sees it, y up.
-    g.setAttribute('uv', new THREE.Float32BufferAttribute([-LOW[0], 0, LOW[0], 0, -TOP[0], slope, TOP[0], slope], 2));
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(12, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(8, 2));
     g.setIndex([0, 1, 2, 1, 3, 2]);
     const wipers = BLADES.map(([x, len, from, sweep]) => `since = min(since, wiped(q - vec2(${x.toFixed(3)}, -0.02), ${len.toFixed(3)}, ${from.toFixed(3)}, ${sweep.toFixed(3)}));`).join('\n');
     this.glass = new THREE.Mesh(g, new THREE.ShaderMaterial({
@@ -130,21 +130,31 @@ export class Windscreen {
     this.glass.layers.set(NOT_MIRRORED);
 
     const black = new THREE.MeshStandardMaterial({ color: 0x0b0c0e, roughness: 0.6 });
-    this.blades.position.set(0, LOW[1], LOW[2]);
-    this.blades.rotation.x = -Math.atan2(LOW[2] - TOP[2], TOP[1] - LOW[1]);
+    this.place(LOW, TOP);
     for (const [x, len] of BLADES) {
       const arm = new THREE.Group();
       arm.position.set(-x, -0.02, 0.012);
       const bar = (w: number, h: number, d: number, at: number, z: number) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d).translate(-at, 0, z), black); m.layers.set(NOT_MIRRORED); arm.add(m); };
-      bar(len * 0.62, 0.012, 0.01, len * 0.31, 0.014);
-      bar(len - 0.1, 0.016, 0.014, (len + 0.1) / 2, 0.004);
+      // The arm, the frame of the blade, its joint and the rubber on the glass.
+      bar(len * 0.62, 0.009, 0.005, len * 0.31, 0.017);
+      bar(len - 0.1, 0.0075, 0.007, (len + 0.1) / 2, 0.009);
+      bar(0.05, 0.013, 0.01, len * 0.6, 0.012);
+      bar(len - 0.1, 0.0035, 0.008, (len + 0.1) / 2, 0.002);
       this.arms.push(arm);
       this.blades.add(arm);
     }
   }
 
-  /** The glass travels with the cabin; only the blades have to be told where it is. */
-  place(up: number, ahead: number): void { this.blades.position.set(0, LOW[1] + up, LOW[2] + ahead); }
+  /** Puts glass and blades onto the windscreen of this car, given by its lower and its upper corner. */
+  place(low: Edge, top: Edge): void {
+    const g = this.glass.geometry, slope = Math.hypot(top[1] - low[1], top[2] - low[2]);
+    (g.getAttribute('position') as THREE.BufferAttribute).set([low[0], low[1], low[2], -low[0], low[1], low[2], top[0], top[1], top[2], -top[0], top[1], top[2]]).needsUpdate = true;
+    // Metres on the glass: x to the right as the driver sees it, y up.
+    (g.getAttribute('uv') as THREE.BufferAttribute).set([-low[0], 0, low[0], 0, -top[0], slope, top[0], slope]).needsUpdate = true;
+    // The blades lie on the outside; at rest they are half hidden behind the edge of the bonnet.
+    this.blades.position.set(0, low[1] - 0.035, low[2] + 0.03);
+    this.blades.rotation.x = -Math.atan2(low[2] - top[2], top[1] - low[1]);
+  }
 
   update(w: Wipers, wet: number, inside: boolean): void {
     const a = wiperAngle(w);

@@ -3,7 +3,7 @@ import type { CarLook } from '../sim/car/garage.ts';
 import { clamp } from '../sim/core/maths.ts';
 import { patched } from './air.ts';
 import { cabinMaterial } from './carMaterials.ts';
-import { model } from './models.ts';
+import { layoutOf, model, type CabinLayout } from './models.ts';
 
 export interface CockpitState {
   /** 0..1 of the dial. */
@@ -32,9 +32,6 @@ function panel(w: number, h: number): { ctx: CanvasRenderingContext2D; texture: 
   return { ctx: canvas.getContext('2d')!, texture };
 }
 
-/** The middle of the steering wheel and how far it leans back, as in art/pack.py. */
-const HUB = [0.36, 0.9, 0.42] as const, LEAN = 0.42;
-
 /** The cabin from the driver's seat: a modelled interior with working dials, or a plain dashboard with a small screen. */
 export class Cockpit {
   readonly root = new THREE.Group();
@@ -45,6 +42,9 @@ export class Cockpit {
   private detailed = new THREE.Group();
   private plain = new THREE.Group();
   private built: THREE.Object3D[] = [];
+  private faces: THREE.Mesh[] = [];
+  private middle: THREE.Mesh;
+  private look: CabinLayout['look'] = 'new';
   private rim = new THREE.Group();
   private needles: THREE.Object3D[] = [];
   private black = patched(new THREE.MeshStandardMaterial({ color: 0x15171b, roughness: 0.8 }), 'plain');
@@ -63,27 +63,31 @@ export class Cockpit {
     put(new THREE.BoxGeometry(1.5, 0.2, 0.5), 0, 0.87, 0.82);
     put(new THREE.BoxGeometry(1.5, 0.3, 0.1), 0, 0.72, 0.6);
     put(new THREE.BoxGeometry(0.34, 0.03, 0.24), 0.36, 1.005, 0.64);
-    this.plain.add(flat(0.29, 0.109, this.mats.plain, 0.36, 0.938, 0.53, 0.25));
-    // Dials under the hood: both faces share one picture, the rev counter on its left half and the speedometer on its right.
-    for (const [k, x] of [[0, 0.445], [1, 0.275]] as const) {
-      const face = new THREE.Mesh(new THREE.CircleGeometry(0.0665, 48), this.mats.face), uv = face.geometry.getAttribute('uv'), needle = new THREE.Group();
+    const read = flat(this.mats.plain);
+    place(read, 0.36, 0.938, 0.53, 0.29, 0.109, 0.25);
+    this.plain.add(read);
+    // Both faces share one picture, the rev counter on its left half and the speedometer on its right.
+    for (const k of [0, 1]) {
+      const face = new THREE.Mesh(new THREE.CircleGeometry(1, 64), this.mats.face), uv = face.geometry.getAttribute('uv'), needle = new THREE.Group();
       for (let q = 0; q < uv.count; q++) uv.setX(q, uv.getX(q) / 2 + k * 0.5);
       const hand = new THREE.BufferGeometry();
-      hand.setAttribute('position', new THREE.Float32BufferAttribute([-0.0019, -0.011, 0, 0.0019, -0.011, 0, 0.0007, 0.056, 0, -0.0007, 0.056, 0], 3));
+      hand.setAttribute('position', new THREE.Float32BufferAttribute([-0.026, -0.17, 0, 0.026, -0.17, 0, 0.009, 0.85, 0, -0.009, 0.85, 0], 3));
       hand.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(8), 2));
       hand.setIndex([0, 1, 2, 0, 2, 3]);
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.0095, 0.005, 24).rotateX(Math.PI / 2), this.black);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.06, 32).rotateX(Math.PI / 2), this.black);
       needle.add(new THREE.Mesh(hand, this.mats.needle), cap);
-      for (const [o, z] of [[face, 0.001], [needle, 0.005]] as const) { o.position.set(x, 0.938, 0.566); o.rotation.set(-0.28, Math.PI, 0, 'YXZ'); o.translateZ(z); }
       this.instruments.add(face, needle);
+      this.faces.push(face);
       this.needles.push(needle);
     }
-    this.instruments.add(flat(0.044, 0.044, this.mats.middle, 0.36, 0.93, 0.5655, 0.28));
-    this.radio = flat(0.25, 0.13, this.mats.radio, 0, 0.992, 0.575, 0.16);
-    this.instruments.add(this.radio);
+    this.middle = flat(this.mats.middle);
+    this.radio = flat(this.mats.radio);
+    this.instruments.add(this.middle, this.radio);
     this.detail(true);
   }
   private radio: THREE.Mesh;
+  /** Seams, screws and switches: too small to be seen from outside. */
+  readonly fine = new THREE.Group();
 
   /** Turns to the plain dashboard or back. */
   detail(on: boolean): void { this.detailed.visible = on; this.plain.visible = !on; }
@@ -95,29 +99,31 @@ export class Cockpit {
     this.red = Math.round(redline / 500) / 2;
     this.revs = Math.ceil(redline / 1000 + 1);
     this.shown.face = '';
-    const c = look.colours, { own } = this.material, parts = model(`${name}.cabin`).parts, [up, ahead] = look.cabin;
-    own.dash.setHex(c.trim);
-    own.soft.setHex(c.soft);
-    own.accent.setHex(c.accent);
-    own.wood.value = c.wood ? 1 : 0;
-    for (const g of [this.instruments, this.plain]) g.position.set(0, up, ahead);
+    const { own } = this.material, parts = model(`${name}.cabin`).parts, at = layoutOf(name);
+    for (const k of ['dash', 'soft', 'second', 'lining', 'thread', 'accent'] as const) own[k].setHex(look.colours[k]);
+    this.look = at.look;
+    own.screen.set(at.screen[0][1], at.screen[0][2], at.screen[1][1], at.screen[1][2]);
+    this.plain.position.set(at.hub[0] - 0.36, at.hub[1] - 0.9, at.hub[2] - 0.42);
+    at.dials.forEach(([x, y, z, r], k) => { for (const o of [this.faces[k]!, this.needles[k]!]) { place(o, x, y, z, r, r, at.tilt); o.scale.z = r; o.translateZ(o === this.faces[k] ? 0 : 0.004); } });
+    const [mx, my, mz, mw, mh] = at.middle, [rx, ry, rz, rw, rh, lean] = at.radio;
+    place(this.middle, mx, my, mz, mw, mh, at.tilt);
+    place(this.radio, rx, ry, rz, rw, rh, lean);
     const cabin = new THREE.Mesh(parts.get('cabin0')!.geometry, this.material), column = new THREE.Mesh(parts.get('column0')!.geometry, this.material), mount = new THREE.Group();
     this.rim = new THREE.Group();
     this.rim.add(new THREE.Mesh(parts.get('wheel0')!.geometry, this.material));
     mount.add(this.rim, column);
-    mount.position.set(HUB[0], HUB[1] + up, HUB[2] + ahead);
-    mount.rotation.x = LEAN;
+    mount.position.set(...at.hub);
+    mount.rotation.x = at.lean;
     this.detailed.add(cabin);
+    const fine = new THREE.Mesh(parts.get('fine0')!.geometry, this.material);
+    this.fine.add(fine);
+    this.detailed.add(this.fine);
     this.root.add(mount);
-    this.built = [cabin, mount];
-    // Older cars have the radio in the dash, newer ones a screen on top of it.
-    const old = c.wood || name === 'offroad', { ctx, texture } = this.screens.radio, tall = old ? 420 : 532;
+    this.built = [cabin, fine, mount];
+    // The radio's picture has the shape of its screen.
+    const { ctx, texture } = this.screens.radio, tall = Math.round((1024 * rh) / rw);
     if (ctx.canvas.height !== tall) { ctx.canvas.height = tall; texture.dispose(); }
-    this.shown.radio = '';
-    this.radio.position.set(0, old ? 0.872 : 0.992, old ? 0.517 : 0.575);
-    this.radio.rotation.set(old ? -0.12 : -0.16, Math.PI, 0, 'YXZ');
-    this.radio.scale.y = old ? 0.8 : 1;
-    this.radio.translateZ(old ? 0.0078 : 0.0068);
+    this.shown.radio = this.shown.middle = '';
     this.root.traverse((o) => { o.renderOrder = -20; });
   }
 
@@ -147,37 +153,46 @@ export class Cockpit {
   }
 
   private drawFaces(unit: string, dark: boolean): void {
-    const key = `${unit}|${dark}|${this.light}|${this.dial}|${this.revs}`;
+    const key = `${unit}|${dark}|${this.light}|${this.dial}|${this.revs}|${this.look}`;
     if (key === this.shown.face) return;
     this.shown.face = key;
-    const { ctx: c, texture } = this.screens.face, glow = DIAL_LIGHTS[this.light], top = this.top(unit);
-    c.fillStyle = '#07080a';
+    const { ctx: c, texture } = this.screens.face, glow = DIAL_LIGHTS[this.light], top = this.top(unit), { look } = this, ink = dark ? glow : look === 'old' ? '#efe7cb' : '#eef2f6';
+    c.fillStyle = '#050607';
     c.fillRect(0, 0, 1024, 512);
     const face = (cx: number, last: number, big: number, small: number, label: string, red: number, text: (v: number) => string) => {
       c.save();
       c.translate(cx, 256);
-      c.lineCap = 'round';
+      const back = c.createRadialGradient(0, look === 'new' ? 0 : -60, 20, 0, 0, 256);
+      for (const [q, v] of (look === 'new' ? [[0, '#0a1420'], [0.62, '#0a0f16'], [0.8, '#12304a'], [0.86, '#081019'], [1, '#040608']] : look === 'old' ? [[0, '#2a2c2a'], [0.8, '#1d1f1e'], [1, '#101110']] : [[0, '#1b1c1f'], [0.8, '#111214'], [1, '#070708']]) as [number, string][]) back.addColorStop(q, v);
+      c.fillStyle = back;
+      c.beginPath(); c.arc(0, 0, 254, 0, 7); c.fill();
+      if (look === 'new') { c.strokeStyle = dark ? glow : '#4aa3e8'; c.lineWidth = 5; c.beginPath(); c.arc(0, 0, 240, START - Math.PI / 2, START + SWEEP - Math.PI / 2); c.stroke(); }
+      // The last stretch of the rev counter is a red band.
+      if (red < last) { c.strokeStyle = '#e03222'; c.lineWidth = look === 'new' ? 7 : 16; c.beginPath(); c.arc(0, 0, look === 'new' ? 240 : 224, START + (red / last) * SWEEP - Math.PI / 2, START + SWEEP - Math.PI / 2); c.stroke(); }
+      c.lineCap = look === 'new' ? 'butt' : 'round';
+      const outer = look === 'new' ? 234 : 230;
       for (let v = 0; v <= last + 1e-6; v += small) {
-        const a = START + (v / last) * SWEEP, major = Math.abs(v / big - Math.round(v / big)) < 1e-6, r1 = major ? 188 : 206;
-        c.strokeStyle = v >= red ? '#ff3b28' : dark ? glow : '#e9edf2';
-        c.lineWidth = major ? 9 : 4;
+        const a = START + (v / last) * SWEEP, major = Math.abs(v / big - Math.round(v / big)) < 1e-6, r1 = outer - (major ? (look === 'new' ? 26 : 38) : look === 'new' ? 12 : 20);
+        c.strokeStyle = v >= red ? '#ff4a36' : ink;
+        c.lineWidth = major ? (look === 'new' ? 5 : 8) : 3;
         c.beginPath();
         c.moveTo(Math.sin(a) * r1, -Math.cos(a) * r1);
-        c.lineTo(Math.sin(a) * 230, -Math.cos(a) * 230);
+        c.lineTo(Math.sin(a) * outer, -Math.cos(a) * outer);
         c.stroke();
         if (!major) continue;
-        c.fillStyle = dark ? glow : '#e9edf2';
-        c.font = `600 46px ${FONT}`;
+        c.fillStyle = ink;
+        c.font = look === 'old' ? '700 44px Georgia, serif' : look === 'sport' ? `italic 700 48px ${FONT}` : `500 42px ${FONT}`;
         c.textAlign = 'center';
         c.textBaseline = 'middle';
-        c.fillText(text(v), Math.sin(a) * 146, -Math.cos(a) * 146);
+        const at = look === 'new' ? 170 : 150;
+        c.fillText(text(v), Math.sin(a) * at, -Math.cos(a) * at);
       }
-      c.font = `28px ${FONT}`;
-      c.fillStyle = '#9aa3ad';
-      c.fillText(label, 0, 92);
+      c.font = `26px ${FONT}`;
+      c.fillStyle = look === 'old' ? '#b9b294' : '#97a3af';
+      c.fillText(label, 0, 96);
       c.restore();
     };
-    face(256, this.revs, 1, 0.25, '× 1000 rpm', this.red, (v) => String(Math.round(v)));
+    face(256, this.revs, 1, 0.25, look === 'old' ? 'RPM × 1000' : '× 1000 rpm', this.red, (v) => String(Math.round(v)));
     face(768, top, top > 280 ? 40 : 20, top > 280 ? 10 : 5, unit, Infinity, (v) => (top > 200 && top <= 280 && v % 40 ? '' : String(Math.round(v))));
     texture.needsUpdate = true;
   }
@@ -286,13 +301,13 @@ export class Cockpit {
   }
 }
 
-/** A lit screen that faces the driver and leans back a little. */
-function flat(w: number, h: number, m: THREE.Material, x: number, y: number, z: number, tilt: number): THREE.Mesh {
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m);
-  mesh.position.set(x, y, z);
-  mesh.rotation.set(-tilt, Math.PI, 0, 'YXZ');
-  mesh.translateZ(0.002);
-  return mesh;
+/** A lit screen, one metre wide and high until it is put in its place. */
+const flat = (m: THREE.Material): THREE.Mesh => new THREE.Mesh(new THREE.PlaneGeometry(1, 1), m);
+/** Puts something in front of the driver, its top leaning away from them. */
+function place(o: THREE.Object3D, x: number, y: number, z: number, w: number, h: number, tilt: number): void {
+  o.position.set(x, y, z);
+  o.rotation.set(-tilt, Math.PI, 0, 'YXZ');
+  o.scale.set(w, h, 1);
 }
 /** One white dot, so a plain colour uses the same shader as the screens. */
 function blank(): THREE.Texture {

@@ -9,14 +9,18 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from people import *
 here = os.path.dirname(os.path.abspath(__file__)); store = os.path.join(here, 'build', 'cast'); os.makedirs(store, exist_ok=True)
-SIZES = (9500, 1600, 340)
-PLAIN = dict(own=0x808080, coat=0x555555, trousers=0x2c3038, skin=0xc99473, hair=0x2a1d16, shoe=0x1c1815, bag=0x6b4a2e, shirt=0xe6e1d6, eye=0xffffff, lip=0, iris=0x5a3a20, pupil=0x101010, hat=0x2b3340, metal=0xc9a050, lens=0x101010, sole=0xb0aca4, brow=0, trim=0x7a2f2f)
+SIZES = (8000, 1600, 340)
+PLAIN = dict(own=0x808080, coat=0x555555, trousers=0x2c3038, skin=0xc99473, hair=0x2a1d16, shoe=0x1c1815, bag=0x6b4a2e, shirt=0xe6e1d6, eye=0xffffff, lip=0, iris=0x5a3a20, pupil=0x101010, hat=0x2b3340, metal=0xc9a050, lens=0x101010, sole=0xb0aca4, brow=0, trim=0x7a2f2f, tooth=0xe6dccb, mouth=0x2a0d0d, tongue=0x9a4a48, lash=0x0c0a0a)
 
 def colours(ink):
     """The colour of every material, for straight light."""
     c = {**PLAIN, **ink}; c['lip'] = c['skin']; c['brow'] = c['hair']; h = np.array([[c[k] >> s & 255 for s in (16, 8, 0)] for k in STUFF]); return h.astype(np.uint8)
+def features(p):
+    """Noses, lips and lids differ around the world; which of them somebody has follows from where the story says they come from."""
+    if p['id'] == 'mei': return dict(lid=.75, tilt=1., nose=.3, lips=.1)
+    r = np.random.default_rng(sum(map(ord, p['id'])) * 7); skin = p['ink'].get('skin', PLAIN['skin']); light = ((skin >> 16 & 255) * .3 + (skin >> 8 & 255) * .6 + (skin & 255) * .1) / 255; dark = float(np.clip((.52 - light) / .26, 0, 1)); return dict(nose=.95 * dark + .3 * r.normal(), lips=.85 * dark + .22 * r.normal(), tilt=.35 * r.normal(), lid=float(np.clip(.25 * r.normal(), 0, .5)))
 def one(p):
-    spec = dict(p['figure']); spec['extra'] = tuple(spec.get('extra', ())); key = hashlib.sha1((json.dumps([p, SIZES], sort_keys=True) + open(os.path.join(here, 'figures.py'), encoding='utf-8').read() + open(os.path.join(here, 'people.py'), encoding='utf-8').read()).encode()).hexdigest()[:12]; path = os.path.join(store, f"{p['id']}-{key}.pickle")
+    spec = dict(p['figure']); spec['extra'] = tuple(spec.get('extra', ())); spec.update(features(p)); key = hashlib.sha1((json.dumps([p, SIZES], sort_keys=True) + open(os.path.join(here, 'figures.py'), encoding='utf-8').read() + ''.join(open(os.path.join(here, f), encoding='utf-8').read() for f in ('people.py', 'heads.py', 'strands.py'))).encode()).hexdigest()[:12]; path = os.path.join(store, f"{p['id']}-{key}.pickle")
     if os.path.exists(path): return pickle.load(open(path, 'rb'))
     ink = colours(p['ink']); denim, cloth = p['wear']; parts = made(p['id'], spec, SIZES)
     for q in parts: m = q['attrs']['aPaint'][0][:, 1]; code = np.where(m == S['trousers'], round(denim * 100), np.where(m == S['coat'], cloth, 0)); q['attrs']['aInk'] = (np.concatenate([ink[m], code[:, None]], 1).astype(np.uint8), 4, False)

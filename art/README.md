@@ -20,9 +20,12 @@ art/.venv/bin/pip install bpy numpy scipy pillow
 | `autos.py [book] [name ...]` | the thirteen cars, from those originals: size, paint, lamps, plates, soft shading, four levels of detail; `book` makes the pages with all their pictures |
 | `cars.py` | our own cars of before; their wheels are still used for the sedan and the SUV |
 | `cabins.py [look] [name ...]` | the insides of the four cars |
-| `people.py [look]` | the passers-by |
+| `people.py [one a b]` | the passers-by; `one` makes single ones, so several can be made side by side |
 | `cast.py [id ...]` | the fifty people of the Neighbourhood, from `cast.json` (written by `node scripts/cast.ts`) |
-| `figures.py` | bodies, faces, hair and clothes: the workshop both of them use |
+| `figures.py` | bodies, haircuts, hats and clothes: the workshop both of them use |
+| `heads.py [look names]` | the heads: bones, lids, nose, lips, ears, eyeballs, teeth, brows and lashes. Eyes and mouth are in the same place on everybody, because one rule in the game moves them all |
+| `strands.py` | lays ribbons of strands over a haircut; run alone it draws the sheet with the strands (`tex/hair.webp`) |
+| `faces.py` | paints the skin of all faces on one sheet: blood, dark spots, stubble, pores, lines of age (`tex/face.webp`, `tex/face.n.webp`) |
 | `props.py [look]` | lamps, traffic lights, benches, hydrants, bins, signs, rocks, cacti |
 | `cabinbook.py` | the three pages for the cabins: leather, cloth, and printed switches and small gauges |
 | `cockpits.py [name ...]` | the inside of the four cars you can drive (run `cabinbook.py` first); `fit.py` has its tools |

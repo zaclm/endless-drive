@@ -31,12 +31,22 @@ How it works: `art/fit.py` has the tools (plates, vents, knobs, seams, pipes), `
 - **Light in the crown:** how much sky reaches a leaf is worked out from how densely the leaves around it stand; leaves seen from their dark side glow yellow-green.
 - **Four versions by distance:** all branches up to 44 m, then two simpler crowns, from 180 m on a portrait of the same tree, lit by the same sun.
 
+## The faces
+
+- **Heads are sculpted, not posed dolls** (`art/heads.py`): forehead, cheekbones, jaw, lids that lie on a real eyeball, wings of the nose, lips with a line between them, ears with their folds. Age, weight, nose, lips and lids differ from person to person; for the fifty neighbours they follow from where the story says they come from.
+- **One rule moves every face.** Eyes and mouths are in the same place on all heads, so the graphics card can make them blink, look around, talk, smile and lift their brows without a skeleton. Whoever speaks moves the lips in syllables, with short breaks; behind them are teeth and a tongue.
+- **Skin** has blood under it (cheeks, nose, ears), pores, stubble and, with the years, lines. All faces share one painted sheet; the colours stay each person's own.
+- **Eyes** are painted by the graphics card: fibres in the iris, a dark edge, fine veins, the shadow of the upper lid.
+- **Hair** is a dark shape with 300 to 700 ribbons of strands combed over it. Hats fit the skull below them.
+- **Three versions by distance:** everything up to 15 m, then a closed head without strands, then a few strokes.
+- Made by our own scripts. If a face should look like a photo, a free human base model would be the next step; that needs a download and Zac's word.
+
 ## Checklist
 
 - [x] A. Car bodies: sedan, hatchback, sports car, taxi, 4x4, SUV, van, truck, and five more models in traffic (saloon, limousine, estate, pickup, coupe). Measured on Zac's laptop, 1080p High: 4.8 to 8.7 ms per picture (before: 5.7 to 9.9)
 - [x] B. Interiors: sedan, sports car, taxi, 4x4, each with its own dashboard, seats, wheel, doors, dials and radio. Measured on Zac's laptop, 1080p High: 4.9 to 8.1 ms per picture from the driver's seat, 5.1 to 8.6 ms from behind the car
 - [x] C. Trees and plants: seven new kinds with real leaves, bark and shade. Measured on Zac's laptop, 1080p High: 5.1 to 8.6 ms per picture, the same as before them
-- [ ] D. Faces: better shapes and skin, blinking, moving lips, gestures
+- [x] D. Faces: sculpted heads, skin, eyes, strands of hair; blinking, looking around, talking, smiling. Measured on Zac's laptop, 1080p High: twelve neighbours right in front of the camera cost 1.9 ms, 8.2 to 8.6 ms for the whole picture
 - [ ] E. Light: walls and streets give their colour to each other
 - [ ] All tests, measurements, notes, installer
 

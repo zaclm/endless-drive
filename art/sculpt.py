@@ -133,12 +133,13 @@ def slope(f, v, e=0.0015):
     g = np.stack([f(v + d) - f(v - d) for d in np.eye(3) * e], -1) / (2 * e)
     return g, np.linalg.norm(g, axis=-1, keepdims=True)
 
-def grow(f, lo, hi, h, half=False, relax=6, e=0.0015, m=0):
-    """Covers the surface f = 0 inside a box with triangles about h large. half: only x >= 0, for shapes that are the same on both sides."""
+def grow(f, lo, hi, h, half=False, relax=6, e=0.0015, m=0, axes=None):
+    """Covers the surface f = 0 inside a box with triangles about h large. half: only x >= 0, for shapes that are the same on both sides. axes: three lists of places for the grid, closer together where a shape is finer."""
     lo, hi = np.asarray(lo, float), np.asarray(hi, float); h = np.broadcast_to(np.asarray(h, float), (3,)).copy()
     if half: lo[0] = -h[0] / 2
     n = np.ceil((hi - lo) / h).astype(int) + 1
-    ax = [lo[k] + np.arange(n[k]) * h[k] for k in range(3)]
+    ax = [lo[k] + np.arange(n[k]) * h[k] for k in range(3)] if axes is None else [np.asarray(a, float) for a in axes]
+    if axes is not None: n = np.array([len(a) for a in ax]); h = np.array([np.diff(a).min() for a in ax])
     val = np.empty(n, F)
     for i in range(0, n[0], 24):
         g = np.stack(np.meshgrid(ax[0][i:i + 24], ax[1], ax[2], indexing='ij'), -1); val[i:i + 24] = f(g)
@@ -157,7 +158,7 @@ def grow(f, lo, hi, h, half=False, relax=6, e=0.0015, m=0):
             q = list(p); q[k] = 1
             a = val[tuple((cell + p).T)]; b = val[tuple((cell + q).T)]; hit = (a < 0) != (b < 0); t = np.where(hit, a / np.where(hit, a - b, 1), 0)
             pos = np.array(p, float) + np.eye(3)[k] * t[:, None]; s += np.where(hit[:, None], pos, 0); w += hit
-    v = lo + (cell + s / np.maximum(w, 1)[:, None]) * h
+    v = lo + (cell + s / np.maximum(w, 1)[:, None]) * h if axes is None else np.stack([np.interp(cell[:, k] + s[:, k] / np.maximum(w, 1), np.arange(n[k]), ax[k]) for k in range(3)], 1)
     quads = []
     for k in range(3):
         i, j = [(1, 2), (2, 0), (0, 1)][k]
@@ -288,17 +289,18 @@ def weld(mesh):
     key = np.concatenate([np.round(mesh.v / 2e-5), np.round(mesh.n * 60)], 1).astype(np.int64); _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True); t = inv.reshape(-1)[mesh.t]
     return Mesh(mesh.v[first], t, mesh.n[first], mesh.m).only((t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2]))
 
-def thin(mesh, target, keep=None):
+def thin(mesh, target, keep=None, care=None):
     """
     Fewer triangles where the surface is calm. Points are folded into a neighbour, cheapest first,
     many at once. A point on a line between two materials may only slide along that line, and only
-    where it is straight; where lines meet nothing moves.
+    where it is straight; where lines meet nothing moves. `care` says for places how much a mistake
+    there counts: 1 is usual, 100 makes triangles about 2.5 times as short.
     """
     from scipy.sparse import csr_matrix
     mesh = weld(mesh); v, t, m = mesh.v, mesh.t.copy(), mesh.m.copy(); N = len(v)
     # Split shapes can hold the same place twice. Those points must not move either.
     e = np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]); k = np.sort(e, 1); em = np.tile(m, 3); u, inv, cnt = np.unique(k, axis=0, return_inverse=True, return_counts=True); inv = inv.reshape(-1)
-    lo = np.full(len(u), 10**6); hi = np.full(len(u), -1); np.minimum.at(lo, inv, em); np.maximum.at(hi, inv, em); edge = u[(cnt != 2) | (lo != hi)]; deg = np.bincount(edge.ravel(), minlength=N); line = deg == 2; hard = (deg > 0) & ~line
+    lo = np.full(len(u), 10**6); hi = np.full(len(u), -1); np.minimum.at(lo, inv, em); np.maximum.at(hi, inv, em); edge = u[(cnt != 2) | (lo != hi)]; deg = np.bincount(edge.ravel(), minlength=N); line = deg == 2; hard = (deg > 0) & ~line; heed = np.ones(N) if care is None else care(v)
     if keep is not None: hard |= keep
     def plane(t):
         n = np.cross(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]]); a = np.linalg.norm(n, axis=1); return n / np.maximum(a, 1e-15)[:, None], a
@@ -317,7 +319,7 @@ def thin(mesh, target, keep=None):
             if (ban > turn).any(): continue
             break
         h = np.concatenate([v[e[:, 1]], np.ones((len(e), 1))], 1); cost = np.einsum('ij,ijk,ik->i', h, (Q[e[:, 0]] + Q[e[:, 1]]).reshape(-1, 4, 4), h)
-        l2 = ((v[e[:, 0]] - v[e[:, 1]]) ** 2).sum(1); turned_ = 1 - (mesh.n[e[:, 0]] * mesh.n[e[:, 1]]).sum(1); cost = np.maximum(cost, 0) + l2 * (1e-6 + 2e-3 * turned_ * np.sqrt(l2)) + 1e-14
+        l2 = ((v[e[:, 0]] - v[e[:, 1]]) ** 2).sum(1); turned_ = 1 - (mesh.n[e[:, 0]] * mesh.n[e[:, 1]]).sum(1); cost = np.maximum(cost, 0) + l2 * (1e-6 + 2e-3 * turned_ * np.sqrt(l2)) + 1e-14; cost = cost * np.sqrt(heed[e[:, 0]] * heed[e[:, 1]])
         order = np.lexsort((cost, e[:, 0])); first = np.unique(e[order, 0], return_index=True)[1]; pick = order[first]; src, dst, cost = e[pick, 0], e[pick, 1], cost[pick]
         best = np.full(N, np.inf); best[src] = cost * (1 + 1e-6 * rng.random(len(cost)))
         limit = np.partition(cost, min(len(cost) - 1, max(8, int(len(cost) * .4))))[min(len(cost) - 1, max(8, int(len(cost) * .4)))]; best[src[cost > limit]] = np.inf

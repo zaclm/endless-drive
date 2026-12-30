@@ -156,7 +156,14 @@ export async function loadBundle(url: string): Promise<Map<string, THREE.BufferG
 }
 /** Walkers a to d, near (0) and far (1). */
 export let people = new Map<string, THREE.BufferGeometry>();
-export async function loadPeople(): Promise<void> { people = await loadBundle('./people/people.bin'); }
+export async function loadPeople(): Promise<void> {
+  const sheet = async (name: string, into: 'uFace' | 'uFaceN' | 'uHair', anisotropy: number) => {
+    const t = new THREE.Texture(await fetch(`./tex/${name}.webp`).then((r) => r.blob()).then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })));
+    Object.assign(t, { flipY: false, anisotropy, needsUpdate: true });
+    airUniforms[into].value = t;
+  };
+  [people] = await Promise.all([loadBundle('./people/people.bin'), sheet('face', 'uFace', 4), sheet('face.n', 'uFaceN', 4), sheet('hair', 'uHair', 8)]);
+}
 
 /** Street furniture and small things of the open country. */
 export let props = new Map<string, THREE.BufferGeometry>();

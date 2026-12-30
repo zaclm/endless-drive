@@ -51,6 +51,10 @@ export const airUniforms = {
   /** The street around the player's car, for its paint, glass and mirrors. */
   uCarCube: { value: null as THREE.CubeTexture | null },
   uCarCubeOn: { value: 0 },
+  /** Skin of all faces (blood, dark spots, stubble), its slopes (pores, lines of age), and the ribbons of hair (cover, tone, side). */
+  uFace: { value: null as THREE.Texture | null },
+  uFaceN: { value: null as THREE.Texture | null },
+  uHair: { value: null as THREE.Texture | null },
   /** Which way the leaves on the sheet of trees look. */
   uLeafN: { value: null as THREE.Texture | null },
   /** Counts pictures while a film is drawn, else 0. Thin leaves use it to let part of the background through, a different part each time. */

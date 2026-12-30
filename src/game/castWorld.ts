@@ -15,7 +15,7 @@ import { propMaterial } from './cityMaterials.ts';
 import { InstancePool, STRIDE } from './instancePool.ts';
 import { NOT_MIRRORED } from './mirror.ts';
 import { loadBundle, people, props } from './models.ts';
-import { gesture, personMaterial } from './personModel.ts';
+import { gesture, personMaterial, posture } from './personModel.ts';
 import { shadeMaterial } from './propModels.ts';
 
 /** Up to here they are drawn with face and fingers, then simpler, then as a few strokes. */
@@ -118,8 +118,11 @@ export class CastWorld {
     const { row, source } = this, px = a.lastX + (a.x - a.lastX) * alpha - x, pz = a.lastZ + (a.z - a.lastZ) * alpha - z, d = Math.hypot(px, pz);
     if (d > FAR) return;
     const yaw = a.lastYaw + (a.yaw - a.lastYaw) * alpha, size = a.soul.size ?? 1, cos = Math.cos(yaw), sin = Math.sin(yaw), y = this.map!.heightAt(px + x, pz + z) + KERB;
-    const coat = this.coats[a.k]!;
-    row.set([px, y, pz, cos * size, -sin * size, sin * size, cos * size, size, coat.r, coat.g, coat.b, ((a.walked * 4.33) / size) % (Math.PI * 2), Math.min(1.25, a.v / 1.35), 2 + a.sit, gesture(a.head, a.hand)]);
+    const coat = this.coats[a.k]!, t = this.town!.time, beat = t * 8.3 + a.k * 1.7;
+    // Whoever speaks moves the lips in syllables, with short breaks between words.
+    const talk = a.says ? Math.max(0, Math.sin(beat) * 0.55 + Math.sin(beat * 0.61 + 1) * 0.45) * (Math.sin(beat * 0.23) > -0.75 ? 1 : 0) : 0, nod = a.says ? 0.07 * Math.sin(t * 2.1 + a.k) : 0;
+    const smile = a.with ? 0.55 + 0.35 * Math.sin(t * 0.37 + a.k) : 0.12 + 0.1 * (a.k % 4);
+    row.set([px, y, pz, cos * size, -sin * size, sin * size, cos * size, size, coat.r, coat.g, coat.b, ((a.walked * 4.33) / size) % (Math.PI * 2), Math.min(1.25, a.v / 1.35), posture(a.sit, talk), gesture(a.head + nod, a.hand, smile)]);
     pools[d < FACE ? 0 : d < NEAR ? 1 : 2]!.add(source, 0, FAR);
     if (d < 60) this.shadows!.add(source, 0, FAR);
     if (d < 70) this.shade!.add(source, 0, FAR);

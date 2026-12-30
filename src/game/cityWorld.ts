@@ -177,6 +177,8 @@ export class CityWorld {
     pool('sign', plate, signMaterial(signAtlas(anisotropy)), 4000, false);
     layer('sign', 'signs', 'sign', 0, 380);
     layer('roadSign', 'furniture', 'sign', 0, 220);
+    // Too small, too high or too far away to be made out in a wet street.
+    for (const [id, p] of this.pools) if (/^(ac|escape|wire|tank|mast|crane|dumpster|hydrant|stop|bin|post|bushFar|(?!lamp).*Dot)$/.test(id)) p.mesh.layers.set(NOT_MIRRORED);
     for (const [id, p] of this.pools) if (/^(box|gable|wedge|cylinder|skyline.*|sign|boat|crane|mast|tank|.*Far|.*Dot)$/.test(id)) p.mesh.layers.enable(WATERSIDE);
   }
 

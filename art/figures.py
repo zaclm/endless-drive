@@ -9,11 +9,13 @@ import sys, os
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from sculpt import *
+from heads import skull, head, bald, EYE
+from strands import comb_over
 # What a part is made of; the game gives each person their own colours. The order is the same in src/game/personModel.ts.
-STUFF = ['own', 'coat', 'trousers', 'skin', 'hair', 'shoe', 'bag', 'shirt', 'eye', 'lip', 'iris', 'pupil', 'hat', 'metal', 'lens', 'sole', 'brow', 'trim']
+STUFF = ['own', 'coat', 'trousers', 'skin', 'hair', 'shoe', 'bag', 'shirt', 'eye', 'lip', 'iris', 'pupil', 'hat', 'metal', 'lens', 'sole', 'brow', 'trim', 'tooth', 'mouth', 'tongue', 'lash']
 S = {n: k for k, n in enumerate(STUFF)}
 HIP, KNEE, SHOULDER, ELBOW = .93, .5, 1.43, 1.12
-DEFAULT = dict(sex='m', w=1.0, belly=0.0, old=0.0, seed=1, hair='short', beard=None, hat=None, glasses=None, top='jacket', legs='trousers', shoes='shoe', extra=())
+DEFAULT = dict(sex='m', w=1.0, belly=0.0, old=0.0, seed=1, hair='short', beard=None, hat=None, glasses=None, top='jacket', legs='trousers', shoes='shoe', extra=(), nose=0., lips=0., tilt=0., lid=0.)
 
 class Who:
     def __init__(self, **k):
@@ -27,44 +29,6 @@ def folds(p, y0, wide, size=.004, wave=.034, slant=.5, turn=0.0):
     """Creases of cloth around a height."""
     x, y, z = v3(p); q = y + slant * np.abs(x) * np.sin(z * 9 + turn) + .012 * np.sin(x * 31 + z * 17 + turn) + .3 * z * np.sin(x * 7 + turn); return size * np.sin(q * 6.283 / wave + turn) * bump(y - y0, wide)
 
-# Head ---------------------------------------------------------------------------------------------------
-EYE = np.array([.0315, 1.654, .0745])
-def skull(p, s):
-    m = side(p); j = s.j; man = s.man; fat = max(0, s.w - 1) + .5 * s.belly
-    d = join(ball(p, (0, 1.692, -.012), (.0735, .083, .094)), ball(p, (0, 1.64, .024), (.061 + .003 * j[0] + .008 * fat, .078, .066)), .035)
-    jaw = (.053 if man else .046) + .004 * j[1] + .012 * fat
-    d = join(d, ball(p, (0, 1.588, .028), (jaw, .042, .056)), .03); d = join(d, ball(p, (0, 1.557 - .004 * j[2], .066 + .003 * j[3]), (.022 if man else .016, .016, .018)), .022)
-    d = join(d, ball(m, (.045, 1.632 + .003 * j[4], .057), (.02 + .006 * fat, .017 + .006 * fat, .021)), .024)
-    d = join(d, rod(m, (.014, 1.673, .087), (.05, 1.677, .066), .0085 if man else .0055, .006), .014)
-    d = carve(d, ball(m, EYE + [0, 0, .021], (.0205, .0115, .0165)), .014)
-    if s.old: d = carve(d, rod(m, (.017, 1.613, .1), (.031, 1.578, .078), .0025 * s.old, .002), .011); d = carve(d, rod(m, (.02, 1.637, .089), (.042, 1.634, .08), .002 * s.old, .002), .008); d = d + .0009 * s.old * np.sin((v3(p)[1] - 1.7) * 900) * bump(v3(p)[1] - 1.71, .016) * (p[..., 2] > .05)
-    # Nose, lips, ears, neck.
-    long = .1055 + .0045 * j[5] + (.002 if man else -.002); wide = .0098 + .002 * j[6] + (.0012 if man else 0)
-    d = join(d, rod(p, (0, 1.667, .087), (0, 1.6265, long - .004), .0062, .0082), .014); d = join(d, ball(p, (0, 1.6205 + .002 * j[7], long), (wide, .0095, .0105)), .009); d = join(d, ball(m, (.0112 + .002 * j[6], 1.6175, .0955), (.0066, .0066, .0095)), .006); d = carve(d, ball(m, (.006, 1.609, .103), (.0032, .004, .0052)), .003)
-    d = join(d, ball(p, (0, 1.586, .078), (.026, .019, .02)), .02); full = (.0052 if man else .0068) + .0012 * j[8]
-    lip = join(ball(p, (0, 1.5915, .0945), (.0215, full * .85, .009)), ball(p, (0, 1.581, .0925), (.018, full, .0095)), .002)
-    d = join(d, lip, .003); d = carve(d, np.maximum(np.abs(v3(p)[1] - 1.5865 - 6 * p[..., 0] ** 2 * (.6 + .5 * j[9])) - .0002, np.maximum(np.abs(p[..., 0]) - .0185, .0965 - p[..., 2])), .004)
-    ear = carve(join(ball(turned(m, (.0765, 1.642, -.008), -.25, 0), (0, 0, 0), (.0085, .031, .0185)), ball(m, (.075, 1.615, .0), (.007, .011, .009)), .008), ball(m, (.0845, 1.644, -.005), (.006, .019, .0105)), .004)
-    d = join(d, ear, .007); neck = (.0495 if man else .0385) * (.7 + .3 * s.w) + .008 * fat
-    d = join(d, rod(p, (0, 1.40, -.022), (0, 1.585, -.016), neck * 1.08, neck), .026); d = join(d, rod(m, (.012, 1.44, .03), (.05, 1.6, -.022), .011, .013), .02)
-    # Lids: a thin shell round the eyeball with an almond opening.
-    e = m - EYE; shell = np.linalg.norm(e, axis=-1) - .0148; almond = np.maximum(np.abs(e[..., 1] - .0008 - .14 * e[..., 0]) - (.0054 if not man else .0047) * (1 - .25 * s.old) * np.sqrt(np.clip(1 - (e[..., 0] / .0142) ** 2, 0, 1)), -e[..., 2])
-    return join(d, carve(shell, np.maximum(almond, -.02), .001), .004), lip
-def head(s):
-    m = grow(lambda p: skull(p, s)[0], (-.1, 1.4, -.12), (.1, 1.785, .135), .0046, relax=2)
-    lips = lambda v: np.maximum(skull(v, s)[1] - .0008, np.maximum(np.abs(v[:, 1] - 1.5865) - .0095, .083 - v[:, 2])); m = thin(m, 5200); m.m[:] = S['skin']; m = cut(m, lips, S['lip'])
-    out = [m]; a = np.linspace(np.pi, 0, 13)
-    for x in (-1, 1):
-        c = EYE * [x, 1, 1]; r = .0128; t = np.array([0, .16, .34, .5, .72, 1.05, 1.45]); g = lathe(np.stack([np.cos(t[::-1]) * r, np.sin(t[::-1]) * r], 1), 14, axis=2)
-        if (g.n[:, 2] * (g.v[:, 2])).sum() < 0: g = Mesh(g.v, g.t[:, ::-1], -g.n)
-        mid = np.arccos(np.clip(g.v[g.t].mean(1)[:, 2] / r, -1, 1)); g.m = np.where(mid < .2, S['pupil'], np.where(mid < .47, S['iris'], S['eye'])); g.n = g.v / r; out.append(g.moved(c))
-        # Lashes and brows.
-        q = np.linspace(-1, 1, 9); lash = np.stack([q * .0138, .0061 * np.sqrt(1 - q * q * .96) + .14 * q * .0138 * x * x, np.sqrt(np.maximum(.0152 ** 2 - (q * .0138) ** 2 - .00004, 0))], 1) * [x, 1, 1] + c; out.append(pipe(lash, .0009 if s.man else .0015, 4, S['pupil']))
-        k = np.linspace(0, 1, 9); thick = (.0042 if s.man else .0026) * (.75 + .5 * np.abs(s.j[10])); y = 1.6735 + .0065 * np.sin(k * 2.2) - .003 * k + .002 * s.j[11]; b = np.stack([.0125 + .037 * k, y, 0 * k + .1], 1)
-        for _ in range(30): b[:, 2] -= np.clip(skull(b, s)[0], -.004, .004)
-        b = pipe((b + [0, 0, .0004]) * [x, 1, 1], thick * np.sin(np.pi * (.12 + .8 * k)) ** .6, 6, S['brow']); out.append(b)
-    return out
-
 # Hair ---------------------------------------------------------------------------------------------------
 def hair(s):
     """Hair as a shape with combed grooves. The skull below shows where it ends."""
@@ -74,11 +38,11 @@ def hair(s):
     high = 1.7165 + .004 * s.j[12] + (.012 * s.old if s.man else 0) + (.006 if kind in ('slick', 'quiff') else 0)
     def comb(p, n=24, deep=.0022):
         x, y, z = v3(p); a = np.arctan2(x, y - 1.66) if kind in ('slick', 'bun', 'pony', 'quiff', 'braids') else np.arctan2(x, z + .02); return deep * (np.sin(a * n + 3 * np.sin(y * 60)) + .5 * np.sin(a * n * 2.3 + z * 90))
-    def f(p):
-        m = side(p); x, y, z = v3(p); d = ball(p, (0, 1.692, -.014), (.0745 + top, .085 + top, .0965 + top))
+    def f(p, back=0.):
+        m = side(p); x, y, z = v3(p); d = bald(p) - top
         # The edge: over the forehead, in front of the ears, down to the nape.
         ears = 1.655 if s.man else 1.63; low = np.where(z > .0, high - np.clip((X := m[..., 0]) - .043, 0, 1) * (2.2 if s.man else 3.2) * ease(.09, .02, z), np.where(z > -.035, ears, ears - (.055 if s.man else .075) * ease(-.03, -.075, z))) + .0022 * np.sin(x * 330 + 1) + .0016 * np.sin(x * 710 + z * 300)
-        edge = low - y
+        edge = low - y + back
         if kind == 'bald': edge = np.maximum(edge, y - 1.695 + .3 * np.maximum(z, 0) - .12 * np.maximum(-z - .06, 0)); edge = np.maximum(edge, z - .03)
         if kind == 'mohawk': return join(np.maximum(d, edge), np.maximum(np.maximum(ball(p, (0, 1.735, -.02), (.017, .06, .1)), 1.69 - y), 0 * y - 9) + comb(p, 30), .006)
         if kind == 'side': d = join(d, ball(p, (.018, 1.762, .03), (.055, .02, .06)), .025)
@@ -93,7 +57,10 @@ def hair(s):
         if kind == 'pony': fall = join(ball(p, (0, 1.72, -.108), (.022, .022, .02)), rod(p, (0, 1.715, -.12), (0, 1.52, -.145), .026, .010), .015) + comb(p, 30, .002)
         if kind == 'locks': a = np.arctan2(x, z + .02); fall = np.maximum(np.hypot(np.hypot(x, z + .02) - .088, .03 * np.sin(a * 12)) - .017, np.maximum(y - 1.7, 1.47 + .03 * np.sin(a * 5) - y)); fall = np.where(z > .035, 1, fall) + .0025 * np.sin(y * 300 + a * 12)
         return d if fall is None else join(d, fall, .012)
-    big = kind in ('long', 'wavy', 'locks', 'pony'); g = grow(f, (-.16, 1.3 if big else 1.52, -.19), (.16, 1.85, .125), .0062, relax=1); g.m[:] = S['hair']; out.append(thin(g, 3000 if big or kind in ('afro', 'curly') else 2200))
+    big = kind in ('long', 'wavy', 'locks', 'pony'); g = grow(f, (-.16, 1.3 if big else 1.52, -.19), (.16, 1.85, .125), .0062, relax=1); g.m[:] = S['hair']; g = thin(g, 3000 if big or kind in ('afro', 'curly') else 2200); g.far = True; out.append(g)
+    # Up close: a darker, slightly smaller shape, and strands combed over it.
+    under = grow(lambda p: f(p, .0045) + (.0012 if kind in ('crop', 'bald', 'mohawk') else .0060 if kind in ('afro', 'curly') else .0028), (-.16, 1.3 if big else 1.52, -.19), (.16, 1.85, .125), .0062, relax=1); under.m[:] = S['hair']; under = thin(under, 1500); under.h = np.tile(np.array([0, 0, 70, 0], np.uint8), (len(under.v), 1)); under.near = True; out.append(under)
+    mid = np.array([0, 1.685, -.015]); out.append(comb_over(f, kind, g, S['hair'], s.seed, lambda q, n: ((n * (q - mid)).sum(1) / np.linalg.norm(q - mid, axis=1) > .3), lambda q: skull(q, s)[0]))
     if kind == 'braids':
         for x in (-1, 1): q = np.linspace(0, 1, 26); out.append(pipe(np.stack([x * (.062 + .035 * q), 1.62 - .27 * q, -.045 + .06 * q], 1), .0125 + .0035 * np.abs(np.sin(q * 26)) - .006 * q, 8, S['hair']))
     return out
@@ -103,32 +70,36 @@ def beard(s):
     def f(p):
         x, y, z = v3(p); X = np.abs(x); base = skull(p, s)[0]; cheek = 1.574 + np.clip(X - .03, 0, 1) * 1.15 + ease(.063, .069, X) * .05; d = base - (thick if kind == 'moustache' else thick * ease(.002, -.016, y - cheek) * ease(-.012, .02, z) * ease(1.508 if kind == 'full' else 1.53, 1.55, y)) - .0012 * np.sin(x * 420 + y * 160) * (kind != 'stubble')
         if kind == 'full': d = join(d, ball(p, (0, 1.546, .066), (.031, .036, .028)), .025)
-        mouth = np.hypot(x / .025, (y - 1.5865) / .0105) - 1; edge = np.maximum(np.maximum(y - cheek, 1.532 - (.03 if kind == 'full' else 0) - y), -.012 - z); up = np.maximum(np.maximum(np.abs(y - 1.6015) - .0065, X - .028), .07 - z)
+        mouth = np.hypot(x / .025, (y - 1.5865) / .0105) - 1; edge = np.maximum(np.maximum(y - cheek, 1.532 - (.03 if kind == 'full' else 0) - y), -.012 - z); up = np.maximum(np.maximum(np.maximum(y - 1.6095 + 7.5 * X * X, 1.5865 + 2.4 * X * X + .0048 - y), X - .031), .06 - z)
         if kind == 'moustache': edge = up
         elif kind == 'goatee': edge = np.minimum(np.maximum(edge, X - .024), up)
         else: edge = np.minimum(edge, up)
         return np.maximum(np.maximum(np.maximum(d, edge), -mouth * .01), -(skull(p, s)[0] + .004))
     if kind == 'stubble': return []
-    g = grow(f, (-.09, 1.49, -.02), (.09, 1.69, .135), .0042, relax=1); g = g.only(skull(g.v[g.t].mean(1), s)[0] > .0004); g.m[:] = S['hair']; return [thin(g, 1100)]
+    g = grow(f, (-.09, 1.49, -.02), (.09, 1.69, .135), .0042, relax=1); g = g.only(skull(g.v[g.t].mean(1), s)[0] > .0004); g.m[:] = S['hair']; g = thin(g, 1100); g.far = True
+    under = grow(lambda p: f(p) + thick * .35, (-.09, 1.49, -.02), (.09, 1.69, .135), .0042, relax=1); under = under.only(skull(under.v[under.t].mean(1), s)[0] > .0003); under.m[:] = S['hair']; under = thin(under, 800); under.h = np.tile(np.array([0, 0, 80, 0], np.uint8), (len(under.v), 1)); under.near = True; skin = skull(g.v[g.t].mean(1), s)[0]
+    return [g, under, comb_over(f, 'moustache' if kind == 'moustache' else 'beard', g, S['hair'], s.seed + 7, lambda q, n: (skin > thick * .3) & (n[:, 2] > -.6), lambda q: skull(q, s)[0] + .0010)]
 
 # Hats and glasses ------------------------------------------------------------------------------------------
 def hat(s):
     k = s.hat; H = S['hat']; T = S['trim']
     if not k: return []
+    # Whatever the shape of the skull, a hat goes round it.
+    over = lambda p, d, gap=.0085: join(d, bald(p) - gap, .006)
     def made(f, lo, hi, n=900, m=H, h=.0065): g = grow(f, lo, hi, h, relax=2); g.m[:] = m; return thin(g, n)
     if k in ('cap', 'capback'):
-        z = 1 if k == 'cap' else -1; dome = lambda p: np.maximum(ball(p, (0, 1.70, -.012), (.0915, .094, .112)), 1.697 - .1 * p[..., 2] - p[..., 1]); brim = lambda p: np.maximum(np.maximum(np.hypot(p[..., 0] / 1.05, p[..., 2] - z * .105) - .076, np.abs(p[..., 1] - 1.706 + 6 * p[..., 0] ** 2 + .12 * (z * p[..., 2] - .1)) - .003), .06 - z * p[..., 2])
-        return [made(lambda p: join(dome(p), brim(p), .004), (-.11, 1.66, -.2), (.11, 1.82, .2), 1300), made(lambda p: ball(p, (0, 1.795, -.012), (.007, .005, .007)), (-.02, 1.78, -.03), (.02, 1.81, .01), 40, T, .004)]
-    if k == 'beanie': return [made(lambda p: np.maximum(ball(p, (0, 1.705, -.016), (.094, .108, .115)) + .0016 * np.sin(np.arctan2(p[..., 0], p[..., 2]) * 44), 1.682 - .12 * p[..., 2] - p[..., 1]), (-.12, 1.64, -.15), (.12, 1.84, .12), 1400), made(lambda p: np.maximum(ball(p, (0, 1.70, -.016), (.0985, .11, .119)), np.abs(p[..., 1] - 1.703 + .12 * p[..., 2]) - .02), (-.12, 1.64, -.15), (.12, 1.76, .12), 900)]
+        z = 1 if k == 'cap' else -1; dome = lambda p: np.maximum(over(p, ball(p, (0, 1.70, -.012), (.0915, .094, .112))), 1.697 - .1 * p[..., 2] - p[..., 1]); brim = lambda p: np.maximum(np.maximum(np.hypot(p[..., 0] / 1.05, p[..., 2] - z * .105) - .076, np.abs(p[..., 1] - 1.706 + 6 * p[..., 0] ** 2 + .12 * (z * p[..., 2] - .1)) - .003), .06 - z * p[..., 2])
+        return [made(lambda p: join(dome(p), brim(p), .004), (-.11, 1.66, -.2), (.11, 1.82, .2), 2300, h=.0042), made(lambda p: ball(p, (0, 1.795, -.012), (.007, .005, .007)), (-.02, 1.78, -.03), (.02, 1.81, .01), 40, T, .004)]
+    if k == 'beanie': return [made(lambda p: np.maximum(over(p, ball(p, (0, 1.705, -.016), (.094, .108, .115))) + .0016 * np.sin(np.arctan2(p[..., 0], p[..., 2]) * 44), 1.682 - .12 * p[..., 2] - p[..., 1]), (-.12, 1.64, -.15), (.12, 1.84, .12), 1400), made(lambda p: np.maximum(over(p, ball(p, (0, 1.70, -.016), (.0985, .11, .119)), .0140), np.abs(p[..., 1] - 1.703 + .12 * p[..., 2]) - .02), (-.12, 1.64, -.15), (.12, 1.76, .12), 900)]
     if k in ('sunhat', 'fedora', 'cowboy', 'straw'):
         R = {'sunhat': .2, 'fedora': .148, 'cowboy': .185, 'straw': .165}[k]; bend = {'sunhat': -.25, 'fedora': .15, 'cowboy': 2.4, 'straw': .0}[k]; tall = {'sunhat': .09, 'fedora': .115, 'cowboy': .125, 'straw': .1}[k]
-        def crown(p): x, y, z = v3(p); c = np.maximum(ball(p, (0, 1.70, -.014), (.092, tall + .02, .114)), 1.70 - y); return carve(c, ball(p, (0, 1.83, .0), (.018, .03, .09)), .03) if k in ('fedora', 'cowboy') else c
+        def crown(p): x, y, z = v3(p); c = np.maximum(over(p, ball(p, (0, 1.70, -.014), (.092, tall + .02, .114))), 1.70 - y); return carve(c, ball(p, (0, 1.83, .0), (.018, .03, .09)), .03) if k in ('fedora', 'cowboy') else c
         def brim(p): x, y, z = v3(p); r = np.hypot(x * 1.08, z + .012); return np.maximum(np.maximum(r - R, np.abs(y - 1.704 - bend * (x ** 2 if k == 'cowboy' else np.maximum(r - .09, 0) ** 1.0 * .35)) - .0035), .08 - r)
-        return [made(lambda p: join(crown(p), brim(p), .01), (-.24, 1.66, -.24), (.24, 1.85, .22), 1700, h=.0075), made(lambda p: np.maximum(np.abs(ball(p, (0, 1.70, -.014), (.0935, tall + .022, .1155))) - .0015, np.abs(p[..., 1] - 1.722) - .013), (-.12, 1.7, -.15), (.12, 1.75, .12), 400, T)]
+        return [made(lambda p: join(crown(p), brim(p), .01), (-.24, 1.66, -.24), (.24, 1.85, .22), 1700, h=.0075), made(lambda p: np.maximum(np.abs(over(p, ball(p, (0, 1.70, -.014), (.0935, tall + .022, .1155)), .0105)) - .0030, np.abs(p[..., 1] - 1.722) - .013), (-.12, 1.7, -.15), (.12, 1.75, .12), 600, T, .0040)]
     if k == 'scarf':
-        def f(p): x, y, z = v3(p); m = side(p); d = join(ball(p, (0, 1.695, -.016), (.0885, .098, .112)), ball(p, (0, 1.56, -.012), (.085, .12, .085)), .05); d = join(d, ball(p, (0, 1.44, .0), (.16, .07, .115)), .05); return carve(d, ball(p, (0, 1.635, .105), (.054, .079, .062)), .012) + .0018 * np.sin((y + .5 * np.abs(x) + .35 * z) * 170)
+        def f(p): x, y, z = v3(p); m = side(p); d = join(over(p, ball(p, (0, 1.695, -.016), (.0885, .098, .112))), ball(p, (0, 1.56, -.012), (.085, .12, .085)), .05); d = join(d, ball(p, (0, 1.44, .0), (.16, .07, .115)), .05); return carve(d, ball(p, (0, 1.635, .105), (.054, .079, .062)), .012) + .0018 * np.sin((y + .5 * np.abs(x) + .35 * z) * 170)
         return [made(f, (-.19, 1.36, -.15), (.19, 1.82, .14), 2600)]
-    if k == 'band': return [made(lambda p: np.maximum(np.abs(ball(p, (0, 1.692, -.014), (.092, .104, .113))) - .003, np.abs(p[..., 1] - 1.735 + .35 * p[..., 2]) - .013), (-.12, 1.64, -.15), (.12, 1.84, .13), 700)]
+    if k == 'band': return [made(lambda p: np.maximum(np.abs(bald(p) - .0125) - .0045, np.abs(p[..., 1] - 1.735 + .35 * p[..., 2]) - .013), (-.12, 1.64, -.15), (.12, 1.84, .13), 1100, h=.0040)]
     if k == 'phones': a = np.linspace(-1.75, 1.75, 23); return [pipe(np.stack([np.sin(a) * .094, 1.665 + np.cos(a) * .125, 0 * a - .01], 1), .0065, 7, H)] + [made(lambda p, x=x: drum(p, (x * .091, 1.64, -.006), .033, .014, 0, .008), (x * .091 - .03, 1.6, -.05), (x * .091 + .03, 1.68, .04), 260, H, .005) for x in (-1, 1)]
 def glasses(s):
     if not s.glasses: return []
@@ -155,6 +126,8 @@ def trunk(s, p, more):
     """Chest, waist and hips under cloth that is `more` thicker."""
     x, y, z = v3(p); m = side(p); w, b = s.wide, s.belly
     d = join(ball(p, (0, 1.29, -.002), (w * .97 + more, .2 + more, s.deep + more)), ball(p, (0, 1.09, .005 + .05 * b), (w * ((.84 if s.man else .73) + .22 * b) + more, .19, s.deep * (.88 + .85 * b) + more)), .09); d = join(d, rod(m, (0, 1.418, -.012), (w * .86, 1.415, -.014), .06 + more, .05 + more), .055)
+    # The slope from the neck to the shoulders.
+    d = join(d, rod(m, (.0150, 1.5350, -.0420), (.1150, 1.4240, -.0300), (.0200 if s.man else .0150) + more, (.0240 if s.man else .0190) + more), .036)
     if not s.man: d = join(d, ball(m, (.073, 1.268, .078 + .01 * (s.w - 1)), (.066 + more, .064 + more, .052 + more)), .04)
     return join(d, ball(p, (0, .97, -.008 + .02 * b), (s.hip * 1.02 + more, .13, s.deep * (1.02 + .3 * b) + more)), .07)
 
@@ -168,7 +141,7 @@ def clothes(s):
     s.hem = hem
     if s.legs in ('skirt', 'high') and top in ('tee', 'tank', 'shirt', 'polo'): hem = .99
     sleeve = {'tee': 1.215, 'polo': 1.215, 'tank': None, 'dress': 1.27, 'vest': None, 'overall': 1.215, 'gown': None}.get(top, .895); neck = {'tee': .066, 'tank': .085, 'dress': .085, 'overall': .066, 'gown': .095}.get(top, .06)
-    def whole(p):
+    def whole(p, cut=True):
         x, y, z = v3(p); d = trunk(s, p, more)
         if hem < .85: out_ = np.clip(1.0 - y, 0, .9); flare = {'coat': .09, 'dress': .19, 'gown': .2, 'raincoat': .12}.get(top, .05); r = np.hypot(x / 1.18, z + .004) - (s.hip * .84 + more + flare * out_ + (.006 * np.sin(np.arctan2(x, z) * (9 if top in ('dress', 'gown') else 5)) * out_ * 3 if top in ('dress', 'gown', 'coat') else 0)); d = join(d, np.maximum(r, y - 1.03), .06)
         else: d = join(d, np.maximum(ball(p, (0, .96, .02 * s.belly), (s.hip * 1.05 + more, .16, s.deep * (1.08 + .35 * s.belly) + more)), y - 1.02), .04)
@@ -177,7 +150,9 @@ def clothes(s):
         else: d = np.maximum(d, X(p) - s.wide * (.93 if top == 'vest' else .8) - (y < 1.3) * .2 * (1.3 - y) - .0)
         # Over a skirt the hem stands clear of it all the way round.
         if s.legs == 'skirt' and top in OPEN: d = d - .024 * ease(1.12, 1.0, y)
-        d = np.maximum(d, hem - y); cutneck = np.hypot(x / 1.05, (z - .012) * (1 if top not in ('dress', 'gown', 'tank') else .8)) - neck - np.maximum(y - 1.49, 0) * .2 
+        d = np.maximum(d, hem - y)
+        if not cut: return d
+        cutneck = np.hypot(x / 1.05, (z - .012) * (1 if top not in ('dress', 'gown', 'tank') else .8)) - neck - np.maximum(y - 1.49, 0) * .2 
         return carve(d, np.maximum(cutneck, 1.40 - y), .006)
     def opened(p):
         x, y, z = v3(p); d = whole(p)
@@ -189,6 +164,9 @@ def clothes(s):
     if top in OPEN or top == 'vest':
         inner = lambda p: carve(np.maximum(trunk(s, p, .004), np.maximum(.95 - p[..., 1], X(p) - s.wide * .75)), np.maximum(np.hypot(p[..., 0], p[..., 2] - .01) - .058, 1.41 - p[..., 1]), .005); g = grow(inner, (-.24, .93, -.2), (.24, 1.5, .3), .0135, relax=2); g.m[:] = S['shirt']; out.append(('cloth', thin(g, 900)))
         if top == 'vest': g = grow(lambda p: limb_arm(s, p, .009, 9, .895) + folds(side(p), ELBOW, .07, .003, .03, 0, 1.3), lo, hi, .0128, relax=1); g.m[:] = S['shirt']; out.append(('arm', thin(g, 1100)))
+    # A band round the neckline, as on any knitted shirt.
+    if top in ('tee', 'tank', 'dress', 'gown', 'overall'): out.append(('cloth', rim(lambda p: whole(p, False), neck, .012, 1 if top in ('tee', 'overall') else .8, .0052 if top == 'tee' else .0036, S['coat'])))
+    if top in OPEN: out.append(('cloth', rim(lambda p: trunk(s, p, .004), .058, .01, 1, .0040, S['shirt'])))
     # Collars, hoods, belts, pockets, buttons.
     C = S['shirt'] if top in ('blazer', 'vest') else S['coat']
     if top in ('shirt', 'polo', 'uniform', 'blazer', 'vest'):
@@ -205,13 +183,21 @@ def clothes(s):
     if top == 'overall': g = grow(lambda p: np.maximum(trunk(s, p, .014), np.maximum(np.maximum(.93 - p[..., 1], p[..., 1] - 1.31), np.maximum(X(p) - .105 - .6 * np.maximum(1.05 - p[..., 1], 0), .02 - p[..., 2]))), (-.25, .9, -.02), (.25, 1.34, .3), .0125, relax=1); g.m[:] = S['trousers']; out.append(('cloth', thin(g, 700))); out += [('cloth', strap(np.array([(x * .085, 1.29, _front(whole, 1.29, x * .085) + .008), (x * .095, 1.42, .06), (x * .085, 1.475, -.01), (x * .06, 1.40, -.09), (x * .03, 1.2, -s.deep - .012), (x * .02, .98, -s.deep - .02)]), .034, .005, S['trousers'], (0, 0))) for x in (-1, 1)]
     # Bare arms.
     if sleeve is None and top != 'vest' or (sleeve or 0) > 1: g = grow(lambda p: limb_arm(s, p, -.002, 9 if sleeve is None else sleeve + .03, .86), lo, hi, .0125, relax=1); g.m[:] = S['skin']; out.append(('arm', thin(g, 900)))
-    if top in ('dress', 'gown', 'tank'): g = grow(lambda p: np.maximum(trunk(s, p, -.003), 1.25 - p[..., 1]), (-.24, 1.23, -.2), (.24, 1.5, .24), .0125, relax=1); g.m[:] = S['skin']; out.append(('cloth', thin(g, 700)))
+    if top in ('dress', 'gown', 'tank'): g = grow(lambda p: np.maximum(trunk(s, p, -.006), 1.25 - p[..., 1]), (-.24, 1.23, -.2), (.24, 1.5, .24), .0125, relax=1); g.m[:] = S['skin']; out.append(('cloth', thin(g, 700)))
     return out
 def onto(s, path, gap):
     """Lays a line of points on the trunk, so straps neither cut in nor float."""
     p = np.asarray(path, float).copy(); f = lambda q: np.minimum(trunk(s, q, gap), np.hypot(q[..., 0], q[..., 2] + .012) - .06 - gap + 9 * (q[..., 1] < 1.42))
     for _ in range(12): g, l = slope(f, p); g[:, 1] *= .3; p -= g / np.maximum(l, .3) * np.clip(f(p), -.03, .02)[:, None]
     return p
+def rim(f, R, z0, deep, r, m, n=44):
+    """A knitted band that lies on the cloth f around the round neck hole, and hides its edge."""
+    a = np.arange(n) / n * 2 * np.pi; y = np.linspace(1.58, 1.36, 160); rows = []
+    for out, lift in ((-.0035, -.010), (-.0030, r * .7), (.0010, r), (.0080, r), (.0150, r * .8), (.0175, -.004)):
+        q = R + out; x, z = np.sin(a) * q * (1.05 if R > .06 else 1), z0 + np.cos(a) * q / deep; d = f(np.stack(np.broadcast_arrays(x[:, None], y[None], z[:, None]), -1).reshape(-1, 3)).reshape(n, -1); k = np.argmax(d < 0, 1); h = np.where((d < 0).any(1), y[k], 1.36); h = (np.roll(h, 1) + 2 * h + np.roll(h, -1)) / 4; p = np.stack([x, h, z], 1); g, l = slope(f, p, .006); rows.append(p + g / np.maximum(l, 1e-6) * lift)
+    v = np.concatenate(rows); k = np.arange(n); t = []
+    for w in range(len(rows) - 1): b = w * n; e = (k + 1) % n; t += [np.stack([b + k, b + n + k, b + n + e], 1), np.stack([b + k, b + n + e, b + e], 1)]
+    t = np.concatenate(t); g = Mesh(v, t, None, m); return g if g.n[n * 2:n * 3, 1].mean() > 0 else Mesh(v, t[:, ::-1], None, m)
 def dense(path, n=21):
     p = np.asarray(path, float); a = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]); q = np.linspace(0, a[-1], n); return np.stack([np.interp(q, a, p[:, k]) for k in range(3)], 1)
 def _front(f, y, x=0.0):
@@ -299,12 +285,15 @@ def figure(**spec):
     """The whole person as (mesh, limbs per point)."""
     s = Who(**spec); parts = []
     def put(m, how):
-        m = weld(m); n = len(m.v); x, y, z = m.v.T; l = np.zeros((n, 4)); sg = np.sign(x) + (x == 0)
+        far = hasattr(m, 'far'); m = weld(m) if not hasattr(m, 'near') else m; n = len(m.v); x, y, z = m.v.T; l = np.zeros((n, 4)); sg = np.sign(x) + (x == 0)
         if how == 'arm' or how in ('left', 'right'): q = sg if how == 'arm' else (1 if how == 'left' else -1) * np.ones(n); l = np.stack([0 * y + SHOULDER, 0 * y + ELBOW, q * 2, np.where(y > 1.36, ease(1.46, 1.36, y), 1)], 1)
         elif how in ('leg', 'skirt'): l = np.stack([0 * y + HIP, 0 * y + KNEE, sg, ease(1.0, .8, y) * (.55 if how == 'skirt' else 1) * ease(.0, .035, np.abs(x) + (y < .8) * (how != 'skirt'))], 1)
         elif how == 'cloth': skirt = y < .93; l[skirt] = np.stack([0 * y + HIP, 0 * y + KNEE, sg, ease(.93, .66, y) * .55 * ease(0, .1, np.abs(x))], 1)[skirt]
+        elif how == 'head': l[:, 3] = (round(min(1, s.old) * 15) * 16 + round({'stubble': 15, None: 3}.get(s.beard, 9) if s.man else 0)) / 255
+        if far: m.far = True
         parts.append((m, l))
-    for m in head(s) + (hair(s) if s.hat not in ('scarf',) else []) + beard(s) + hat(s) + glasses(s): put(under_hat(s, m), 'head')
+    for m in head(s): put(m, 'head')
+    for m in (hair(s) if s.hat not in ('scarf',) else []) + beard(s) + hat(s) + glasses(s): put(under_hat(s, m), 'head')
     for how, m in clothes(s) + legs(s): put(m, how)
     for m, x in hands(s):
         if 'gloves' in s.extra: m.m[:] = S['bag']
@@ -315,14 +304,20 @@ def figure(**spec):
 def under_hat(s, m):
     """Hair does not grow through a hat."""
     if s.hat in (None, 'phones', 'band') or (m.m != S['hair']).any() or s.beard and m.v[:, 1].max() < 1.68: return m
-    line = 1.705; c = np.array([0, 1.692, -.014]); d = m.v - c; r = np.linalg.norm(d / [.0865, .092, .107], axis=1); k = np.where((m.v[:, 1] > line - .02) & (r > 1), 1 / r, 1); f = ease(line - .02, line + .005, m.v[:, 1]); m.v = c + d * (1 + (k - 1) * f)[:, None]; return m
-def finish(parts, target=None):
-    """One mesh with its limbs, at most `target` triangles, shared out by size."""
+    line = 1.705; c = np.array([0, 1.692, -.014]); d = m.v - c; r = np.linalg.norm(d / [.0865, .092, .107], axis=1); k = np.where((m.v[:, 1] > line - .02) & (r > 1), 1 / r, 1); f = ease(line - .02, line + .005, m.v[:, 1]); m.v = c + d * (1 + (k - 1) * f)[:, None]; return m if not hasattr(m, 'near') or m.h[0, 3] == 0 else shorn(m, line + .012)
+def shorn(m, y):
+    """Strands that would lie wholly under the hat are left out."""
+    q = m.only((m.v[m.t, 1] < y).any(1)); used = np.unique(m.t[(m.v[m.t, 1] < y).any(1)]); q.h = m.h[used]; q.near = True; return q
+def finish(parts, target=None, close=False):
+    """One mesh with its limbs and its places on the sheet of strands, at most `target` triangles, shared out by size.
+    close: with strands, lashes and teeth; the head and they keep all their triangles, `target` is for the rest."""
+    parts = [(m, l) for m, l in parts if not hasattr(m, 'far' if close else 'near')]
     if target:
-        total = sum(len(m.t) for m, _ in parts); small = []
+        rest = [m for m, _ in parts if not (close and hasattr(m, 'near'))]; total = sum(len(m.t) for m in rest); small = []
         for m, l in parts:
+            if not any(m is q for q in rest): small.append((m, l)); continue
             want = max(12, int(len(m.t) * target / total)); q = thin(m, want) if len(m.t) > want else m
             from scipy.spatial import cKDTree
             small.append((q, l[cKDTree(m.v).query(q.v)[1]]))
         parts = small
-    return together([m for m, _ in parts]), np.concatenate([l for _, l in parts])
+    out = together([m for m, _ in parts]); out.h = np.concatenate([getattr(m, 'h', np.zeros((len(m.v), 4), np.uint8)) for m, _ in parts]); return out, np.concatenate([l for _, l in parts])

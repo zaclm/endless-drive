@@ -40,7 +40,7 @@ export class PeopleWorld {
     };
     // With face and fingers up close, simpler across the street, and a few strokes beyond.
     for (const k of FIGURES) { pool(`${k}0`, people.get(`${k}0`)!, material, 60); pool(`${k}1`, people.get(`${k}1`)!, material, 200); }
-    for (let k = 0; k < 6; k++) pool(farOf(k), people.get(farOf(k))!, material, 440);
+    for (let k = 0; k < 6; k++) pool(farOf(k), people.get(farOf(k))!, material, 440).mesh.layers.set(NOT_MIRRORED);
     // One simple figure throws everybody's shadow and stands for them in the paint of the car. It is never drawn itself.
     pool('cast', people.get('i2')!, material, 440, people.get('i2')!).mesh.layers.disableAll();
     pool('shade', new THREE.PlaneGeometry(0.75, 0.6).rotateX(-Math.PI / 2).translate(0, 0.02, 0), shadeMaterial(), 440).mesh.layers.set(NOT_MIRRORED);

@@ -236,6 +236,26 @@ def our_wheel(design, R, lod):
     import cars
     c = getattr(cars, design)(); c.rim = c.rim * R / c.R; c.R = R; w = c.wheel(lod); n = cars.MATERIALS; return Skin(w.v, w.n, np.zeros((len(w.v), 2)), w.t, np.array([K[n[m]] for m in w.m]), NONE)
 
+def distant(body, rows=22, ring=16):
+    """The body as one closed skin for far away: felt from all sides, coloured by what lies there. No holes that could shimmer."""
+    from mathutils.bvhtree import BVHTree; from mathutils import Vector
+    b = body.only(~np.isin(body.m, [K['lens']])); q = b.mid(); half = np.quantile(np.abs(q[q[:, 1] < .7][:, 0]), .995); b = b.only(~((np.abs(q[:, 0]) > half + .015) & (q[:, 1] > .75))); tree = BVHTree.FromPolygons(b.v.tolist(), b.t.tolist(), all_triangles=True); v = b.v
+    z0, z1 = v[:, 2].min(), v[:, 2].max(); u = np.linspace(-1, 1, rows); zs = (z0 + z1) / 2 + (z1 - z0) / 2 * np.sin(u * np.pi / 2 * .93) / np.sin(np.pi / 2 * .93) * .992; low = .24 + .1 * (v[:, 1].max() > 1.9); a = (np.arange(ring) + .5) / ring * 2 * np.pi; far = np.zeros((rows, ring)); mid = np.zeros(rows); tall = np.zeros(rows)
+    for i, z in enumerate(zs): t = [tree.ray_cast((x, 4., z), (0, -1, 0))[0] for x in (0, .2, -.2, .45)]; top = max([h[1] for h in t if h] or [.8]); mid[i] = (top + low) / 2; tall[i] = (top - low) / 2
+    d = np.stack([np.cos(a), np.sin(a)], 1); d = np.sign(d) * np.abs(d) ** .72; way = np.stack([np.broadcast_to(d[:, 0] * half, (rows, ring)), d[None, :, 1] * tall[:, None]], -1); long = np.linalg.norm(way, axis=-1); way /= long[..., None]
+    for i, z in enumerate(zs):
+        for j in range(ring): o = Vector((way[i, j, 0] * 3, mid[i] + way[i, j, 1] * 3, z)); h = tree.ray_cast(o, Vector((-way[i, j, 0], -way[i, j, 1], 0)), 2.95); far[i, j] = min(3 - h[3], long[i, j] * 1.12) if h[0] else np.nan
+    for i in range(rows): f = far[i]; ok = ~np.isnan(f); far[i] = np.where(ok, f, long[i] * (np.median(f[ok] / long[i][ok]) if ok.any() else .8))
+    far = np.minimum(far, (low - mid[:, None]) / np.minimum(way[..., 1], -1e-3) * 1.0 + 9 * (way[..., 1] >= 0)); m = far.copy(); m[1:-1] = np.median(np.stack([far[:-2], far[1:-1], far[2:]]), 0); far = np.where(np.abs(far - m) > .07, m, far)
+    g = np.stack([way[..., 0] * far, mid[:, None] + way[..., 1] * far, np.broadcast_to(zs[:, None], far.shape)], -1); ends = [np.array([0, g[k, :, 1].mean(), z + e]) for k, z, e in ((0, zs[0], -.004), (-1, zs[-1], .004))]; P = np.concatenate([g.reshape(-1, 3), ends]); n = rows * ring; t = []
+    for i in range(rows - 1):
+        for j in range(ring): k = (j + 1) % ring; A, B, D, E = i * ring + j, i * ring + k, (i + 1) * ring + k, (i + 1) * ring + j; t += [[A, D, B], [A, E, D]]
+    t += [[n, j, (j + 1) % ring] for j in range(ring)] + [[n + 1, (rows - 1) * ring + (j + 1) % ring, (rows - 1) * ring + j] for j in range(ring)]; t = np.array(t); c = P[t]; f = np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0])
+    if np.einsum('ij,ij->i', f, c.mean(1) - P.mean(0)).sum() < 0: t = t[:, ::-1]; c = P[t]; f = -f
+    ok = np.linalg.norm(f, axis=1) > 1e-7; t, c, f = t[ok], c[ok], f[ok]; N = np.zeros_like(P); [np.add.at(N, t[:, k], f) for k in range(3)]; N /= np.linalg.norm(N, axis=1, keepdims=True) + 1e-9; f /= np.linalg.norm(f, axis=1, keepdims=True); mt, pg, uv = np.zeros(len(t), int), np.zeros(len(t), int), np.zeros((len(t), 3, 2))
+    for i, (w, e) in enumerate(zip(c.mean(1), f)):
+        h = tree.find_nearest(Vector(w)) if e[1] < -.8 else tree.ray_cast(Vector(w + e * .35), Vector(-e), .8); h = h if h[0] else tree.find_nearest(Vector(w)); k = h[2]; mt[i], pg[i] = b.m[k], b.page[k]; uv[i] = b.uv[b.t[k]].mean(0)
+    return Skin(c.reshape(-1, 3), N[t].reshape(-1, 3), uv.reshape(-1, 2), np.arange(len(t) * 3).reshape(-1, 3), mt, pg)
 def flat_mirrors(s):
     """The glass of the outside mirrors as one even sheet; its corners had been rounded with the frame."""
     c = s.v[s.t]; n = np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0]); n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-12; q = c.mean(1); out = [s]
@@ -277,7 +297,7 @@ def build(name):
     out = seen(body, body.m != K['lens'], 26); far = body.only(out)
     lods = [('0', near.only(~part), fine)]
     for k, (b, w) in (('1', (8600, 620)), ('2', (1700, 120)), ('3', (420, 36))):
-        fb = thinner(bpy, far, b, 40 if k == '1' else 55); fw = our_wheel(design, spec['R'], 1 if k == '1' else 2) if design and k != '3' else thinner(bpy, wheel if not design else our_wheel(design, spec['R'], 2), w, 40 if k == '1' else 60); fw = thinner(bpy, fw, w * (1.5 if k == '1' else 1), 50); lods.append((k, *shade(bpy, fb, fw, info, samples=24)))
+        fb = distant(body) if k == '3' else thinner(bpy, far, b, 40 if k == '1' else 55); fw = our_wheel(design, spec['R'], 1 if k == '1' else 2) if design and k != '3' else thinner(bpy, wheel if not design else our_wheel(design, spec['R'], 2), w, 40 if k == '1' else 60); fw = thinner(bpy, fw, w * (1.5 if k == '1' else 1), 50); lods.append((k, *shade(bpy, fb, fw, info, samples=24)))
     write(name, [(f'{n}{k}', s) for k, b, w in lods for n, s in (('body', b), ('wheel', w))], info)
 
 def book():

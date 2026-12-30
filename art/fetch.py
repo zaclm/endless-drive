@@ -1,9 +1,10 @@
 """
-Fetches the car models that art/autos.py reworks: python art/fetch.py
-All by Daniel Zhabotinsky (sketchfab.com/DanielZhabotinsky), licence CC BY 4.0, from the public Objaverse archive.
-They land in art/source/cars and are not part of the repository.
+Fetches the models that our own scripts rework: python art/fetch.py
+The cars (art/autos.py) are by Daniel Zhabotinsky (sketchfab.com/DanielZhabotinsky), licence CC BY 4.0, from the
+public Objaverse archive. The heads (art/base.py) are the Human Base Meshes 1.4.1 by the Blender Studio, CC0.
+They land in art/source and are not part of the repository.
 """
-import gzip, hashlib, json, os, sys, urllib.request
+import gzip, hashlib, io, json, os, sys, urllib.request, zipfile
 
 HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'source', 'cars')
 ROOT = 'https://huggingface.co/datasets/allenai/objaverse/resolve/main/'
@@ -18,7 +19,19 @@ CARS = {
     'coupe': ('955edc733c6d44fabc0ad7c246a15896', "Phoenix 455 '71", '4d8f55d0b511'),
 }
 
+HEADS = 'https://download.blender.org/demo/asset-bundles/human-base-meshes/human-base-meshes-bundle-v1.4.1.zip', '811f43accbb3'
+
+def heads():
+    """Only the one Blender file is taken out of the zip."""
+    folder = os.path.join(os.path.dirname(HERE), 'human-base-meshes'); name = 'human_base_meshes_bundle.blend'; path = os.path.join(folder, name); os.makedirs(folder, exist_ok=True)
+    if os.path.exists(path): return print('heads are there')
+    data = urllib.request.urlopen(HEADS[0]).read(); got = hashlib.sha256(data).hexdigest()[:12]
+    if got != HEADS[1]: sys.exit(f'the heads are not the file expected: {got}')
+    with zipfile.ZipFile(io.BytesIO(data)) as z: open(path, 'wb').write(z.read(next(n for n in z.namelist() if n.endswith('/' + name))))
+    print('heads', got)
+
 if __name__ == '__main__':
+    heads()
     os.makedirs(HERE, exist_ok=True); paths = None
     for name, (uid, title, start) in CARS.items():
         path = os.path.join(HERE, name + '.glb')

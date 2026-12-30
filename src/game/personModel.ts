@@ -70,17 +70,17 @@ const FACE = /* glsl */ `
     vec3 p = transformed; float X = abs(p.x), sx = p.x < 0.0 ? -1.0 : 1.0;
     vec3 e = vec3(X - 0.0315, p.y - 1.654, p.z - 0.0722); float far = length(e);
     if (part != ${Z('iris')} && far < 0.025 && e.z > -0.004) {
-      float u = clamp((e.x + 0.0004) / 0.0146, -1.0, 1.0), up = 0.0046 * pow(max(1.0 - pow(abs(u + 0.1 * (1.0 - u * u)), 2.3), 0.0), 0.72) + 0.035 * e.x, low = -0.005 * pow(max(1.0 - pow(abs(u - 0.12 * (1.0 - u * u)), 2.3), 0.0), 0.8) + 0.035 * e.x;
+      float u = clamp((e.x + 0.0003) / 0.0146, -1.0, 1.0), up = 0.0045 * pow(max(1.0 - pow(abs(u), 2.3), 0.0), 1.6) + 0.028 * e.x, low = -0.0056 * pow(max(1.0 - pow(abs(u - 0.3 * (1.0 - u * u)), 2.3), 0.0), 0.44) + 0.028 * e.x;
       float R = sqrt(max(0.000216 - e.x * e.x, 0.000004)), a = atan(e.y, e.z), au = asin(clamp(up / R, -0.99, 0.99)), al = asin(clamp(low / R, -0.99, 0.99)), near = smoothstep(0.025, 0.018, far);
       if (part == ${Z('lash')}) a -= blink * (au - al) * 1.02;
       else if (a > mix(al, au, 0.5)) a -= blink * (au - al) * 1.04 * (1.0 - smoothstep(0.0, 0.42, a - au)) * near;
       else a += (0.1 * blink + 0.17 * smile) * (au - al) * smoothstep(-0.45, 0.0, a - al) * near;
       e.yz = length(e.yz) * vec2(sin(a), cos(a)); p.y = 1.654 + e.y; p.z = 0.0722 + e.z;
     }
-    float line = 1.5865 + 2.4 * X * X - 0.0011 * exp(-X * X / 0.00004225), lip = sqrt(max(0.0, 1.0 - X * X / 0.000605)), below = (line - position.y) / 0.016;
+    float line = 1.5865 + 2.4 * X * X - 0.0011 * exp(-X * X / 0.00004225), lip = sqrt(max(0.0, 1.0 - X * X / 0.000625)), below = (line - position.y) / 0.016;
     float drop = part == ${Z('tooth')} || part == ${Z('tongue')} ? step(position.y, 1.5836) : part == ${Z('mouth')} ? 0.0 : below > 0.0 ? mix(lip, smoothstep(0.08, 0.03, X) * smoothstep(1.5, 1.54, position.y) * smoothstep(0.0, 0.055, position.z), smoothstep(0.0, 1.0, below)) : -0.14 * lip * smoothstep(-1.0, 0.0, below);
     p.y -= 0.0115 * open * drop; p.z -= 0.0035 * open * max(drop, 0.0);
-    vec3 corner = vec3(X - 0.0245, position.y - 1.588, position.z - 0.083), cheek = vec3(X - 0.04, position.y - 1.621, position.z - 0.066), brow = vec3(X - 0.03, position.y - 1.68, position.z - 0.08);
+    vec3 corner = vec3(X - 0.0252, position.y - 1.588, position.z - 0.0895), cheek = vec3(X - 0.04, position.y - 1.621, position.z - 0.082), brow = vec3(X - 0.03, position.y - 1.68, position.z - 0.0885);
     if (part != ${Z('tooth')} && part != ${Z('tongue')} && part != ${Z('mouth')} && part != ${Z('iris')}) {
       float s = smile * exp(-dot(corner, corner) / 0.00022); p += s * vec3(sx * 0.0042, 0.0042, -0.0028);
       s = smile * exp(-dot(cheek, cheek) / 0.0003); p += s * vec3(sx * 0.0008, 0.0022, 0.0016);
@@ -101,9 +101,15 @@ const BY_CHANCE = /* glsl */ `
   else if (zone == ${Z('hat')}) ink = pickOne(fract(vWho.y * 11.3), vec3(0.02, 0.022, 0.028), vec3(0.3, 0.27, 0.22), vec3(0.2, 0.03, 0.03), vec3(0.025, 0.05, 0.1));
   else if (zone == ${Z('trim')}) ink = pickOne(fract(vWho.x * 13.7), vec3(0.22, 0.03, 0.03), vec3(0.03, 0.06, 0.16), vec3(0.4, 0.3, 0.1), vec3(0.04, 0.045, 0.05));
   else if (zone == ${Z('iris')}) ink = pickOne(fract(vWho.y * 17.9), vec3(0.05, 0.025, 0.01), vec3(0.09, 0.05, 0.02), vec3(0.05, 0.1, 0.16), vec3(0.06, 0.1, 0.05));
-  pattern = zone == ${Z('coat')} ? (cut < 0.2 ? 1.0 : cut < 0.34 ? 2.0 : 0.0) : 0.0;`;
-/** The colours of one certain person, painted onto the points by art/cast.py, a little washed out like real cloth: the last number is how worn the denim is, in hundredths, or the cloth of the coat. */
-const BY_NAME = /* glsl */ `ink = pow(vInk.rgb / 255.0, vec3(2.2)); if (zone != ${Z('skin')} && zone != ${Z('lip')}) ink = mix(vec3(dot(ink, vec3(0.3, 0.59, 0.11))), ink, zone == ${Z('hair')} || zone == ${Z('brow')} ? 0.8 : 0.66); denim = zone == ${Z('trousers')} ? vInk.a / 100.0 : 0.0; pattern = zone == ${Z('coat')} ? vInk.a : 0.0;`;
+  roots = hairy; pattern = zone == ${Z('coat')} ? (cut < 0.2 ? 1.0 : cut < 0.34 ? 2.0 : 0.0) : 0.0;`;
+/** The colours of one certain person, painted onto the points by art/cast.py, a little washed out like real cloth: the last number is how worn the denim is, in hundredths, the cloth of the coat, or on skin how light the hair is that grows there. */
+const BY_NAME = /* glsl */ `ink = pow(vInk.rgb / 255.0, vec3(2.2)); if (zone != ${Z('skin')} && zone != ${Z('lip')}) ink = mix(vec3(dot(ink, vec3(0.3, 0.59, 0.11))), ink, zone == ${Z('hair')} || zone == ${Z('brow')} ? 0.8 : 0.66); denim = zone == ${Z('trousers')} ? vInk.a / 100.0 : 0.0; pattern = zone == ${Z('coat')} ? vInk.a : 0.0; if (zone == ${Z('skin')}) roots = rootsOf(int(vInk.a + 0.5));`;
+/** The colour of hair in one number: its light in 32 steps, times eight, plus one of eight tints. The same list is in art/cast.py. */
+const ROOTS = /* glsl */ `vec3 rootsOf(int code) {
+  int tint = code % 8; float light = float(code / 8) / 31.0;
+  vec3 c = tint == 0 ? vec3(1.07, 0.98, 0.86) : tint == 1 ? vec3(1.25, 0.95, 0.6) : tint == 2 ? vec3(1.45, 0.88, 0.42) : tint == 3 ? vec3(1.75, 0.78, 0.2) : tint == 4 ? vec3(2.2, 0.55, 0.15) : tint == 5 ? vec3(2.3, 0.4, 0.75) : tint == 6 ? vec3(1.9, 0.55, 1.0) : vec3(0.3, 1.25, 1.55);
+  return mix(vec3(1.0), c, 0.85) * light * light * mix(0.85, 0.55, light);
+}`;
 
 export interface PersonPatch { /** Colours come with the points instead of by chance, and the pose from aLook. */ named?: boolean }
 
@@ -116,31 +122,35 @@ export function personMaterial(key = 'person', p: PersonPatch = {}): THREE.MeshS
     vertex: `vPart = aPaint.y; vBake = aPaint.x / 255.0; vWho = aLook.zw; vPlace = position; vHair = aHair; vCode = aPaint.z == 2.0 && position.y > 1.5 ? aPaint.w + 0.5 : -1.0; ${p.named ? 'vInk = aInk; vWho = vec2(0.3, 0.6);' : ''}`,
     pars: /* glsl */ `flat varying float vPart; varying float vBake; varying vec2 vWho; varying vec3 vPlace; float gR = 0.9; float gFold = 0.0; vec2 gHair = vec2(0.0); vec2 gFace = vec2(0.0); vec2 gSkin;
       varying vec4 vHair; flat varying float vCode; flat varying vec3 vGaze; uniform sampler2D uFace; uniform sampler2D uFaceN; uniform sampler2D uHair; uniform float uGrain;
-      ${p.named ? 'flat varying vec4 vInk;' : ''}
+      ${p.named ? 'flat varying vec4 vInk;\n' + ROOTS : ''}
       vec3 pickOne(float h, vec3 a, vec3 b, vec3 c, vec3 d) { return h < 0.35 ? a : h < 0.6 ? b : h < 0.8 ? c : d; }`,
     colour: /* glsl */ `
-      { int zone = int(vPart + 0.5); vec3 ink = diffuseColor.rgb; float denim = 0.0, pattern = 0.0, away = length(vFogView), fine = 1.0 - smoothstep(5.0, 16.0, away);
+      { int zone = int(vPart + 0.5); vec3 ink = diffuseColor.rgb, roots = vec3(0.0); float denim = 0.0, pattern = 0.0, away = length(vFogView), fine = 1.0 - smoothstep(5.0, 16.0, away);
         ${p.named ? BY_NAME : BY_CHANCE}
-        gCavity = max(vBake, 0.4); gRim = zone == ${Z('hair')} ? 0.08 : 0.3;
+        gCavity = max(vBake, 0.4); gRim = zone == ${Z('hair')} ? 0.08 : zone == ${Z('skin')} ? 0.12 : 0.3;
         if (zone == ${Z('skin')} || zone == ${Z('lip')}) {
-          gScatter = 1.0; gR = 0.5; ink = mix(vec3(dot(ink, vec3(0.3, 0.6, 0.1))), ink, 0.84);
+          gScatter = 1.0; gR = 0.5; { float light = dot(ink, vec3(0.3, 0.6, 0.1)); ink = mix(vec3(light), ink, 1.0 + 0.1 * smoothstep(0.3, 0.65, light)) / (1.0 + 0.5 * smoothstep(0.3, 0.65, light)) + 0.007; }
           // Blood shows in cheeks, nose, ears and knuckles; pores and freckles break up the rest.
           float warm = 0.5 * exp(-dot(vec2(abs(vPlace.x) - 0.045, vPlace.y - 1.622) * 26.0, vec2(abs(vPlace.x) - 0.045, vPlace.y - 1.622) * 26.0)) + 0.5 * exp(-pow(length(vPlace - vec3(0.0, 1.62, 0.105)) * 45.0, 2.0)) + 0.35 * smoothstep(0.072, 0.082, abs(vPlace.x)) * step(1.5, vPlace.y) + 0.3 * smoothstep(0.83, 0.79, vPlace.y) * step(0.7, vPlace.y);
           if (vCode < 0.0) ink *= mix(vec3(1.0), vec3(1.08, 0.86, 0.83), warm); ink *= 0.93 + 0.14 * texture2D(uNoise, vPlace.xy * 9.0 + vPlace.z * 5.0).r; ink *= 1.0 - 0.12 * fine * texture2D(uNoise, vPlace.xy * 41.0 + vPlace.z * 23.0).g;
           if (vCode > 0.0) {
-            // The sheet that fits every face.
-            float old = floor(vCode / 16.0) / 15.0, stubble = mod(floor(vCode), 16.0) / 15.0, close = smoothstep(-0.01, 0.02, vPlace.z); gSkin = vec2(0.5 + atan(vPlace.x, vPlace.z + 0.035) / 2.6, (1.78 - vPlace.y) / 0.28);
-            vec3 f = texture2D(uFace, gSkin).rgb; vec4 n = texture2D(uFaceN, gSkin) * 2.0 - 1.0;
-            ink *= mix(vec3(1.0), vec3(1.05, 0.8, 0.77), f.r * 0.7); ink *= 1.0 - f.g * vec3(0.44, 0.52, 0.5); ink = mix(ink, ink * vec3(0.42, 0.44, 0.48), f.b * stubble * 0.8 * close);
+            // The sheet of skin. Each point says how far its face has moved it from its place on the shared head (notes, in art/heads.py).
+            float old = floor(vCode / 16.0) / 15.0, stubble = mod(floor(vCode), 16.0) / 15.0, close = smoothstep(-0.01, 0.02, vPlace.z), low = smoothstep(1.5, 1.535, vPlace.y); gSkin = vec2(0.5 + atan(vPlace.x, vPlace.z + 0.035) / 2.6, (1.78 - vPlace.y) / 0.28) + (vHair.x > 0.002 ? (vHair.xy * 255.0 - 128.0) / 2540.0 : vec2(0.0));
+            vec4 f = mix(vec4(0.12, 0.05, 0.0, 1.0), texture2D(uFace, gSkin), low), n = texture2D(uFaceN, gSkin) * 2.0 - 1.0;
+            ink *= mix(vec3(1.0), vec3(1.06, 0.74, 0.7), f.r * 0.8); ink *= 1.0 - f.g * vec3(0.44, 0.52, 0.5); ink = mix(ink, ink * vec3(0.42, 0.44, 0.48), f.b * stubble * 0.8 * close);
             gFace = (n.xy * 0.85 + n.zw * 0.8 * old) * close; gR = mix(0.52, 0.4, smoothstep(0.035, 0.0, abs(vPlace.x)) * step(1.6, vPlace.y));
+            ink *= mix(vec3(0.88, 0.69, 0.68), vec3(1.0), f.a); gR = mix(0.38, gR, f.a);
+            // Roots: where hair grows the skin takes its colour, in fine broken lines, so no haircut or beard starts at an edge.
+            if (vHair.z > 0.0) {
+              vec2 q = gSkin; float brow = smoothstep(1.66, 1.664, vPlace.y) * smoothstep(1.7, 1.694, vPlace.y) * smoothstep(0.06, 0.066, vPlace.z); if (brow > 0.5) { float s = vPlace.x < 0.0 ? -1.0 : 1.0; q = vec2(q.y * 1.4 + q.x * 0.55 * s, q.x * 0.9 * s - q.y * 0.6); }
+              float grain = texture2D(uNoise, q * mix(vec2(53.0, 21.0), vec2(61.0, 5.0), brow)).r * 0.5 + texture2D(uNoise, q * mix(vec2(127.0, 43.0), vec2(137.0, 11.0), brow) + 0.37).r * 0.5, dense = clamp(vHair.z + mix(2.8, 3.8, brow) * (grain - 0.5) * vHair.z * (1.15 - vHair.z), 0.0, 1.0); ink = mix(ink, roots, dense * 0.9); gR = mix(gR, 0.7, dense); gScatter = 1.0 - 0.8 * dense; }
           }
-          if (zone == ${Z('lip')}) { ink *= vec3(0.88, 0.69, 0.68); gR = 0.38; }
         } else if ((zone == ${Z('hair')} || zone == ${Z('brow')} || zone == ${Z('lash')}) && vHair.w > 0.5) {
           // A ribbon with the picture of many strands. In a film each pixel draws lots whether a strand crosses it.
           vec4 h = texture2D(uHair, vHair.xy); vec2 dx = dFdx(vHair.xy) * 1024.0, dy = dFdy(vHair.xy) * 1024.0; float lod = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy)))), a = min(h.r * (1.0 + lod * 0.06), 1.0);
-          if (zone == ${Z('brow')}) a *= 0.84;
+          if (zone == ${Z('brow')}) a *= 0.5;
           float lot = uGrain > 0.0 ? 0.12 + 0.76 * fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * uGrain, vec2(0.06711056, 0.00583715)))) : 0.45; if (a < lot) discard;
-          if (zone == ${Z('hair')}) { ink *= (0.5 + 0.95 * h.g) * (0.62 + 0.62 * vHair.z) * mix(0.55, 1.08, smoothstep(0.0, 0.45, vHair.y)); gHair = vec2((h.b * 2.0 - 1.0) * 0.75, 0.0); gR = 0.42; } else if (zone == ${Z('brow')}) { ink = ink * (0.6 + 0.8 * h.g) + 0.012; gR = 0.7; } else { ink = vec3(0.012); gR = 0.6; }
+          if (zone == ${Z('hair')}) { ink *= (0.5 + 0.95 * h.g) * (0.62 + 0.62 * vHair.z) * mix(0.55, 1.08, smoothstep(0.0, 0.45, vHair.y)); gHair = vec2((h.b * 2.0 - 1.0) * 0.75, 0.0); gR = 0.42; } else if (zone == ${Z('brow')}) { ink = ink * (0.6 + 0.8 * h.g) + 0.012; gR = 0.7; } else { ink = vec3(0.005); gR = 0.95; gCavity *= 0.5; gRim = 0.0; }
         } else if (zone == ${Z('hair')} || zone == ${Z('brow')}) {
           if (vHair.z > 0.1) ink *= vHair.z * 1.5;
           // Strands run from the crown down.
@@ -149,12 +159,12 @@ export function personMaterial(key = 'person', p: PersonPatch = {}): THREE.MeshS
         } else if (zone == ${Z('eye')}) { ink = vec3(0.62, 0.59, 0.56) * (0.75 + 0.25 * smoothstep(0.0, 0.012, 0.0145 - abs(abs(vPlace.x) - 0.0315))); gR = 0.12; }
         else if (zone == ${Z('iris')}) {
           // A whole eyeball: white with fine veins, the iris with its fibres and dark edge, the pupil, and the shadow of the upper lid.
-          vec3 e = vec3(abs(vPlace.x) - 0.0315, vPlace.y - 1.654, vPlace.z - 0.0722) / 0.0122; vec2 q = vec2(e.x * sign(vPlace.x) - vGaze.x, e.y - vGaze.y); float far = length(q), round_ = atan(q.y, q.x);
+          vec3 e = vec3(abs(vPlace.x) - 0.0315, vPlace.y - 1.654, vPlace.z - 0.0722) / 0.0122; float corner = smoothstep(0.96, 1.06, abs(e.x)); vec2 q = vec2(e.x * sign(vPlace.x) - vGaze.x, e.y - vGaze.y); float far = length(q), round_ = atan(q.y, q.x);
           float fibre = texture2D(uNoise, vec2(round_ * 0.9, far * 0.35)).g, vein = smoothstep(0.62, 0.8, texture2D(uNoise, e.xy * 0.55 + vGaze.z).b);
-          vec3 white = vec3(0.6, 0.565, 0.53) * mix(vec3(1.0), vec3(1.0, 0.72, 0.68), clamp(0.8 * smoothstep(0.65, 1.1, abs(e.x)) + 0.35 * vein, 0.0, 1.0));
+          vec3 white = vec3(0.4, 0.375, 0.35) * mix(vec3(1.0), vec3(1.0, 0.72, 0.68), clamp(0.8 * smoothstep(0.65, 1.1, abs(e.x)) + 0.35 * vein, 0.0, 1.0));
           vec3 ring = ink * (0.7 + 1.5 * fibre) * mix(1.5, 0.75, smoothstep(0.2, 0.44, far)) * (1.0 - 0.8 * smoothstep(0.39, 0.47, far));
-          ink = mix(ring, white, smoothstep(0.455, 0.5, far)); ink = mix(vec3(0.004), ink, smoothstep(0.165, 0.2, far));
-          gCavity *= mix(0.32, 1.0, smoothstep(0.46, 0.0, e.y)); ink *= mix(0.45, 1.0, smoothstep(0.42, 0.12, e.y)); gR = 0.05;
+          white = mix(white, vec3(0.42, 0.17, 0.14), corner); ink = mix(ring, white, smoothstep(0.455, 0.5, far)); ink = mix(vec3(0.004), ink, smoothstep(0.165, 0.2, far));
+          gCavity *= 0.72 * mix(0.32, 1.0, smoothstep(0.46, 0.0, e.y)) * mix(1.0, 0.45, smoothstep(0.55, 1.05, abs(e.x))); ink *= mix(0.45, 1.0, smoothstep(0.42, 0.12, e.y)); gR = 0.06;
         }
         else if (zone == ${Z('tooth')}) { ink = vec3(0.6, 0.54, 0.44) * smoothstep(0.03, 0.012, abs(vPlace.x)) * (0.12 + 0.88 * smoothstep(0.0, 0.3, vGaze.x)); gR = 0.2; }
         else if (zone == ${Z('mouth')}) { ink = vec3(0.03, 0.007, 0.007); gR = 0.6; }

@@ -22,4 +22,8 @@ The cars are based on models by **Daniel Zhabotinsky** ([Sketchfab](https://sket
 
 The files come from the public archive [Objaverse](https://objaverse.allenai.org/) (`art/fetch.py`).
 
-Everything else (people, trees, buildings, streets, surfaces, sounds) is made by this project's own scripts. Radio stations come from [Radio Browser](https://www.radio-browser.info/).
+## Heads
+
+All faces start from the **Human Base Meshes 1.4.1** by the **Blender Studio** ([download](https://www.blender.org/download/demo-files/)), public domain ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)). The realistic man and woman were joined into one head and reshaped into every person in the game, with their teeth. Skin, hair, brows, eyes and clothes are our own. The Blender Studio has nothing to do with this game and does not endorse it.
+
+Everything else (bodies, clothes, trees, buildings, streets, surfaces, sounds) is made by this project's own scripts. Radio stations come from [Radio Browser](https://www.radio-browser.info/).

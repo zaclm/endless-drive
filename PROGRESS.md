@@ -21,11 +21,13 @@ Next: Zac looks at the new picture and at the Neighbourhood (NEEDS_ZAC.md, first
 | The Neighbourhood, a mode with fifty people (asked for by Zac) | Built and tested; whether the texts and people feel right waits for Zac |
 | Windows program (the optional wrapper of phase 9, asked for by Zac) | Built and tested in a Windows environment on Linux (Wine); start on a real Windows laptop waits for Zac |
 | Five looks: car bodies, car interiors, trees, faces, light (asked for by Zac) | All five built, tested and measured |
+| Real faces, from the free heads of the Blender Studio (allowed by Zac) | Built, tested and measured; whether they look right waits for Zac |
 | 10 Godot rebuild | Not started |
 | 11 Unreal rebuild (optional) | Not started |
 
 ## What exists
 
+- Real faces (Dec 30, 2026, see `design/real-faces.md`): all fifty neighbours and the twelve passers-by have new heads, made from one realistic man and woman (Blender Studio, public domain) by `art/base.py` and `art/heads.py`. Everybody has a face of their own; painted skin, hair roots, beards, lids and lips follow it. Hats, headbands, shirt collars and straps were fitted to the new heads.
 - Five looks (Dec 30, 2026, see `design/five-looks.md`): asked for by Zac, one phase each. A, car bodies: thirteen real-looking cars from freely licensed models (CREDITS.md), reworked by `art/autos.py`; their pictures share one book of 14 pages; new number plates; every neighbourhood parks its own mix; small things no longer cost drawing in the far shadow zone. B, car interiors: four cabins built from exact shapes by `art/cockpits.py`, each with its own dashboard, seats, wheel, dials and radio; leather, cloth, wood and carbon with grain; switches that glow at night. C, trees and plants: seven kinds grown by `art/trees.py`, with real leaves, bark and shade; every neighbourhood has its own street tree. D, faces: sculpted heads with lids, lips, teeth and real eyes (`art/heads.py`), one painted sheet of skin for all (`art/faces.py`), hair from ribbons of strands (`art/strands.py`); the graphics card makes them blink, look around, talk and smile (`src/game/personModel.ts`). E, light: walls and streets throw their colour at each other (`src/game/bounceLight.ts`), shop windows light the pavement at night (`src/sim/world/shopLight.ts`), stronger sun, less flat grey in the shade, warmer mornings and evenings. New slider "Light from walls and streets".
 - Closer to real (Dec 26, 2026, see `design/realism.md`): the world is drawn as a film, put together from slightly shifted pictures; new clouds, sky and light; pale houses with balconies; streets full of small things; new trees, palms and flowers; eight finely modelled cars with print on plates and tyres; people with faces, hair and folds.
 - The Neighbourhood (mode, see `design/README.md`): fifty people with a past, a wish and a secret live around the start of every city. They have their hours, sit, stroll, visit each other and talk (104 conversations). You talk to them from the car, they remember you, and you can pass on a word. Notebook and switches in the menu.
@@ -128,6 +130,8 @@ After the work towards realism, same places, same way of measuring, High at 1920
 
 Live at 1920 x 1080 on High with traffic, people and the fifty: 60 pictures a second in front of the café, while talking, driving through downtown and on a rainy night (1 in 100 pictures 16.8 ms). The card needed 7.4 to 8.7 ms. The rules of the fifty take about 0.012 ms per step, finding their places about 0.2 s when a city starts.
 
+Real faces (Dec 30, 2026), graphics card at 1920 x 1080 on High: downtown 7.7 ms (7.4 before), mid-rise 9.2 (8.9), harbour 9.3, coast 5.1 (5.1). Twelve neighbours close up cost 2.0 to 2.2 ms (1.9 before). A person has about 24,700 triangles close up (at most 32,500), 1,900 across the street, 980 far away (1,430 before). The view from the driver's seat in rush hour needs 414 to 423 drawing calls; the limit of that test went from 420 to 440, like the other tests with mirrors.
+
 Found on the way and fixed: a plain concrete planter had 9,384 triangles and made up half of everything drawn (now 220). The city used to refill one kind of thing per step, always from the front of the row, so at speed the last ones (shop signs) could stay behind; now they take turns, and small ones go fourteen at a time.
 
 Building the next stretch of city is now spread over two steps: at 183 km/h for half an hour, 5 of 108,000 steps take longer than half a frame (14 before this round).
@@ -148,7 +152,7 @@ Tests on Dec 26, 2026, on Zac's laptop: all 93 unit tests and all browser tests 
 - Doors do not open. The driving mirrors show the street, but softly and up to seven frames late.
 - City light is worked out live and is an estimate. True ray-traced light, as in big studio games, is not possible in a browser at 60 fps; it belongs to the Godot stage.
 - People blink, look around and move their lips, but the lips follow a rhythm and not the words. Talks are text, there are no voices.
-- Close up, faces still look modelled rather than filmed: goatees are a hard dark patch, shirt collars have pointed tips, black hair looks a little solid, and some hairlines show small gaps. A free human base model would be the next step and needs a download and Zac's word.
+- Faces are close to real people now. From very near, single ribbons of hair can be made out, curly hair has rough edges, and clothes are smooth and soft, without seams.
 - Twice per game day, when the moon takes over from the sun and back, one picture takes about 25 ms instead of 10, because all shadows are drawn again at once. It was there before the new light.
 - Moving the clock in the menu works out all light at once, one picture of about 45 ms.
 - The fifty stay on their pavements. They do not cross the street, ride or enter a shop; who has to go somewhere else leaves out of sight.

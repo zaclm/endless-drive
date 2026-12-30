@@ -1,82 +1,118 @@
 """
-Heads: bone and flesh shaped after real measurements, lids that lie on the eyeball, lips that can part.
+Heads: one real head (base.py), mixed and shaped into everybody.
     python art/heads.py look [name ...]      check pictures in artifacts/art/shots
-Used by figures.py. Every head has its eyes and its mouth in the same place, so that the game can make
-all of them blink and talk with one rule (src/game/personModel.ts) and paint them with one sheet (faces.py).
+Used by figures.py. Every head has its eyes and its mouth in the same place, so that the game can make all of them
+blink and talk with one rule (src/game/personModel.ts). They are also wired the same way: every point knows where it
+lies on the shared head, so the painted skin (faces.py) follows each face, however wide its nose or full its lips.
 """
-import sys, os
+import sys, os, time
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from sculpt import *
+from base import EYE, BALL, mouth_line, normals, KEPT
 def side(p): return np.stack([np.abs(p[..., 0]), p[..., 1], p[..., 2]], -1)
-
-EYE = np.array([.0315, 1.654, .0722]); BALL = .0122
-def mouth_line(x): return 1.5865 + 2.4 * x * x - .0011 * np.exp(-(x / .0065) ** 2)
 def lids(x, big=1.):
-    """Upper and lower edge of the open eye, measured from the middle of the eyeball; x runs outwards."""
-    u = np.clip((x + .0004) / .0146, -1, 1); up = big * .0044 * np.clip(1 - np.abs(u + .10 * (1 - u * u)) ** 2.3, 0, 1) ** .72; low = -big * .0050 * np.clip(1 - np.abs(u - .12 * (1 - u * u)) ** 2.3, 0, 1) ** .80; return up, low
+    """Upper and lower edge of the open eye, measured from the middle of the eyeball; x runs outwards. The same curves are in the game."""
+    u = np.clip((x + .0003) / .0146, -1, 1); up = big * .0045 * np.clip(1 - np.abs(u) ** 2.3, 0, 1) ** 1.6 + .028 * x; low = -big * .0056 * np.clip(1 - np.abs(u - .30 * (1 - u * u)) ** 2.3, 0, 1) ** .44 + .028 * x; return up, low
 
+# The shared head -------------------------------------------------------------------------------------------
+class Base:
+    """Half a head (x from the middle outwards): the man, the woman, and in between the places everything is measured from."""
+    def __init__(self):
+        if not os.path.exists(KEPT): import base; base.make()
+        z = np.load(KEPT); self.man, self.woman, self.t, self.mid, self.deep = (z[k] for k in ('man', 'woman', 't', 'mid', 'deep')); self.U = (self.man + self.woman) / 2; self.slim = {}; self.teeth = z['tooth'], z['tooth_t'], z['tooth_n']
+        # The surface seen from outside: what hair, brows and beards lie on.
+        self.skin = ~self.deep & (self.U[:, 1] > 1.40)
+    def wires(self, n, closed=False):
+        """
+        Which points and triangles are left when half a head may have n triangles. Worked out once, the same for everybody.
+        Gives for each point its number on the shared head, the triangles, and how far it lies from that point. `closed`: for
+        the distance, one skin over mouth and eyes.
+        """
+        if (n, closed) not in self.slim:
+            kept = KEPT.replace('base.npz', f'base-{n}.npz'); fresh = os.path.exists(kept) and os.path.getmtime(kept) > max(os.path.getmtime(KEPT), os.path.getmtime(os.path.abspath(__file__)))
+            if not fresh:
+                from scipy.spatial import cKDTree
+                near = lambda v: (np.hypot(v[:, 0], v[:, 2] + .02) < .150) & (v[:, 1] > 1.40)
+                if closed:
+                    s = Look(); s._v = self.U; f = lambda p: np.minimum(skull(p, s)[0], np.linalg.norm(side(p) - EYE, axis=-1) - BALL + .0006); g = grow(f, (0, 1.4, -.125), (.115, 1.785, .135), .002, half=True, relax=1, axes=grid(.0036, .0065)); own = np.where(self.skin)[0]; tree = cKDTree(self.U[own]); d = tree.query(g.v)[0]; g = g.only((near(g.v) & ((d < .004) | (np.linalg.norm(g.v - EYE, axis=1) < .02)))[g.t].all(1)); g = thin(g, n, care=lambda v: care(v) ** .5, turns=400); i = own[tree.query(g.v)[1]]
+                else: g = thin(Mesh(self.U, self.t[near(self.U)[self.t].all(1)]), n, care=care, turns=400); d, i = cKDTree(self.U).query(g.v); assert d.max() < 3e-5
+                mine = f'{kept}.{os.getpid()}.npz'; np.savez(mine, i=i, t=g.t, off=g.v - self.U[i] if closed else 0 * g.v)
+                # Several people are made side by side: whoever is first keeps theirs, and they are all the same.
+                try: os.replace(mine, kept)
+                except PermissionError: os.remove(mine)
+            for again in range(40):
+                try: z = dict(np.load(kept)); break
+                except (PermissionError, EOFError, ValueError): time.sleep(.25)
+            self.slim[(n, closed)] = (z['i'], z['t'], z['off'])
+        return self.slim[(n, closed)]
+_base = None
+def base():
+    global _base; _base = _base or Base(); return _base
+def care(v):
+    """Where people look: lips and lids first, then the nose, the rest of the face, and hardly the scalp under the hair."""
+    X = np.abs(v[:, 0]); y, z = v[:, 1], v[:, 2]; at = lambda x0, y0, z0, r0, r1: ease(r1, r0, np.sqrt((X - x0) ** 2 + (y - y0) ** 2 + (z - z0) ** 2)); w = np.full(len(v), -1.3)
+    front = ease(.0, .035, z) * ease(1.515, 1.54, y) * ease(1.758, 1.735, y); w = w + 2.1 * front; w = np.maximum(w, .9 * ease(.066, .073, X) * ease(.05, .035, np.abs(y - 1.645)))
+    for x0, y0, z0, r0, r1, k in ((0, 1.5865, .100, .020, .034, 2.7), (.015, 1.5865, .096, .018, .032, 2.7), (EYE[0], EYE[1], .082, .015, .028, 2.8), (.028, 1.677, .088, .020, .034, 1.4), (.007, 1.618, .104, .018, .030, 2.1)): w = np.maximum(w, k * at(x0, y0, z0, r0, r1) - 1.2 * (1 - at(x0, y0, z0, r0, r1)))
+    return 10 ** w
+
+# Everybody's own head --------------------------------------------------------------------------------------
+def shaped(s):
+    """The points of the shared half head, moved to make one person. Eyes and the line between the lips stay where they are."""
+    if hasattr(s, '_v'): return s._v
+    b = base(); U = b.U; X, y, z = U.T; j = s.j; old = s.old; fat = np.clip((s.w - 1) * 2.2 + .55 * s.belly, -.45, 1.5); thin_ = max(0., -fat); fat = max(0., fat); g = lambda c, r: np.exp(-(((X - c[0]) / r[0]) ** 2 + ((y - c[1]) / r[1]) ** 2 + ((z - c[2]) / r[2]) ** 2)); n = normals(U, b.t); n[b.mid, 0] = 0
+    t = np.clip((.04 + .22 * j[21]) if s.man else (.93 + .22 * j[21]), -.10, 1.10); V = b.man * (1 - t) + b.woman * t; D = np.zeros_like(V); face = ease(-.02, .03, z)
+    def push(w, dx=0, dy=0, dz=0): D[:, 0] += w * dx; D[:, 1] += w * dy; D[:, 2] += w * dz
+    # Skull: broad or narrow, high or low, a steep or a sloping forehead.
+    push(ease(1.57, 1.64, y), X * .036 * j[0]); push(ease(1.700, 1.765, y), 0, .0055 * j[12]); push(ease(-.03, -.10, z) * ease(1.62, 1.68, y), 0, 0, -.0045 * j[13]); push(g((0, 1.712, .082), (.055, .024, .05)), 0, 0, .0036 * j[14])
+    # Cheekbones, jaw and chin.
+    push(g((.060, 1.632, .045), (.022, .024, .036)), .0040 * j[4], 0, .0020 * j[4]); push(g((.054, 1.580, .010), (.022, .028, .036)), .0062 * j[1] + .002 * (not s.man) * min(j[1], 0))
+    low = ease(1.577, 1.553, y) * ease(1.500, 1.530, y) * ease(.0, .04, z); push(low, 0, -.0062 * j[2]); push(g((0, 1.553, .093), (.026, .016, .035)), 0, 0, .0050 * j[3]); push(g((.014, 1.552, .088), (.016, .014, .03)), .0030 * j[9])
+    # The nose: its wings, its length, its bridge and its tip.
+    nw = .0018 * j[6] + .0040 * s.nose; wing = ease(.034, .020, X) * np.exp(-((y - 1.6175) / .0115) ** 2) * ease(.078, .092, z); push(wing * np.minimum(X / .0185, 1.15), nw); push(wing * ease(.013, 0, X), 0, 0, -.0016 * s.nose); push(g((0, 1.6215, .114), (.016, .013, .024)), 0, .0022 * j[7] - .0024 * old, .0044 * j[5] - .0028 * s.nose + .0010 * old)
+    ridge = np.exp(-(X / .0100) ** 2) * ease(1.622, 1.640, y) * ease(1.680, 1.660, y) * ease(.07, .085, z); push(ridge, 0, 0, .0028 * j[15] - .0032 * max(0, s.nose) - .0030 * s.lid); push(g((0, 1.641, .103), (.009, .008, .02)), 0, 0, .0022 * max(0, j[16]) * (1 - min(1, max(0, s.nose)))); push(g((.008, 1.640, .098), (.007, .018, .02)), .0011 * j[17] + .0012 * max(0, s.nose))
+    # Lips: full or fine, a wide or a narrow mouth.
+    line = mouth_line(np.minimum(X, .03)); full = .17 * j[8] + .42 * s.lips - .30 * old; reach = ease(.033, .022, X) * ease(.075, .085, z); near = np.exp(-(np.abs(y - line) / .0105) ** 3) * reach; push(near, 0, 0, .0046 * full); D[:, 1] += (y - line) * near * np.clip(full, -.45, .75) * .85; push(ease(.045, .022, X) * np.exp(-((y - 1.5865) / .020) ** 2) * ease(.06, .08, z), X / .0255 * .0019 * j[19])
+    # Brows and the bone under them.
+    push(g((.026, 1.6745, .088), (.024, .009, .03)), 0, 0, .0018 * j[10] - .0014 * s.lid); push(g((.028, 1.676, .086), (.026, .010, .03)), 0, .0022 * j[11] - .0016 * old)
+    # Weight: cheeks, jowls, a second chin, or hollow cheeks.
+    push(g((.047, 1.598, .055), (.026, .030, .044)), .0074 * fat - .0036 * thin_ - .0022 * old, 0, .0040 * fat - .0022 * thin_ - .0010 * old); push(g((.050, 1.572, .025), (.026, .030, .046)), .0066 * fat, -.0025 * fat, 0); under = np.exp(-((y - 1.531) / .022) ** 2) * ease(.062, .020, X) * ease(-.02, .04, z) * ease(.110, .070, z); push(under, 0, -.0085 * fat - .0020 * old, .0050 * fat); push(g((.034, 1.622, .080), (.014, .012, .025)), .0008 * fat, .0010 * fat, .0024 * fat)
+    # Age: the cheek slides down and folds beside nose and mouth, bags under the eyes, hollow temples, longer ears.
+    if old > 0:
+        push(g((.041, 1.562, .060), (.013, .014, .028)), .0028 * old, -.0044 * old, .0010 * old); push(g((.063, 1.678, .045), (.012, .018, .025)), -.0034 * old); push(g((.031, 1.6400, .083), (.011, .0038, .02)), 0, -.0006 * old, .0017 * old); push(g((.031, 1.6335, .083), (.013, .0030, .02)), 0, 0, -.0011 * old)
+        fold = np.interp(y, [1.580, 1.592, 1.606, 1.619, 1.627], [.0330, .0315, .0260, .0205, .0185]); w = ease(1.572, 1.590, y) * ease(1.630, 1.621, y) * ease(.055, .07, z); D += n * (w * (-.0020 * np.exp(-((X - fold) / .0022) ** 2) + .0018 * np.exp(-((X - fold - .0075) / .0055) ** 2)) * old)[:, None]; w = ease(1.555, 1.565, y) * ease(1.587, 1.577, y) * ease(.055, .07, z); D += n * (w * -.0012 * np.exp(-((X - .0275) / .0020) ** 2) * old)[:, None]
+    # Ears: small or large, close to the head or standing off.
+    ear = ease(.0015, .0080, bald(U)) * ease(.052, .040, np.abs(y - 1.645)) * ease(.030, .012, z) * ease(-.065, -.050, z) * ease(.060, .070, X); big = .07 * j[18] + .09 * old; D[:, 1] += (y - 1.650) * ear * big; D[:, 2] += (z + .005) * ear * big; push(ear * ease(.02, -.03, z), .0040 * j[20])
+    # The neck follows the weight.
+    neck = ease(1.565, 1.505, y) * ease(1.425, 1.450, y) * ease(.105, .065, np.hypot(X, z + .02)); k = -1 + (.74 + .26 * s.w) + .13 * fat; D[:, 0] += X * neck * k; D[:, 2] += (z + .022) * neck * k
+    if old > 0: push(np.exp(-((X - .012) / .0045) ** 2) * ease(1.455, 1.475, y) * ease(1.532, 1.512, y) * ease(.0, .015, z), 0, 0, .0011 * old)
+    # The neck stands straighter than on the original, over the shoulders our clothes are cut for.
+    push(ease(1.565, 1.470, y) * ease(.080, .045, z), 0, 0, .042)
+    # Eyes keep their place, whatever happens around them.
+    e = U - EYE; r = np.linalg.norm(e * [1, 1.15, .7], axis=1); D *= ease(.0125, .030, r)[:, None]; D[:, 1] *= ease(.0, .0045, np.abs(y - line) + ease(.028, .036, X) * .01 + ease(.075, .06, z) * .01); V = V + D; ex, ey, ez = (V - EYE).T; ring = ease(.026, .015, np.linalg.norm(V - EYE, axis=1)) * (ez > -.002)
+    # Lids: slanted, or with a fold that hides the crease.
+    V[:, 1] += ring * (.045 * s.tilt + .05 * (j[22] if s.man else j[22] + .5)) * ex; above = np.exp(-((ey - .0088) / .0040) ** 2) * ease(.022, .013, np.abs(ex)) * (ez > .002); sag = max(s.lid, .55 * old); V[:, 2] += above * .0026 * sag; V[:, 1] -= above * .0007 * sag * ease(.0052, .0075, ey); inner = np.exp(-(((ex + .0125) / .0045) ** 2 + ((ey + .0005) / .0050) ** 2)) * (ez > .002); V[:, 2] += inner * .0016 * s.lid
+    e = V - EYE; r = np.linalg.norm(e, axis=1); V += e / np.maximum(r, 1e-6)[:, None] * (np.maximum(BALL + .00025 - r, 0) * (e[:, 2] > .001))[:, None]; V[b.mid, 0] = 0; V[~b.mid, 0] = np.maximum(V[~b.mid, 0], 1e-5); s._v = V; return V
 def skull(p, s):
-    """Distance to the skin. Second: distance to the red of the lips."""
-    from sculpt import join as join_, carve as carve_
-    join = lambda a, b, k: join_(a, b, k * 2.3); carve = lambda a, b, k: carve_(a, b, k * 2.3)
-    m = side(p); X, y, z = v3(m); j = s.j; man = s.man; fat = max(0., s.w - 1) * 1.6 + .55 * s.belly; thin_ = max(0., 1 - s.w); old = s.old; g = lambda a, b: a if man else b
-    # Bone.
-    d = join(ball(p, (0, 1.697, -.016), (.0730 + .001 * j[0], .0790, .0885)), ball(p, (0, 1.703, .020), (.0570, .060, .0690 + g(0, .0015))), .034)
-    d = join(d, ball(p, (0, 1.637, .028), (.0570 + .0016 * j[0] + .004 * fat, .076, .0600)), .035)
-    d = join(d, ball(m, (.0465 + .001 * j[4], 1.6335 + .0025 * j[4], .0510), (.0170, .0130, .0215 + .0012 * j[4])), .016)
-    d = join(d, rod(m, (.0560, 1.6375, .040), (.0665, 1.6440, -.002), .0050, .0045), .014)
-    wide = g(.0498, .0432) + .0030 * j[1] + .008 * fat
-    d = join(d, rod(m, (wide + .0065, 1.632, .000), (wide, 1.588, .007), .0100, .0105), .018); d = join(d, rod(m, (wide - .001, 1.586, .009), (.0175, 1.5575, .0745), .0105, .0095), .016)
-    chin = (0, 1.5575 - .0022 * j[2], .0775 + .0022 * j[3]); d = join(d, ball(p, chin, (g(.0205, .0155) + .0018 * j[1], .0140, .0155)), .012)
-    if man and j[2] > .3: d = carve(d, rod(p, (0, 1.563, .0985), (0, 1.548, .0965), .0008), .006)
-    # Flesh.
-    d = join(d, ball(m, (.0350, 1.6050, .0500 - .003 * thin_), (g(.0225, .0215) + .008 * fat, .0270 + .006 * fat, .0240 + .006 * fat)), .017); d = join(d, ball(p, (0, 1.5935, .0705), (.0290, .0240, .0265)), .011)
-    if fat > .1: d = join(d, ball(p, (0, 1.551 - .006 * fat, .026), (.043 + .010 * fat, .022 + .010 * fat, .046)), .026)
-    d = carve(d, ball(m, (.0850, 1.6880, .0480), (.0130, .0260, .0300)), .022)
-    # Brow, socket, bridge.
-    d = join(d, rod(m, (.0075, 1.6745, .0835), (.0360, 1.6790, .0725), g(.0068, .0046), g(.0064, .0044)), .014); d = join(d, rod(m, (.0380, 1.6785, .0710), (.0530, 1.6620, .0510), g(.0058, .0048), .0052), .013)
-    e = m - EYE; ex, ey, ez = v3(e); d = carve(d, ball(m, EYE + [.0005, .0010, .0180], (.0190, .0120, .0120)), .007); d = carve(d, ball(m, (.0170, 1.6570, .0890), (.0050, .0075, .0055)), .006)
-    nw = .0014 * j[6] + s.nose * .0030; tip = .1105 + .0028 * j[5] + g(.0012, -.0010); ty = 1.6235 + .0016 * j[7] + g(0, .0010); hump = .0011 * j[15] * g(1, .5)
-    d = join(d, rod(p, (0, 1.6700, .0858), (0, 1.6520, .0962 + hump), .0050 + .2 * nw, .0052 + .3 * nw), .0070); d = join(d, rod(p, (0, 1.6520, .0962 + hump), (0, ty + .004, tip - .0030), .0052 + .3 * nw, .0068 + .5 * nw), .0062)
-    d = join(d, ball(p, (0, ty, tip), (.0080 + .7 * nw, .0074, .0080)), .0045); d = join(d, ball(m, (.0044 + .4 * nw, ty - .0004, tip + .0004), (.0048, .0054, .0058)), .0026)
-    al = .0106 + nw + g(.0010, 0); d = join(d, ball(m, (al, 1.6202, .0958), (.0056 + .2 * nw, .0074, .0104)), .0040); d = join(d, rod(p, (0, ty - .0046, tip - .002), (0, 1.6130, .0975), .0028, .0036), .0034)
-    d = carve(d, ball(turned(m, (.0064 + .8 * nw, 1.6136, .1020), -.35, 1), (0, 0, 0), (.0031 + .3 * nw, .0050, .0064)), .0012); d = carve(d, rod(m, (al + .0046, 1.6266, .0945), (al + .0056, 1.6140, .0915), .0008), .0028)
-    # Folds from the nose to the mouth, under the eyes and on the forehead: a hint when young, clear with age.
-    d = carve(d, rod(m, (al + .0065, 1.6170, .0935), (.0330, 1.5880, .0775), .0003 + .0013 * old), .010); d = carve(d, rod(m, (.0205, 1.6420, .0860), (.0400, 1.6385, .0745), .0002 + .0012 * old), .008)
-    if old > .3: d = carve(d, rod(m, (.0290, 1.5830, .0800), (.0275, 1.5630, .0745), .0002 * old), .009)
-    # Mouth.
-    full = (g(.0036, .0047) + .0008 * j[8]) * (1 + .38 * s.lips) * (1 - .22 * old); mw = .0248
-    d = carve(d, rod(p, (0, 1.6095, .1012), (0, 1.6000, .1025), .0010), .0035)
-    top = join(ball(m, (.0070, 1.5905 + .16 * full, .0925), (.0125, full, .0078)), ball(p, (0, 1.5888, .0942), (.0056, full * .84, .0074)), .0016); top = join(top, rod(m, (.0110, 1.5898, .0925), (mw - .0008, 1.5880, .0812), full * .70, .0011), .004)
-    low = join(ball(m, (.0060, 1.5812 - .10 * full, .0915), (.0135, full * 1.13, .0080)), rod(m, (.0105, 1.5820, .0905), (mw - .0008, 1.5868, .0808), full * .74, .0011), .004); lip = np.minimum(top, low)
-    d = join(d, top, .0028); d = join(d, low, .0032); d = carve(d, ball(p, (0, 1.5700, .0990), (.0190, .0040, .0080)), .006); d = carve(d, ball(m, (mw + .0022, 1.5880, .0815), (.0022, .0036, .0034)), .0050)
-    line = mouth_line(X); slit = np.maximum(np.abs(y - line) - .0004, np.maximum(X - mw, .0935 - 13 * X * X - z)); d = carve(d, slit, .0014)
-    # Lids: skin over the eyeball, open like an almond, with the crease above.
-    tilt = .035 + .05 * s.tilt; yy = ey - tilt * ex; r = np.linalg.norm(e, axis=-1); up, lo = lids(ex, g(.97, 1.10) + .07 * j[16]); shell = join(r - (BALL + .0025), ball(m, EYE + [-.0135, -.0006, .0040], (.0060, .0040, .0050)), .004)
-    d = join(d, shell, .0040); crease = np.abs(r - .0164) ; arc = np.abs(yy - (.0098 - 34 * (ex + .0005) ** 2 - .0012 * old)) ; d = carve(d, np.maximum(np.hypot(arc, np.maximum(np.abs(ez - .0085) - .008, 0)) - .0004, np.abs(ex) - .0150), .0016 * (1 - .75 * s.lid)) if s.lid < .95 else d
-    if s.lid > .3: d = join(d, rod(m, EYE + [-.0135, .0062, .0100], EYE + [.0120, .0085, .0070], .0022, .0030), .006)
-    if old > .3: d = join(d, ball(m, EYE + [.002, -.0125, .0075], (.0110, .0040 * old, .0060)), .005)
-    slot = np.maximum(np.maximum(yy - up, lo - yy) * .85, np.maximum(-ez, np.abs(ex + .0004) - .0146)); d = carve(d, slot, .0005); d = np.maximum(d, -(r - BALL + .0002))
-    # Ears.
-    q = turned(turned(m, (.0735, 1.6440, -.0090), -.20, 0), (0, 0, 0), .42, 1); qx, qy, qz = v3(q); rim = np.hypot(np.hypot(qy / 1.62, qz * 1.0 + .06 * qy) - .0158, (qx - .0045) * .95) - .0031
-    ear = ball(q, (.0020, 0, 0), (.0042, .0290, .0170)); ear = carve_(ear, ball(q, (.0095, .0010, .0035), (.0070, .0175, .0105)), .003); ear = join_(ear, np.maximum(rim, -.024 - qy), .0022); ear = join_(ear, rod(q, (.0058, .0150, -.0050), (.0058, -.0090, -.0070), .0021, .0024), .003); ear = join_(ear, ball(q, (.0025, -.0265, .0045), (.0042, .0082, .0070)), .005); ear = join_(ear, ball(q, (.0048, -.0035, .0145), (.0032, .0052, .0036)), .004)
-    d = join_(d, ear, .0060)
-    # Neck: the two cords that run to the breastbone, the larynx, and the slope to the shoulders.
-    nk = g(.0490, .0385) * (.72 + .28 * s.w) + .010 * fat; d = join(d, rod(p, (0, 1.40, -.0200), (0, 1.590, -.0170), nk * 1.06, nk * .98), .022)
-    d = join(d, rod(m, (.0110, 1.4350, .0300), (.0560, 1.6050, -.0220), g(.0068, .0050), g(.0090, .0070)), .011); d = join(d, rod(m, (.0130, 1.5450, -.0420), (.1150, 1.4240, -.0300), g(.0200, .0150), g(.0240, .0190)), .015)
-    if man: d = join(d, ball(p, (0, 1.5050, .0290), (.0080, .0110, .0085)), .010)
-    d = carve(d, ball(p, (0, 1.4430, .0460), (.0110, .0090, .0110)), .012)
-    if old > .2: d = d + .00035 * old * np.sin((y - 1.705) * 760 + 2.5 * np.cos(X * 60) + 1.2 * np.sin(p[..., 0] * 95 + 9 * y)) * bump(y - 1.715, .017) * ease(.05, .08, z) + .0004 * old * np.sin(np.arctan2(ey, ex) * 11) * bump(np.hypot(ex - .021, ey) - .002, .008)
-    return d, lip
+    """Distance to the skin of one person, from the nearest points of it."""
+    if not hasattr(s, '_near'):
+        from scipy.spatial import cKDTree
+        b = base(); V = shaped(s); n = normals(V, b.t); n[b.mid, 0] = 0; n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-12; s._near = (cKDTree(V[b.skin]), V[b.skin], n[b.skin])
+    tree, V, n = s._near; m = side(np.asarray(p, float)); q = m.reshape(-1, 3); d, i = tree.query(q, k=4); w = 1 / (d * d + 1e-8); w /= w.sum(1, keepdims=True); a = q[:, None] - V[i]; flat = ((a * n[i]).sum(-1) * w).sum(1); off = np.sqrt(np.maximum(d[:, 0] ** 2 - flat ** 2, 0)); out = np.sign(flat) * np.hypot(flat, np.maximum(off - .0016, 0)); return out.reshape(m.shape[:-1]), None
+def sheet_place(p):
+    """Where a point lies on the sheet of skin, 0..1 from the left and from the top. The same rule is in the game."""
+    return np.stack([.5 + np.arctan2(p[:, 0], p[:, 2] + .035) / 2.6, (1.78 - p[:, 1]) / .28], 1)
+def notes(U, V, dense):
+    """What the skin tells the game: how far each point has moved on the sheet from where the shared head has it, and how dense hair grows there."""
+    d = sheet_place(U) - sheet_place(V); turn = 2 * np.pi / 2.6; d[:, 0] = (d[:, 0] + turn / 2) % turn - turn / 2; return np.concatenate([np.clip(np.round(d / .10 * 254 + 128), 1, 255), np.round(np.clip(dense, 0, 1) * 255)[:, None], np.zeros((len(U), 1))], 1).astype(np.uint8)
 
 def grid(fine, coarse=.0040):
     """Places for the grid of a head: close together over the face, wide apart behind it. One half, from the middle outwards."""
     def line(*parts): out = [parts[0][0]]; [out.extend(np.arange(out[-1] + h, b, h)) for a, b, h in parts]; return np.array(out)
     return line((-fine / 2, .056, fine), (.056, .086, fine * 1.7), (.086, .119, coarse)), line((1.40, 1.56, coarse), (1.56, 1.69, fine), (1.69, 1.787, coarse)), line((-.125, .048, coarse * .8), (.048, .126, fine), (.126, .135, coarse))
 def bald(p):
-    """The skull without face and ears: what hair grows on."""
-    return join(ball(p, (0, 1.697, -.016), (.0730, .0790, .0885)), ball(p, (0, 1.703, .020), (.0570, .060, .0700)), .078)
+    """The skull without face and ears: what hair grows on and hats sit on."""
+    return join(ball(p, (0, 1.6936, -.0295), (.0709, .0620, .0631)), ball(p, (0, 1.6684, .0203), (.0695, .0829, .0755)), .078)
 def strip(mid, wide, up, u=(0, 1), v=(0, 1), tone=.5, m=0, round_=0.):
     """A ribbon along a line of points. `wide`: half its width as arrows, `up`: where it looks, `round_`: how much it catches light like a round lock. Carries its place on the sheet of strands."""
     k = len(mid); a = np.stack([mid - wide, mid + wide], 1).reshape(-1, 3); side_ = wide / (np.linalg.norm(wide, axis=1, keepdims=True) + 1e-9) * round_; q = np.arange(k - 1)[:, None] * 2; t = np.concatenate([q + [0, 1, 3], q + [0, 3, 2]]); N = np.stack([up - side_, up + side_], 1).reshape(-1, 3); g = Mesh(a, t, N / (np.linalg.norm(N, axis=1, keepdims=True) + 1e-9), m)
@@ -86,12 +122,6 @@ def facing(g, both=False):
     c = g.v[g.t]; wrong = (np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0]) * g.n[g.t].sum(1)).sum(1) < 0; g.t = np.where(wrong[:, None], g.t[:, ::-1], g.t)
     if both: k = len(g.v); h = g.h; q = Mesh(np.concatenate([g.v, g.v]), np.concatenate([g.t, g.t[:, ::-1] + k]), np.concatenate([g.n, g.n]), np.concatenate([g.m, g.m])); q.h = np.concatenate([h, h]); q.near = True; return q
     return g
-def care(v):
-    """Where people look: lips and lids first, then the nose, the rest of the face, and hardly the scalp under the hair."""
-    X = np.abs(v[:, 0]); y, z = v[:, 1], v[:, 2]; at = lambda x0, y0, z0, r0, r1: ease(r1, r0, np.sqrt((X - x0) ** 2 + (y - y0) ** 2 + (z - z0) ** 2)); w = np.full(len(v), -1.2)
-    front = ease(.0, .035, z) * ease(1.515, 1.54, y) * ease(1.735, 1.71, y); w = w + 2.0 * front; w = np.maximum(w, .9 * ease(.063, .070, X) * ease(.05, .035, np.abs(y - 1.645)))
-    for x0, y0, z0, r0, r1, k in ((0, 1.5865, .094, .024, .036, 2.7), (.013, 1.5865, .090, .020, .034, 2.7), (*EYE, .021, .034, 2.0), (.030, 1.677, .086, .020, .034, 1.5), (.006, 1.618, .098, .018, .030, 1.9)): w = np.maximum(w, k * at(x0, y0, z0, r0, r1) - 1.2 * (1 - at(x0, y0, z0, r0, r1)))
-    return 10 ** w
 def ribbons(parts):
     parts = [q for q in parts if q is not None]; g = together(parts); g.h = np.concatenate([q.h for q in parts]); g.near = True; return g
 def on_skin(s, p, gap, turns=14):
@@ -101,38 +131,51 @@ def on_skin(s, p, gap, turns=14):
 # Where the ribbons lie on the sheet of strands (strands.py): six locks side by side, then brows and lashes.
 LOCK = [(k * .125 + .004, (k + 1) * .125 - .004) for k in range(6)]; BROW = ((.755, .995), (.200, .045)); LASH = ((.755, .995), (.977, .775))
 def brow_ribbon(s, x, n=10):
-    """A brow lies on the skin as a ribbon of drawn hairs."""
-    from figures import S
-    k = np.linspace(0, 1, n); high = 1.6735 + .0018 * s.j[11] + (.0012 if not s.man else 0); arch = (.0050 if s.man else .0072) + .0014 * s.j[18]; line = np.stack([.0105 + .0415 * k, high + arch * np.sin(np.pi * np.clip(k * .80 + .02, 0, 1)) ** 1.1 - .0052 * k ** 3, .1 - .03 * k], 1); line, nn = on_skin(s, line, .0013); d = np.gradient(line, axis=0); d /= np.linalg.norm(d, axis=1, keepdims=True); w = np.cross(nn, d); w *= np.sign(w[:, 1:2]); thick = (.0068 if s.man else .0050) * (1 + .22 * s.j[10] + .15 * s.old * s.man) * (1 - .45 * k ** 2) * (1 if n > 4 else .6)
+    """A brow lies on the skin as a ribbon of drawn hairs; the skin under it is darkened too (`roots` in figures.py)."""
+    from figures import S, brow_line
+    k = np.linspace(0, 1, n); line, thick = brow_line(s, n); line, nn = on_skin(s, line, .0012); d = np.gradient(line, axis=0); d /= np.linalg.norm(d, axis=1, keepdims=True); w = np.cross(nn, d); w *= np.sign(w[:, 1:2]); thick = thick * (1.12 if n > 4 else .6)
     g = strip(line, w * thick[:, None], nn, u=BROW[1], v=BROW[0], tone=.5, m=S['brow']); g.h[:, :2] = g.h[:, [1, 0]]; a = g.v
-    for _ in range(2): a = on_skin(s, a, .0014 if n > 4 else .0022)[0]
+    for _ in range(2): a = on_skin(s, a, .0012 if n > 4 else .0022)[0]
     g.v = a * [x, 1, 1]; g.n = g.n * [x, 1, 1]; return facing(g)
+def lid_edge(s, xs):
+    """Where the upper lid of one person ends in front of the eyeball."""
+    e = shaped(s) - EYE; r = np.linalg.norm(e, axis=1); up, low = lids(e[:, 0]); q = e[(r < .0152) & (e[:, 2] > .001) & (e[:, 1] > (up + low) / 2) & (np.abs(e[:, 0]) < .0145)]; y = np.array([(q[np.abs(q[:, 0] - x) < .0011][:, 1].min() if (np.abs(q[:, 0] - x) < .0011).any() else np.nan) for x in xs]); ok = np.isfinite(y); y = np.interp(xs, xs[ok], y[ok]); return np.convolve(np.r_[y[0], y, y[-1]], [.25, .5, .25], 'valid')
+def skin(s, n, closed=False):
+    """The head as a mesh of n triangles, both sides, with a place on the sheet of skin for every point."""
+    from figures import S
+    b = base(); i, t, off = b.wires(n // 2, closed); V = shaped(s); N = normals(V, b.t); N[b.mid, 0] = 0; v, nn, U = V[i] + off, N[i], b.U[i] + off; mid = U[:, 0] < 1e-6
+    # The two lips never share a height, or the mouth could not open.
+    line = mouth_line(v[:, 0]); close = (np.abs(v[:, 1] - line) < .0022) & (v[:, 0] < .0250) & (v[:, 2] > .078); upper = np.where(np.abs(nn[:, 1]) > .25, nn[:, 1] < 0, v[:, 1] > line); v[:, 1] = np.where(close, np.where(upper, np.maximum(v[:, 1], line + .00012), np.minimum(v[:, 1], line - .00012)), v[:, 1])
+    # Shoulders lie under the clothes.
+    if hasattr(s, 'wide'):
+        from figures import trunk
+        r = np.hypot(v[:, 0], v[:, 2] + .02); top = 1.474 + .071 * ease(.030, -.010, v[:, 2]); w = ease(.054, .080, r) * ease(0, -.040, v[:, 1] - top); deep = .0160 if s.top in ('dress', 'gown', 'tank') else .0045; f = lambda p: trunk(s, p, 0.)
+        for _ in range(6): g, l = slope(f, v, .003); v = v - g / np.maximum(l, .3) * (np.maximum(f(v) + deep, 0) * w)[:, None]
+        v[mid, 0] = 0
+    k = len(v); other = np.where(mid, np.arange(k), k + np.arange(k)); P = np.concatenate([v, v * [-1, 1, 1]]); T = np.concatenate([t, other[t][:, ::-1]]); Q = np.concatenate([nn, nn * [-1, 1, 1]]); W = np.concatenate([U, U * [-1, 1, 1]])
+    # No two sides of a face are the same.
+    a = s.r.normal(size=(6, 3)); x, y, z = P.T; calm = ease(.018, .034, np.linalg.norm(side(P) - EYE, axis=1)) * ease(.004, .02, np.hypot(np.maximum(np.abs(x) - .025, 0), y - 1.5865)) * ease(1.52, 1.56, y); P = P + ((.00045 * sum(np.sin(36 * (j + 1) * x + 29 * y * (j + 1) + 5 * a[j, 0])[:, None] * a[j] for j in range(3))) + np.stack([.0009 * a[3, 0] * np.exp(-((y - 1.62) / .03) ** 2) * ease(.05, .10, z), .0008 * a[4, 1] * np.sign(x) * ease(.004, .02, np.abs(x)) * np.exp(-((y - 1.678) / .012) ** 2), 0 * x], 1)) * calm[:, None]
+    g = Mesh(P, T, Q, S['skin']); from figures import roots; h = notes(W, P, roots(s, P, Q)); used, inv = np.unique(T, return_inverse=True); g = Mesh(P[used], inv.reshape(-1, 3), Q[used], S['skin']); g.h = h[used]; return g
 def head(s, n=11000):
     """Skin with a mouth that can open, eyeballs, teeth, tongue, brows and lashes."""
     from figures import S
-    f = lambda p: skull(p, s)[0]; m = grow(f, (0, 1.4, -.125), (.115, 1.785, .135), .002, half=True, relax=1, e=.0006, axes=grid(.0013)); m.m[:] = S['skin']
-    m = cut(m, lambda v: np.where(v[:, 2] > .074, skull(v, s)[1] - .0006, 1.), S['lip']); inside = lambda v: (v[:, 0] < .0250) & (v[:, 2] > .074)
-    low = cut(Mesh(m.v, m.t, m.n, m.m), lambda v: np.where(inside(v), v[:, 1] - mouth_line(v[:, 0]), 1.), 99)
-    # Which triangles belong to the lower lip: those cut off below the line, kept apart by a number of their own while the mesh is thinned.
-    c = low.v[low.t].mean(1); near = low.m == 99; red = skull(c, s)[1] < .0006; low.m = np.where(near, np.where(red, 41, 40), low.m); m = thin(low, n // 2, care=care)
-    seam = np.zeros(len(m.v), int); lower = m.m >= 40; a = np.unique(m.t[lower]); b = np.unique(m.t[~lower]); both = np.intersect1d(a, b); both = both[np.abs(m.v[both, 1] - mouth_line(m.v[both, 0])) < 2e-4]
-    copy = np.arange(len(m.v)); copy[both] = len(m.v) + np.arange(len(both)); v = np.concatenate([m.v, m.v[both] - [0, .00012, 0]]); v[both, 1] += .00012; t = m.t.copy(); t[lower] = copy[t[lower]]; m = Mesh(v, t, np.concatenate([m.n, m.n[both]]), np.where(m.m == 40, S['skin'], np.where(m.m == 41, S['lip'], m.m)))
-    # No two faces are the same on both sides.
-    q = m.mirrored(); m = weld(together([m, q])); k = s.r.normal(size=(5, 3)); x, y, z = m.v.T; calm = ease(.018, .034, np.linalg.norm(side(m.v) - EYE, axis=1)) * ease(.004, .02, np.hypot(np.maximum(np.abs(x) - .025, 0), y - 1.5865)); m.v = m.v + (.00042 * sum(np.sin(40 * (i + 1) * x + 31 * y * (i + 1) + 5 * k[i, 0])[:, None] * k[i] for i in range(3)) * (calm * ease(1.52, 1.56, y) * ease(1.672, 1.652, y))[:, None]); m.near = True; out = [m]
+    m = skin(s, n); m.near = True; out = [m]
     # Eyeballs: the game paints iris and pupil on them.
     for x in (-1, 1):
         a = np.array([1.9, 1.5, 1.2, .95, .72, .5, .3, .14, 0]); g = lathe(np.stack([np.cos(a) * BALL, np.sin(a) * BALL], 1), 18, axis=2, m=S['iris'])
         if (g.n[:, 2] * g.v[:, 2]).sum() < 0: g = Mesh(g.v, g.t[:, ::-1], -g.n, g.m)
-        g.n = g.v / BALL; out.append(g.moved(EYE * [x, 1, 1]))
-        big = (.97 if s.man else 1.10) + .07 * s.j[16]; u = np.linspace(-.0138, .0136, 11); up = lids(u, big)[0] + (.035 + .05 * s.tilt) * u; R_ = BALL + .0022; zz = np.sqrt(np.maximum(R_ ** 2 - u ** 2 - up ** 2, 1e-7)); root = np.stack([u, up, zz], 1); long = (.0044 if s.man else .0074) * (1 + .15 * s.j[17]) * (.55 + .45 * np.sin(np.linspace(.35, 2.9, 11))); way = np.stack([u * 38, .38 + 0 * u, 1.0 + 0 * u], 1); way /= np.linalg.norm(way, axis=1, keepdims=True); tip = root + way * long[:, None] + np.stack([0 * u, long * .30, 0 * u], 1)
+        g.n = g.v / BALL; g = g.moved(EYE * [x, 1, 1]); g.near = True; out.append(g)
+        # The slit between the lids is wider than the eyeball: soft tissue closes its corners.
+        a = np.arange(20) / 20 * 2 * np.pi; r = lambda k, z: np.stack([np.cos(a) * k, np.sin(a) * k * .8, z + 0 * a], 1); k = np.arange(20); q = np.roll(k, -1); g = Mesh(np.concatenate([r(BALL * .93, .0044), r(.0150, .0018)]) * [x, 1, 1] + EYE * [x, 1, 1], np.concatenate([np.stack([k, k + 20, q + 20], 1), np.stack([k, q + 20, q], 1)])[:, ::x], np.tile([0., 0, 1], (40, 1)), S['iris']); g.near = True; out.append(g)
+        u = np.linspace(-.0110, .0122, 11); up = lid_edge(s, u) + .0003; R_ = BALL + .0016; zz = np.sqrt(np.maximum(R_ ** 2 - u ** 2 - up ** 2, 1e-7)); root = np.stack([u, up, zz], 1); long = (.0044 if s.man else .0074) * (1 + .15 * s.j[17]) * (.55 + .45 * np.sin(np.linspace(.35, 2.9, 11))); way = np.stack([u * 38, .38 + 0 * u, 1.0 + 0 * u], 1); way /= np.linalg.norm(way, axis=1, keepdims=True); tip = root + way * long[:, None] + np.stack([0 * u, long * .30, 0 * u], 1)
         mid, half = (root + tip) / 2, (tip - root) / 2; g = strip(mid, half, np.stack([0 * u, 0 * u + 1, 0 * u + .3], 1), u=(LASH[1][0], LASH[1][1]), v=LASH[0], tone=.2, m=S['lash']); g.h[:, :2] = g.h[:, [1, 0]]; g.v = g.v * [x, 1, 1] + EYE * [x, 1, 1]; g.n = g.n * [x, 1, 1]; out.append(facing(g, True))
         out.append(brow_ribbon(s, x))
     # Behind the lips.
     a = np.linspace(-1.05, 1.05, 13); arc = lambda R, z0, y0, y1, m: (lambda g: g)(Mesh(np.concatenate([np.stack([np.sin(a) * R, 0 * a + y, z0 + np.cos(a) * R * 1.05], 1) for y in (y0, y1)]), np.concatenate([np.stack([np.arange(12), np.arange(12) + 1, np.arange(12) + 14], 1), np.stack([np.arange(12), np.arange(12) + 14, np.arange(12) + 13], 1)]), np.tile(np.stack([np.sin(a), 0 * a, np.cos(a)], 1), (2, 1)), m))
-    for g in (arc(.0225, .0660, 1.5846, 1.5945, S['tooth']), arc(.0208, .0655, 1.5745, 1.5832, S['tooth']), arc(.0265, .0520, 1.5650, 1.6050, S['mouth'])): g.near = True; out.append(g)
-    g = grow(lambda p: ball(p, (0, 1.5765, .0710), (.0150, .0042, .0145)), (-.02, 1.57, .05), (.02, 1.583, .09), .0035, relax=1); g.m[:] = S['tongue']; g = thin(g, 90); g.near = True; out.append(g)
-    # From across the street: one closed skin with the red of the lips, plain eyes and brows.
-    q = grow(f, (0, 1.4, -.125), (.115, 1.785, .135), .002, half=True, relax=1, axes=grid(.0036, .0065)); q.m[:] = S['skin']; q = cut(q, lambda v: np.where(v[:, 2] > .074, skull(v, s)[1] - .0006, 1.), S['lip']); q = thin(q, 800, care=lambda v: care(v) ** .5); q = weld(together([q, q.mirrored()])); q.far = True; out.append(q)
+    for g in (Mesh(*base().teeth, S['tooth']), arc(.0265, .0560, 1.5650, 1.6050, S['mouth'])): g.near = True; out.append(g)
+    g = grow(lambda p: ball(p, (0, 1.5765, .0745), (.0150, .0042, .0145)), (-.02, 1.57, .054), (.02, 1.583, .094), .0035, relax=1); g.m[:] = S['tongue']; g = thin(g, 90); g.near = True; out.append(g)
+    # From across the street: the same head with fewer points, and plain eyes and brows.
+    q = skin(s, 800, True); q.far = True; out.append(q)
     for x in (-1, 1):
         a = np.array([1.3, .85, .42, 0]); g = lathe(np.stack([np.cos(a) * BALL, np.sin(a) * BALL], 1), 8, axis=2, m=S['iris']); g = g if (g.n[:, 2] * g.v[:, 2]).sum() > 0 else Mesh(g.v, g.t[:, ::-1], -g.n, g.m); g.n = g.v / BALL; g = g.moved(EYE * [x, 1, 1]); g.far = True; out.append(g)
         g = Mesh(*(lambda b: (b.v, b.t, b.n, b.m))(brow_ribbon(s, x, 4))); g.far = True; out.append(g)
@@ -142,17 +185,3 @@ class Look:
     """Just enough of a person to look at a head."""
     def __init__(self, **k): self.__dict__.update(dict(man=True, w=1., belly=0., old=0., nose=0., lips=0., tilt=0., lid=0., j=np.zeros(24)), **k)
 LOOKS = {'man': {}, 'woman': dict(man=False), 'old': dict(old=1., j=np.r_[.3, .5, -.4, .5, .2, .8, .5, -.8, -.6, .2, 0, 0, 0, 0, 0, .9, np.zeros(8)]), 'kofi': dict(nose=1.1, lips=1., j=np.r_[.5, .6, .2, .1, .6, -.5, .6, .2, np.zeros(16)]), 'mei': dict(man=False, lid=.7, tilt=1., nose=.35, lips=.1, j=np.r_[.5, .2, .4, -.4, .6, -.9, 0, 0, np.zeros(16)]), 'round': dict(man=True, w=1.3, belly=.8, old=.5)}
-def look(names):
-    import bpy, pack, time
-    from mathutils import Vector
-    for n in names:
-        t = time.time(); s = Look(**LOOKS[n]); m = grow(lambda p: skull(p, s)[0], (0, 1.4, -.125), (.115, 1.785, .135), .002, half=True, relax=1, e=.0005, axes=grid(.0011)); eyes = [lathe([(np.cos(a) * BALL, np.sin(a) * BALL) for a in np.linspace(np.pi, 0, 24)], 32, axis=2).moved(EYE * [x, 1, 1]) for x in (-1, 1)]; print(n, len(m.t), round(time.time() - t, 1), 's', flush=True)
-        lipv = lambda v: skull(v, s)[1]; m.m[:] = 0; red = (lipv(m.v[m.t].mean(1)) < .0007) & (m.v[m.t].mean(1)[:, 2] > .078); m.m[red] = 1; q = m.mirrored()
-        pack.scene((560, 660), 20); sc = bpy.context.scene; sc.render.threads_mode = 'FIXED'; sc.render.threads = 5; pack.thing('h', together([m, q]), ['skin', 'lip'], {'skin': ((.52, .30, .21), .48, 0), 'lip': ((.40, .16, .13), .38, 0)}, {})
-        for o in bpy.data.materials:
-            b = next(k for k in o.node_tree.nodes if k.type == 'BSDF_PRINCIPLED'); b.inputs['Subsurface Weight'].default_value = .35; b.inputs['Subsurface Radius'].default_value = (.009, .003, .0015); b.inputs['Subsurface Scale'].default_value = 1
-        pack.thing('e', together(eyes), ['eye'], {'eye': ((.78, .75, .72), .1, 0)}, {}); iris = [lathe([(np.cos(a) * (BALL + .0002), np.sin(a) * (BALL + .0002)) for a in np.linspace(r, 0, 8)], 32, axis=2, m=k).moved(EYE * [x, 1, 1] + [0, 0, .0001 * (k + 1)]) for x in (-1, 1) for k, r in ((0, .49), (1, .19))]; pack.thing('i', together(iris), ['iris', 'pupil'], {'iris': ((.09, .045, .02), .08, 0), 'pupil': ((.004, .004, .004), .05, 0)}, {})
-        l = bpy.data.lights.new('l', 'AREA'); l.energy = 9; l.size = .5; o = bpy.data.objects.new('l', l); sc.collection.objects.link(o); o.location = (.7, -1.0, 2.25); o.rotation_euler = (Vector((0, 0, 1.63)) - o.location).to_track_quat('-Z', 'Y').to_euler()
-        for v, at in (('f', (0, 1.645, 1.15)), ('q', (.72, 1.66, .88)), ('s', (1.12, 1.645, .02))):
-            if v in os.environ.get('SEE', 'fqs'): pack.shoot(f'{pack.TMP}shots/head-{n}-{v}.png', at, (0, 1.625, .01), 118)
-if __name__ == '__main__': look(sys.argv[2:] or list(LOOKS))

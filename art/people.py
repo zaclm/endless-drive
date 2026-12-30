@@ -38,13 +38,13 @@ def made(name, spec, sizes=SIZES):
     """All sizes of one person."""
     s, parts = figure(**spec); out = []
     for k, n in enumerate(sizes):
-        m, l = finish(parts, n, k == 0); strand = m.h[:, 3] > 0; solid = ~strand[m.t].any(1); used = np.unique(m.t[solid]); ao = np.ones(len(m.v)); ao[used] = shade(m.only(solid)); ao[strand] = .62 + .38 * m.h[strand, 1] / 255; hole = (m.v[:, 1] > 1.24) & (m.v[:, 1] < 1.47) & (np.abs(m.v[:, 0]) > .12); ao[hole] = np.maximum(ao[hole], .78); face = (l[:, 2] == 0) & (m.v[:, 1] > 1.5) & ~strand; ao[face] = 1 - .62 * (1 - ao[face]); inner = np.isin(np.arange(len(m.v)), m.t[np.isin(m.m, [S['tooth'], S['mouth'], S['tongue']])]); ao[inner] = .30; out.append(ready(f'{name}{k}', m, l, ao)); print(name, k, len(m.t), flush=True)
+        m, l = finish(parts, n, k == 0); strand = m.h[:, 3] > 0; solid = ~strand[m.t].any(1); used = np.unique(m.t[solid]); ao = np.ones(len(m.v)); ao[used] = shade(m.only(solid)); ao[strand] = .62 + .38 * m.h[strand, 1] / 255; hole = (m.v[:, 1] > 1.24) & (m.v[:, 1] < 1.47) & (np.abs(m.v[:, 0]) > .12); ao[hole] = np.maximum(ao[hole], .78); face = (l[:, 2] == 0) & (m.v[:, 1] > 1.5) & ~strand; ao[face] = 1 - (1 - .38 * ease(1.530, 1.565, m.v[face, 1])) * (1 - ao[face]); inner = np.isin(np.arange(len(m.v)), m.t[np.isin(m.m, [S['tooth'], S['mouth'], S['tongue']])]); ao[inner] = .30; out.append(ready(f'{name}{k}', m, l, ao)); print(name, k, len(m.t), flush=True)
     return out
 
 def kept(name, spec):
     """A passer-by, kept in art/build/people until a script that shapes them changes. `people.py one a` makes a single one, so several can be made side by side."""
     import hashlib, pickle
-    here = os.path.dirname(os.path.abspath(__file__)); store = os.path.join(here, 'build', 'people'); os.makedirs(store, exist_ok=True); key = hashlib.sha1((repr((spec, SIZES)) + ''.join(open(os.path.join(here, f), encoding='utf-8').read() for f in ('people.py', 'figures.py', 'heads.py', 'strands.py'))).encode()).hexdigest()[:12]; path = os.path.join(store, f'{name}-{key}.pickle')
+    here = os.path.dirname(os.path.abspath(__file__)); store = os.path.join(here, 'build', 'people'); os.makedirs(store, exist_ok=True); key = hashlib.sha1((repr((spec, SIZES)) + ''.join(open(os.path.join(here, f), encoding='utf-8').read() for f in ('people.py', 'figures.py', 'heads.py', 'strands.py', 'base.py'))).encode()).hexdigest()[:12]; path = os.path.join(store, f'{name}-{key}.pickle')
     if not os.path.exists(path): pickle.dump(made(name, spec), open(path, 'wb'))
     return pickle.load(open(path, 'rb'))
 if __name__ == '__main__':

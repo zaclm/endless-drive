@@ -124,5 +124,5 @@ No radio host could be reached from the build machine. Everything below was test
 1. **Frame rate, the most important one.** Esc, Graphics, Quality "High", "Keep it smooth" off. Downtown at noon, then at 22:00 in the rain. Lowest number on the counter?
 2. **Cars.** Press C until you sit inside and look around in all four cars. Which cabin looks least like a real car, and what gives it away?
 3. **Trees.** Drive through three neighbourhoods. Do you see the trees change shape as you come closer?
-4. **Faces.** The Neighbourhood, talk to three people. Who looks right, who looks strange?
+4. **Faces (new heads since the evening of Dec 30).** The Neighbourhood, talk to five people, among them one with a beard and one with a hat. Who looks right, who looks strange? Look at the eyes when they blink and at the mouth when they talk.
 5. **Light.** Same street at 9:00, 13:00, 17:30 and 22:00. Too dark, too bright, or right? The slider is "Light from walls and streets" under Graphics.

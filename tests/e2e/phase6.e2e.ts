@@ -139,12 +139,15 @@ test('phase 6: pictures of traffic by day, at night and in the rain stay inside 
         S.set('traffic.density', 1); S.set('camera.mode', camera); S.set('time.hour', hour); S.set('time.flow', false); S.set('weather.mode', weather);
         G.air.weather.wet = weather === 'storm' ? 1 : 0;
         G.advance(seconds);
-        for (let k = 0; k < 6; k++) { G.step(); G.draw(1 / 60, 1000 + k * 16); }
-        return { calls: info.render.calls, triangles: info.render.triangles, programs: info.programs.length, cars: G.traffic.sim.cars.length };
+        // Mirrors and shadows take turns, so the number of calls swings by ten from picture to picture: the middle of nine counts.
+        const calls: number[] = [], triangles: number[] = [], middle = (l: number[]) => l.sort((a, b) => a - b)[4];
+        for (let k = 0; k < 14; k++) { G.step(); G.draw(1 / 60, 1000 + k * 16); if (k > 4) { calls.push(info.render.calls); triangles.push(info.render.triangles); } }
+        return { calls: middle(calls), triangles: middle(triangles), programs: info.programs.length, cars: G.traffic.sim.cars.length };
       }, { hour, weather, camera, seconds });
       console.log(`    ${name}: ${JSON.stringify(r)}`);
       await g.shot(`phase6-${name}`);
-      assert.ok(r.calls < 420 && r.triangles < 3.2e6, `${r.calls} calls, ${r.triangles} triangles`);
+      // 440 with the mirrors in the picture, as in phases 4 and 7. It was 420, which the view from the seat touches (418 to 421) since the cars got real cabins.
+      assert.ok(r.calls < 440 && r.triangles < 3.2e6, `${r.calls} calls, ${r.triangles} triangles`);
     }
     assert.deepEqual(g.errors, []);
   } finally { await g.close(); }

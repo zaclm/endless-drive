@@ -289,7 +289,7 @@ def weld(mesh):
     key = np.concatenate([np.round(mesh.v / 2e-5), np.round(mesh.n * 60)], 1).astype(np.int64); _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True); t = inv.reshape(-1)[mesh.t]
     return Mesh(mesh.v[first], t, mesh.n[first], mesh.m).only((t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2]))
 
-def thin(mesh, target, keep=None, care=None):
+def thin(mesh, target, keep=None, care=None, turns=140):
     """
     Fewer triangles where the surface is calm. Points are folded into a neighbour, cheapest first,
     many at once. A point on a line between two materials may only slide along that line, and only
@@ -311,7 +311,7 @@ def thin(mesh, target, keep=None, care=None):
     for c in range(2): np.add.at(Q, edge[:, c], K)
     on_line = np.unique(np.sort(edge, 1) @ np.array([N, 1])); ban = np.zeros(N, int)
     rng = np.random.default_rng(1)
-    for turn in range(140):
+    for turn in range(turns):
         if len(t) <= target: break
         e = np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]); e = np.concatenate([e, e[:, ::-1]]); code = np.unique(e @ np.array([N, 1])); e = np.stack([code // N, code % N], 1); e = e[~hard[e[:, 0]] & (ban[e[:, 0]] <= turn)]
         ln = line[e[:, 0]]; good = ~ln; good[ln] = np.isin(np.sort(e[ln], 1) @ np.array([N, 1]), on_line); e = e[good]

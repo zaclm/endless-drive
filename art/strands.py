@@ -6,7 +6,7 @@ import sys, os
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from sculpt import *
-from heads import strip, ribbons, bald, LOCK
+from heads import strip, ribbons, facing, bald, LOCK
 
 def comb(kind, p, n, r):
     """Which way the hair runs at a point, before it is laid flat."""
@@ -15,8 +15,8 @@ def comb(kind, p, n, r):
     if kind in ('long', 'wavy', 'bob', 'locks'): part = .018; w = float(ease(.02, .05, z) * ease(1.690, 1.705, y)); return np.array([1.5 * np.sign(x - part), -.25, -.9]) if w > .5 else np.array([1.1 * np.sign(x - part) * max(0, (y - 1.70) / .08), -1.0, .10 if z > 0 else -.12])
     if kind == 'side': return np.array([-1.0 if x < .032 else 1.0, -.55, .20]) if y > 1.70 else np.array([.2 * side_, -1., -.28])
     whorl = np.array([.008, 1.775, -.065]); d = p - whorl; return d / (np.linalg.norm(d) + 1e-6) + np.array([0, -.55, .10])
-LONG = {'crop': (.013, 4, .0085), 'short': (.030, 4, .013), 'side': (.048, 5, .014), 'slick': (.060, 5, .013), 'long': (.150, 8, .017), 'bob': (.085, 6, .016), 'bun': (.060, 5, .013), 'pony': (.070, 5, .013), 'curly': (.040, 7, .012), 'afro': (.034, 6, .013), 'braids': (.055, 5, .012), 'wavy': (.145, 9, .017), 'bald': (.012, 3, .008), 'quiff': (.050, 5, .014), 'locks': (.10, 6, .012), 'mohawk': (.030, 4, .011), 'beard': (.022, 4, .0095), 'moustache': (.012, 3, .006)}
-MANY = {'crop': 620, 'bald': 300, 'short': 520, 'side': 430, 'slick': 400, 'long': 380, 'wavy': 380, 'bob': 380, 'bun': 380, 'pony': 400, 'curly': 620, 'afro': 760, 'braids': 380, 'quiff': 420, 'locks': 220, 'mohawk': 300, 'beard': 300, 'moustache': 70}
+LONG = {'crop': (.013, 4, .0085), 'short': (.030, 4, .013), 'side': (.048, 5, .014), 'slick': (.060, 5, .013), 'long': (.150, 8, .017), 'bob': (.085, 6, .016), 'bun': (.060, 5, .013), 'pony': (.070, 5, .013), 'curly': (.030, 5, .0085), 'afro': (.026, 5, .0088), 'braids': (.055, 5, .012), 'wavy': (.145, 9, .017), 'bald': (.012, 3, .008), 'quiff': (.050, 5, .014), 'locks': (.10, 6, .012), 'mohawk': (.030, 4, .011), 'beard': (.0095, 3, .0026), 'full': (.019, 4, .0042), 'moustache': (.0078, 3, .0023)}
+MANY = {'crop': 620, 'bald': 300, 'short': 520, 'side': 430, 'slick': 400, 'long': 380, 'wavy': 380, 'bob': 380, 'bun': 380, 'pony': 400, 'curly': 980, 'afro': 1150, 'braids': 380, 'quiff': 420, 'locks': 220, 'mohawk': 300, 'beard': 900, 'full': 1050, 'moustache': 150}
 def comb_over(f, kind, shape, m, seed, below=None, skin=None):
     """Lays ribbons of strands over the surface f. `shape` is a mesh of it to start from. `below`: hair starts only where this is true. `skin`: strands never dip under it."""
     r = np.random.default_rng(seed); long, seg, wide = LONG[kind]; c = shape.v[shape.t]; area = np.linalg.norm(np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0]), axis=1); mid = c.mean(1); n = shape.n[shape.t].mean(1); ok = np.ones(len(mid), bool) if below is None else below(mid, n); area = area * ok
@@ -30,13 +30,13 @@ def comb_over(f, kind, shape, m, seed, below=None, skin=None):
         if all(np.linalg.norm(P[j] - q) > gap for j in near): grid[key] = i; keep.append(i)
         if len(keep) >= count: break
     p = P[keep]
-    if skin is not None: p = p[skin(p) > (.0075 if kind in ('curly', 'afro') else .0022)]
-    K = len(p); curl = kind in ('curly', 'afro'); face = kind in ('beard', 'moustache'); wave = kind == 'wavy'; spin = r.normal(size=K) * (.9 if curl else .16); turn = r.choice([-1, 1], K) * r.uniform(.6, 1.1, K); L = long * r.uniform(.72, 1.22, K); lift = r.uniform(.0004, .0030 if not curl else .0075, K) * (1 if kind not in ('crop', 'bald', 'moustache') else .5); path, ups = [], []; q = p.copy(); t = None
+    if skin is not None and kind not in ('beard', 'full', 'moustache'): p = p[skin(p) > (.0075 if kind in ('curly', 'afro') else .0022)]
+    K = len(p); curl = kind in ('curly', 'afro'); face = kind in ('beard', 'full', 'moustache'); wave = kind in ('wavy', 'full'); spin = r.normal(size=K) * (.9 if curl else .42 if kind == 'full' else .16); turn = r.choice([-1, 1], K) * r.uniform(.6, 1.1, K); L = long * r.uniform(.72, 1.22, K); lift = r.uniform(.0004, .0030 if not curl else .0034, K) * (1 if kind not in ('crop', 'bald', 'moustache') else .5); path, ups = [], []; q = p.copy(); t = None
     for k in range(seg + 1):
         g, l = slope(f, q, .002); g = g / np.maximum(l, 1e-6); smooth = slope(f, q, .011)[0]; smooth /= np.linalg.norm(smooth, axis=1, keepdims=True) + 1e-9; h = k / seg; rise = lift * np.sin(np.pi * min(1, .25 + h)) + (.0015 if kind not in ('crop', 'bald') else .0006) * h; d = f(q); q = q - g * np.clip(d - rise, -.004, .010 if k else .02)[:, None]
         if skin is not None: deep = skin(q); a = slope(skin, q, .003)[0]; q = q + a / (np.linalg.norm(a, axis=1, keepdims=True) + 1e-9) * np.maximum(.0018 - deep, 0)[:, None]
-        away = q - (0, 1.690, -.018); away /= np.linalg.norm(away, axis=1, keepdims=True) + 1e-9; path.append(q.copy()); ups.append(smooth * .6 + away * .4 if kind not in ('beard', 'moustache') else smooth)
-        way = np.array([comb(kind, a, b, r) if kind not in ('beard', 'moustache') else np.array([.25 * np.sign(a[0]) if kind == 'beard' else 1.0 * np.sign(a[0]), -1. if kind == 'beard' else -.45, .15]) for a, b in zip(q, g)]); way = way / (np.linalg.norm(way, axis=1, keepdims=True) + 1e-9)
+        away = q - (0, 1.690, -.018); away /= np.linalg.norm(away, axis=1, keepdims=True) + 1e-9; path.append(q.copy()); ups.append(smooth * .6 + away * .4 if kind not in ('beard', 'full', 'moustache') else smooth)
+        way = np.array([comb(kind, a, b, r) if kind not in ('beard', 'full', 'moustache') else np.array([.25 * np.sign(a[0]) if kind != 'moustache' else 1.0 * np.sign(a[0]), -1. if kind != 'moustache' else -.45, .15 if kind != 'full' else .15 + .8 * max(0, a[2] - .06) / .04]) for a, b in zip(q, g)]); way = way / (np.linalg.norm(way, axis=1, keepdims=True) + 1e-9)
         if curl: a = spin * 2 + turn * k * 1.15; s1 = np.cross(g, [.3, .9, .2]); s1 /= np.linalg.norm(s1, axis=1, keepdims=True) + 1e-9; s2 = np.cross(g, s1); way = np.cos(a)[:, None] * s1 + np.sin(a)[:, None] * s2
         way = way - g * (way * g).sum(1)[:, None]; way /= np.linalg.norm(way, axis=1, keepdims=True) + 1e-9
         if not curl: a = spin + (.55 * np.sin(k * 1.5 + turn * 5) if wave else 0); sd = np.cross(g, way); way = np.cos(a)[:, None] * way + np.sin(a)[:, None] * sd
@@ -44,10 +44,10 @@ def comb_over(f, kind, shape, m, seed, below=None, skin=None):
     path, ups = np.stack(path, 1), np.stack(ups, 1); out = []
     for i in range(K):
         # Short hair goes round the ears, not over them.
-        if kind not in ('long', 'wavy', 'bob', 'locks', 'beard', 'moustache', 'afro') and ((np.abs(path[i][:, 0]) > .067) & (np.abs(path[i][:, 1] - 1.640) < .030) & (path[i][:, 2] > -.022)).any(): continue
-        if kind not in ('beard', 'moustache') and ((path[i][:, 2] > .035) & (np.abs(path[i][:, 0]) < .047) & (path[i][:, 1] < 1.713)).any(): continue
+        if kind not in ('long', 'wavy', 'bob', 'locks', 'beard', 'full', 'moustache', 'afro') and ((np.abs(path[i][:, 0]) > .067) & (np.abs(path[i][:, 1] - 1.640) < .030) & (path[i][:, 2] > -.022)).any(): continue
+        if kind not in ('beard', 'full', 'moustache') and ((path[i][:, 2] > .035) & (np.abs(path[i][:, 0]) < .047) & (path[i][:, 1] < 1.7215)).any(): continue
         d = np.gradient(path[i], axis=0); d /= np.linalg.norm(d, axis=1, keepdims=True) + 1e-9; w = np.cross(ups[i], d); w /= np.linalg.norm(w, axis=1, keepdims=True) + 1e-9; h = np.linspace(0, 1, seg + 1); size = wide * r.uniform(.75, 1.2) / 2 * (.80 + .30 * np.sin(np.pi * h ** .8)); u = LOCK[r.integers(6)]; u = u if r.random() < .5 else u[::-1]; out.append(strip(path[i], w * size[:, None], ups[i], u=u, v=(0, 1), tone=np.clip(r.normal(.55, .17), .15, 1), m=m, round_=.45))
-    return ribbons(out)
+    return facing(ribbons(out))
 
 def sheet():
     from PIL import Image, ImageFilter

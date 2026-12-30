@@ -56,6 +56,6 @@ How it works: `art/fit.py` has the tools (plates, vents, knobs, seams, pipes), `
 - [x] C. Trees and plants: seven new kinds with real leaves, bark and shade. Measured on Zac's laptop, 1080p High: 5.1 to 8.6 ms per picture, the same as before them
 - [x] D. Faces: sculpted heads, skin, eyes, strands of hair; blinking, looking around, talking, smiling. Measured on Zac's laptop, 1080p High: twelve neighbours right in front of the camera cost 1.9 ms, 8.2 to 8.6 ms for the whole picture
 - [x] E. Light: walls and streets give their colour to each other, shop windows light the pavement. Measured on Zac's laptop, 1080p High: 5.1 to 8.9 ms per picture, 0.2 ms of it for the new light
-- [ ] All tests, measurements, notes, installer
+- [x] All tests, measurements, notes, installer: 110 rule tests and all 44 browser and program tests pass, installed on Zac's laptop on Dec 30, 2026
 
 Every phase ends with pictures looked at, frame rate measured (60 fps at 1080p on High), notes and a commit.

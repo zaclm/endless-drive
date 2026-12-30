@@ -14,6 +14,7 @@ import { FAR_LIKE, FLEET, SIZE_OF, props, trees, treeSheet, wholeCar } from './m
 import { parkedModel } from './trafficWorld.ts';
 import { buildingShapes, furnitureModels, lampDot, shadeGeometry, shadeMaterial, lampFar, simpleFurniture, simpleSignalHead } from './propModels.ts';
 import { LandWorld } from './landWorld.ts';
+import { shopLights } from '../sim/world/shopLight.ts';
 import { GLOW_STRIDE, LampMap } from './lampMap.ts';
 import { NOT_MIRRORED } from './mirror.ts';
 import { asFloor, fit, lastFirst } from './floors.ts';
@@ -228,6 +229,7 @@ export class CityWorld {
       glows.push(p.x + Math.sin(p.yaw) * arm - at.x, p.z + Math.cos(p.yaw) * arm - at.z, (tall ? 34 : 23) * p.scale, (tall ? 11.4 : 7.4) * p.scale, ...content.lamplight);
     }
     for (const s of content.signs) if (s.glow) glows.push(s.x + Math.sin(s.yaw) * 1.6 - at.x, s.z + Math.cos(s.yaw) * 1.6 - at.z, 6 + s.w, 3, ...SHOPLIGHT);
+    for (const s of shopLights(content.parts)) glows.push(s.x - at.x, s.z - at.z, s.reach, s.height, ...s.colour);
     const packed = new Map([...lists].map(([id, l]): [string, Source] => [id, { data: l.pack(), x: at.x, z: at.z }]));
     const live: Live = { cx, cz, x: at.x, z: at.z, lists: packed, ground: this.ground(content, at), solids, glows: new Float32Array(glows), content };
     this.live.set(key, live);

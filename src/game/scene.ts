@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { gpuKind, gpuName, type GpuKind } from '../sim/core/gpu.ts';
 import type { SettingsRegistry } from '../sim/core/settings.ts';
 import { airUniforms, installHaze, patched } from './air.ts';
+import { BounceLight } from './bounceLight.ts';
 import { CarMirror } from './carMirror.ts';
 import { MIRROR_LAYER, mirrored, WATERSIDE } from './casters.ts';
 import { CityMap } from './cityMap.ts';
@@ -36,6 +37,7 @@ export class SceneView {
   readonly mirror = new Mirror();
   readonly shadow = new SunShadow();
   readonly city = new CityMap();
+  readonly bounce = new BounceLight();
   readonly carMirror = new CarMirror();
   readonly shafts = new Shafts(this.post.target.depthTexture!);
 
@@ -129,6 +131,7 @@ export class SceneView {
       { id: 'graphics.contact', group, label: 'Contact shadows', type: 'choice', default: '2', options: [{ value: '0', label: 'Off' }, { value: '1', label: 'Fast' }, { value: '2', label: 'Best' }], hint: 'The soft dark where things touch.' },
       { id: 'graphics.air', group, label: 'Light in the air', type: 'choice', default: '1', options: [{ value: '0', label: 'Off' }, { value: '1', label: 'On' }, { value: '2', label: 'Best' }], hint: 'Beams of sun, street lamps and headlights in haze and fog.' },
       { id: 'graphics.clouds', group, label: 'Clouds', type: 'choice', default: '1', options: [{ value: '0', label: 'Flat' }, { value: '1', label: 'With volume' }], hint: 'Clouds that the sun shines through and lights from the side.' },
+      { id: 'graphics.bounce', group, label: 'Light from walls and streets', type: 'slider', default: 1, min: 0, max: 2, step: 0.1, format: (v) => (v ? `${Math.round(Number(v) * 100)} %` : 'off'), hint: 'Sunny walls and roads light up what stands across from them.' },
       { id: 'graphics.rim', group, label: 'Light along edges', type: 'slider', default: 1, min: 0, max: 2, step: 0.1, unit: '×', hint: 'The bright outline of people, trees and cars against the sky.' },
       { id: 'graphics.bloom', group, label: 'Glow around lights', type: 'toggle', default: true },
       { id: 'graphics.bloomStrength', group, label: 'Glow strength', type: 'slider', default: 1, min: 0, max: 2, step: 0.1, unit: '×' },
@@ -144,6 +147,7 @@ export class SceneView {
       this.resize();
       this.post.cut();
     });
+    settings.bind('graphics.bounce', (v) => { this.bounce.strength = v as number; });
     settings.bind('graphics.surface', (v) => { airUniforms.uFine.value = Number(v); this.carMirror.on = v !== '0'; this.carMirror.resolution = Number(v) >= 2 ? 512 : 128; });
     settings.bind('graphics.resolution', (v) => { this.lines = Number(v); this.resize(); });
     settings.bind('graphics.air', (v) => { this.shafts.quality = Number(v); });
@@ -183,6 +187,7 @@ export class SceneView {
   refresh(): void {
     this.shadow.invalidate();
     this.carMirror.invalidate();
+    this.bounce.again();
     this.city.dirty = true;
     if (this.lamps) this.lamps.dirty = true;
     this.sky.forget();
@@ -195,6 +200,7 @@ export class SceneView {
   shifted(x: number, z: number): void {
     this.post.shift(x, z);
     this.shadow.invalidate();
+    this.bounce.shift(x, z);
     this.city.dirty = true;
     this.cone.reset();
   }
@@ -237,6 +243,7 @@ export class SceneView {
     this.sky.clouds.render(r);
     this.lamps?.render(r, camera.position.x, camera.position.z, this.look);
     this.city.render(r, camera.position.x, camera.position.z);
+    this.bounce.render(r, camera.position.x, camera.position.z, this.sunward, this.sun, this.city.painted);
     this.shadow.render(r, camera, this.sunward, this.sun.intensity);
     const wet = this.wet > 0.01, water = this.waterMirror ? this.water?.(camera) ?? null : null, mirrors = wet || water !== null;
     this.cone.update(camera, mirrors);

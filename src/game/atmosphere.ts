@@ -114,13 +114,14 @@ export class Atmosphere {
     view.sun.intensity = s.lightPower;
     view.ambient.color.setRGB(...s.ambientSky);
     view.ambient.groundColor.setRGB(...s.ambientGround);
-    // By day the whole sky lights the shade, not just the part above.
-    view.ambient.intensity = 1.6 + 0.6 * (1 - s.night) + this.flash * 3.5 * (0.3 + s.night);
+    // By day the sky lights the shade, but most of what one sees there came back from walls and streets (bounceLight.ts).
+    const back = Math.min(view.bounce.strength, 1), clear2 = (1 - s.night) * (1 - w.cloud * 0.7);
+    view.ambient.intensity = 1.6 + 0.6 * (1 - s.night) - 0.85 * clear2 * back + this.flash * 3.5 * (0.3 + s.night);
     const lit = this.flash * 0.22;
     view.fog.color.setRGB(s.horizon[0] + lit * 0.85, s.horizon[1] + lit * 0.92, s.horizon[2] + lit);
     view.fog.near = visibility(fog);
     view.post.exposure = lerp(1.62, 1.15, s.night);
-    view.sun.intensity = s.lightPower * 1.45;
+    view.sun.intensity = s.lightPower * (1.45 + 0.5 * back * (1 - s.night));
     const power = s.lightPower * Math.max(0, view.sunward.y * 0.5 + 0.3);
     u.uBounce.value.setRGB(...s.ambientGround).multiplyScalar(0.9).add(this.tint.setRGB(...s.ambientSky).multiplyScalar(0.3)).add(this.tint.copy(this.light).multiplyScalar(power * 0.5));
     u.uWallLight.value.setRGB(...s.ambientSky).multiplyScalar(0.55).add(this.tint.setRGB(...s.horizon).multiplyScalar(0.35));

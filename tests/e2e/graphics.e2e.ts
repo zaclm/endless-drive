@@ -109,10 +109,10 @@ test('graphics: every choice of every graphics setting draws the whole street, f
         looks++;
         const error = gl.getError(), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, px = new Uint8Array(w * h * 4);
         gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
-        // Dark tarmac below, houses on both sides. If something is not drawn, the bright haze shows through.
+        // Dark tarmac below, houses on both sides: 95 to 146. If the ground is not drawn, the bright haze shows through: 185 to 212.
         let below = 0;
         for (let i = 0; i < w * Math.floor(h / 3) * 4; i += 4) below += px[i + 1]! / (w * Math.floor(h / 3));
-        if (error || below > 130 || below < 15) wrong.push(`${name}: error 0x${error.toString(16)}, ground ${below.toFixed(0)}`);
+        if (error || below > 165 || below < 15) wrong.push(`${name}: error 0x${error.toString(16)}, ground ${below.toFixed(0)}`);
       };
       const all = S.list().filter((d: any) => d.group === 'Graphics' && ['choice', 'toggle', 'slider'].includes(d.type) && !['graphics.preset', 'graphics.auto'].includes(d.id));
       const values = (d: any) => (d.type === 'choice' ? d.options.map((o: any) => o.value) : d.type === 'toggle' ? [false, true] : [d.min, d.max]);
@@ -149,7 +149,8 @@ test('graphics: leaving out what cannot throw a shadow into the picture changes 
       return [6.6, 7.5, 9, 13, 17.3, 23].map((hour) => {
         S.set('time.hour', hour);
         G.advance(1);
-        // The first picture after a change still settles.
+        // The first picture after a change still settles, and light goes from wall to wall for some fifty more.
+        for (let k = 0; k < 60; k++) G.draw(0, 1000);
         picture();
         const a = picture(), few = info.render.triangles;
         Pool.cast = function (this: any) { this.castAll(); };
@@ -292,6 +293,49 @@ test('graphics: far roads, thinner than a pixel, draw no glowing lines on the ho
     // The sky is hidden too, so about two thirds are left.
     assert.ok(r.seen > 0.5, 'the ground was drawn');
     assert.equal(r.glowing, 0);
+    assert.deepEqual(g.errors, []);
+  } finally { await g.close(); }
+});
+
+test('graphics: walls and streets light each other, and a place keeps its light when you drive on', { timeout: 120000 }, async () => {
+  const g = await openGame({ path: '?seed=ZAC', viewport: { width: 480, height: 270 } });
+  try {
+    const r = await g.page.evaluate(() => {
+      const G = (window as any).__game, v = G.view, b = v.bounce, S = G.settings, SIDE = 160;
+      v.renderer.setAnimationLoop(null);
+      S.set('graphics.preset', 'high'); S.set('time.flow', false); S.set('time.hour', 10); S.set('weather.mode', 'clear');
+      Object.assign(G.air.weather, { cloud: 0.1, fog: 0, rain: 0, wet: 0 });
+      let t = 1000;
+      const settle = () => { b.again(); for (let k = 0; k < 60; k++) G.draw(1 / 60, t += 16); };
+      const half = (h: number) => { const s = h >> 15 ? -1 : 1, e = (h >> 10) & 31, f = h & 1023; return e === 31 ? NaN : s * (e ? 2 ** (e - 15) * (1 + f / 1024) : 2 ** -14 * (f / 1024)); };
+      /** Light from walls at street level, by place in the world. */
+      const read = () => {
+        const px = new Uint16Array(SIDE * SIDE * 4), a = b.areas[b.shown], o = G.roads.origin, out = new Map<string, number>();
+        v.renderer.readRenderTargetPixels(b.targets[b.shown], 0, 0, SIDE, SIDE, px);
+        for (let j = 0; j < SIDE; j++) for (let i = 0; i < SIDE; i++) {
+          const k = (j * SIDE + i) * 4, x = a.x + ((i + 0.5) / SIDE - 0.5) * a.z + o.x, z = a.y + ((j + 0.5) / SIDE - 0.5) * a.z + o.z;
+          if (Math.max(Math.abs(x - at.x), Math.abs(z - at.z)) < 120) out.set(`${Math.round(x)},${Math.round(z)}`, half(px[k]!) + half(px[k + 1]!) + half(px[k + 2]!));
+        }
+        return out;
+      };
+      const at = { x: G.where.x, z: G.where.z };
+      settle();
+      const first = read(), values = [...first.values()], p = G.car.body.translation(), yaw = G.car.yaw;
+      G.car.place(p.x + Math.sin(yaw) * 64, p.z + Math.cos(yaw) * 64, yaw);
+      G.settle(); G.cameras.snap(); settle();
+      const second = read();
+      let same = 0, off = 0;
+      for (const [k, a] of first) { const c = second.get(k); if (c === undefined) continue; same++; off += Math.abs(a - c); }
+      const mean = values.reduce((a, c) => a + c, 0) / values.length;
+      const low = (S.set('graphics.preset', 'low'), G.draw(1 / 60, t += 16), b.strength);
+      return { places: values.length, bad: values.filter((q) => !Number.isFinite(q) || q < 0).length, mean, same, off: off / Math.max(1, same) / mean, low, lamps: G.city.lamps.count, lost: G.city.lamps.lost };
+    });
+    console.log('   ', JSON.stringify(r));
+    assert.equal(r.bad, 0, 'light that is no light');
+    assert.ok(r.mean > 0.01, 'walls in town send light back');
+    assert.ok(r.same > 1000 && r.off < 0.12, `the same places changed by ${(r.off * 100).toFixed(0)} %`);
+    assert.equal(r.low, 0, 'the lowest preset does without');
+    assert.ok(r.lamps > 100 && r.lost === 0, 'every lamp and shop window finds room');
     assert.deepEqual(g.errors, []);
   } finally { await g.close(); }
 });

@@ -76,6 +76,10 @@ export const airUniforms = {
   /** Light that comes back from walls and streets, and how bright walls look in a mirror: in the shade, and in the sun on top of that. */
   uBounce: { value: new THREE.Color() },
   uWallLight: { value: new THREE.Color() },
+  /** Light that walls and streets throw at each other (bounceLight.ts): the picture, the square it covers (centre x, z, size) with its strength, and how bright sunny ground is. */
+  uBack: { value: null as THREE.Texture | null },
+  uBackArea: { value: new THREE.Vector4(1e7, 1e7, 640, 0) },
+  uBackGround: { value: new THREE.Color() },
   uWallSun: { value: new THREE.Color() },
   /** Towards the light that throws the shadows, sun or moon. */
   uSunward: { value: new THREE.Vector3(0, 1, 0) },
@@ -264,7 +268,7 @@ const REFLECTED = /* glsl */ `
     }
   #endif
   // What the sky does not reach is lit a little by the walls and streets around it.
-  irradiance = irradiance * gSeen * gCavity + uBounce * gTown * (1.0 - gSeen) * (0.55 + 0.45 * gCavity);
+  irradiance = irradiance * gSeen * gCavity + cameBack(gSpot, worldNormal, uBounce * gTown * (1.0 - gSeen)) * (0.55 + 0.45 * gCavity);
   radiance *= mix(gCavity, 1.0, 0.3) * gShine; clearcoatRadiance *= mix(gCavity, 1.0, 0.5);
   if (gRim * uRim > 0.0) {
     // Seen along its edge, cloth, bark and leaves catch the light from behind them.
@@ -279,7 +283,7 @@ const REFLECTED = /* glsl */ `
 const LAMPLIGHT = /* glsl */ `
   if (uNight > 0.0) {
     float lampFace = 0.32 + 0.68 * max(worldNormal.y, 0.0);
-    reflectedLight.directDiffuse += lampAt(gSpot) * uNight * 0.85 * lampFace * gCavity * gShine * (1.0 - smoothstep(4.5, 12.0, vFogHeight)) * material.diffuseContribution;
+    reflectedLight.directDiffuse += lampAt(gSpot) * uNight * 1.35 * lampFace * gCavity * gShine * (1.0 - smoothstep(4.5, 12.0, vFogHeight)) * material.diffuseContribution;
   }`;
 
 const WET_PARS = /* glsl */ `

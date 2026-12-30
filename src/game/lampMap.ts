@@ -5,7 +5,8 @@ import { airUniforms } from './air.ts';
 const AREA = 640, SIZE = 1024;
 /** Numbers per light: x, z, reach, height, red, green, blue. */
 export const GLOW_STRIDE = 7;
-const MAX = 4000;
+/** The densest city centres need about 14 000: lamps, lit signs and shop windows. */
+const MAX = 20000;
 
 /**
  * Hundreds of street lamps are too many for real lights. Instead their pools of light are

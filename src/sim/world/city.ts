@@ -102,7 +102,7 @@ const STYLES: Record<Character, Style> = {
   // A working port: weathered brick, steel and grey concrete.
   harbour: { ...CLASSIC, walls: { ...WALLS, downtown: [0xa9aeb0, 0xb5a692, 0x8b979d, 0xc7b8a3, 0xd2d0c8], plaster: [0xa9b0ae, 0x8e9a9e, 0xb9b2a2], siding: [0x7f98a6, 0xa9b9b9, 0x8c3f34, 0xd3d3cb, 0x5e7a86] }, towers: ['punched', 'punched', 'ribbon', 'ribbon'], tall: 0.72, old: 0.65, floors: [2, 2.8], rows: [0x9fb5bd, 0xd8c79a, 0xa67c72, 0x7f98a6, 0xd8d5cc], pitched: 0.6, screens: 0.1, leaves: [0x6a7f4e, 0x5b7046, 0x7a8752], lamp: [1.1, 1.02, 0.85] },
   // Dark towers and signs on every corner, with warm old streets around them.
-  neon: { ...CLASSIC, walls: { ...WALLS, downtown: [0xc9bfb8, 0x8f8888, 0xddd3c8, 0x7a7678, 0xa8aab0, 0xe3dcd6, 0xb89f94], plaster: [0xb3a9a8, 0x9aa1a8, 0xcbbcae] }, towers: ['curtain', 'fins', 'fins', 'ribbon', 'punched'], glass: [0x5c7c8c, 0x7c8086, 0x4f8488, 0x8c8278], tall: 1.45, old: 0.45, floors: [3, 2.8], rows: [0xa67f6c, 0xc0a07c, 0x8fa08c, 0xa69092, 0xd0b48c], pitched: 0.4, signs: 1, blades: 0.75, screens: 0.7, lamp: [1.15, 0.8, 1.15] },
+  neon: { ...CLASSIC, walls: { ...WALLS, downtown: [0xc9bfb8, 0x8f8888, 0xddd3c8, 0x7a7678, 0xa8aab0, 0xe3dcd6, 0xb89f94], plaster: [0xb3a9a8, 0x9aa1a8, 0xcbbcae] }, towers: ['curtain', 'fins', 'fins', 'ribbon', 'punched'], glass: [0x5c7c8c, 0x7c8086, 0x4f8488, 0x8c8278], tall: 1.45, old: 0.45, floors: [3, 2.8], rows: [0xa67f6c, 0xc0a07c, 0x8fa08c, 0xa69092, 0xd0b48c], pitched: 0.4, signs: 1, blades: 0.75, screens: 0.7, lamp: [1.22, 0.88, 1.02] },
   // A few shops and houses along the highway.
   town: { ...CLASSIC, tall: 0.3, pitched: 0.6, old: 0.7, floors: [1, 1.9], signs: 0.9, blades: 0.1 },
 };

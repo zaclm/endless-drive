@@ -41,13 +41,21 @@ How it works: `art/fit.py` has the tools (plates, vents, knobs, seams, pipes), `
 - **Three versions by distance:** everything up to 15 m, then a closed head without strands, then a few strokes.
 - Made by our own scripts. If a face should look like a photo, a free human base model would be the next step; that needs a download and Zac's word.
 
+## The light
+
+- **Walls light the street, the street lights the walls** (`src/game/bounceLight.ts`). A net of 160 by 160 probes, four metres apart and at two heights, looks around in the picture of the town from above, finds the nearest walls and works out how much of them the sun reaches. A red brick front in the sun now warms the pavement across from it. The result of one round feeds the next, so light bounces several times.
+- **It costs next to nothing:** the probes look one way per picture, 0.2 ms. A place keeps its light when you drive on (a test checks it), and in open country there are no walls, so nothing changes there.
+- **Shop windows light the pavement at night** (`src/sim/world/shopLight.ts`, plain rules from the seed): warm white, amber or neutral, one window in eight stays dark. Cars, trees and wet roads catch it.
+- **The sun is stronger and the shade less grey**, since the light in the shade now comes from somewhere. Mornings and late afternoons are warmer. Street lamps make clearer pools, the night between them is darker and less purple.
+- **Switch:** "Light from walls and streets" in the graphics settings, 0 to 200 %. The Low preset does without.
+
 ## Checklist
 
 - [x] A. Car bodies: sedan, hatchback, sports car, taxi, 4x4, SUV, van, truck, and five more models in traffic (saloon, limousine, estate, pickup, coupe). Measured on Zac's laptop, 1080p High: 4.8 to 8.7 ms per picture (before: 5.7 to 9.9)
 - [x] B. Interiors: sedan, sports car, taxi, 4x4, each with its own dashboard, seats, wheel, doors, dials and radio. Measured on Zac's laptop, 1080p High: 4.9 to 8.1 ms per picture from the driver's seat, 5.1 to 8.6 ms from behind the car
 - [x] C. Trees and plants: seven new kinds with real leaves, bark and shade. Measured on Zac's laptop, 1080p High: 5.1 to 8.6 ms per picture, the same as before them
 - [x] D. Faces: sculpted heads, skin, eyes, strands of hair; blinking, looking around, talking, smiling. Measured on Zac's laptop, 1080p High: twelve neighbours right in front of the camera cost 1.9 ms, 8.2 to 8.6 ms for the whole picture
-- [ ] E. Light: walls and streets give their colour to each other
+- [x] E. Light: walls and streets give their colour to each other, shop windows light the pavement. Measured on Zac's laptop, 1080p High: 5.1 to 8.9 ms per picture, 0.2 ms of it for the new light
 - [ ] All tests, measurements, notes, installer
 
 Every phase ends with pictures looked at, frame rate measured (60 fps at 1080p on High), notes and a commit.

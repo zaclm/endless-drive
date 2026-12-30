@@ -54,6 +54,17 @@ export const CITY_PARS = /* glsl */ `
     vec3 tint = town.rgb / max(town.a, 0.001); gTown = mix(vec3(1.0), clamp(tint / 0.34, 0.45, 1.9), smoothstep(0.0, 0.35, town.a));
     return 1.0 - hidden;
   }
+  uniform sampler2D uBack; uniform vec4 uBackArea; uniform vec3 uBackGround;
+  /** Light that comes back from walls and streets around, for a surface that looks along n. "plain" is a guess for places without probes. */
+  vec3 cameBack(vec3 at, vec3 n, vec3 plain) {
+    vec2 uv = (at.xz + n.xz * 2.0 - uBackArea.xy) / uBackArea.z + 0.5; float inside = uBackArea.w > 0.0 ? smoothstep(0.0, 0.08, min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y))) : 0.0;
+    if (inside <= 0.0) return plain;
+    uv = clamp(uv, 0.004, 0.996); vec2 low = vec2(uv.x / 3.0, uv.y * 0.5), next = vec2(1.0 / 3.0, 0.0); float up = smoothstep(2.0, 14.0, at.y);
+    vec4 all = textureLod(uBack, low, 0.0), east = textureLod(uBack, low + next, 0.0), south = textureLod(uBack, low + next * 2.0, 0.0);
+    if (up > 0.0) { vec2 high = low + vec2(0.0, 0.5); all = mix(all, textureLod(uBack, high, 0.0), up); east = mix(east, textureLod(uBack, high + next, 0.0), up); south = mix(south, textureLod(uBack, high + next * 2.0, 0.0), up); }
+    vec4 got = max(all * (1.0 + vec4(0.6, 0.6, 0.6, -0.9) * n.y) + east * n.x + south * n.z, 0.0);
+    return mix(plain, (got.rgb + uBackGround * got.a * min(1.0, 20.0 / (max(at.y, 0.0) + 6.0))) * uBackArea.w + plain * 0.3, inside);
+  }
   /** What a mirror at this place shows of the buildings: their colour, and in the last number how much of the sky they hide. */
   vec4 cityMirror(vec3 at, vec3 r, float rough) {
     float flatR = length(r.xz);

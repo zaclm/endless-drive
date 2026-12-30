@@ -118,3 +118,11 @@ No radio host could be reached from the build machine. Everything below was test
 8. **Controller.** (Passed Dec 25, 2026 with the Phase 1 controller check.) B is cruise control, pressing the left stick is the horn, pressing the right stick is photo mode.
 9. **Photo mode.** P. Take a picture and check it is in Pictures, Endless Drive.
 10. **Your music folder.** (Untested, see Phase 3.) Esc, Radio, add a folder. After closing and starting the game again, is it still there?
+
+## Five looks (Dec 30, 2026)
+
+1. **Frame rate, the most important one.** Esc, Graphics, Quality "High", "Keep it smooth" off. Downtown at noon, then at 22:00 in the rain. Lowest number on the counter?
+2. **Cars.** Press C until you sit inside and look around in all four cars. Which cabin looks least like a real car, and what gives it away?
+3. **Trees.** Drive through three neighbourhoods. Do you see the trees change shape as you come closer?
+4. **Faces.** The Neighbourhood, talk to three people. Who looks right, who looks strange?
+5. **Light.** Same street at 9:00, 13:00, 17:30 and 22:00. Too dark, too bright, or right? The slider is "Light from walls and streets" under Graphics.

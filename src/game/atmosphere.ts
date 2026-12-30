@@ -30,6 +30,8 @@ export class Atmosphere {
   /** Changes made in the menu come quickly; the weather's own changes are slow. */
   private hurry = 1;
   private saving = false;
+  /** The clock was moved in the menu: light from walls has to be found anew at once. */
+  private setByHand = false;
   private light = new THREE.Color();
   private tint = new THREE.Color();
   private rainLight = new THREE.Color();
@@ -50,7 +52,7 @@ export class Atmosphere {
       { id: 'weather.grip', group: GROUP, label: 'Slippery when wet', type: 'toggle', default: true },
       { id: 'city.lights', group: 'City', label: 'City lights at night', type: 'toggle', default: true },
     );
-    settings.bind('time.hour', (v) => { if (!this.saving) this.hour = v as number; });
+    settings.bind('time.hour', (v) => { if (!this.saving) { this.hour = v as number; this.setByHand = true; } });
     let first = true;
     settings.bind('weather.mode', (v) => { if (v !== 'auto') { if (first) this.weather = newWeather(v as WeatherKind); else this.hurry = 9; } first = false; });
   }
@@ -99,6 +101,7 @@ export class Atmosphere {
   /** Sets lights, haze and sky for this picture. */
   apply(view: SceneView, origin: { x: number; z: number }, dt: number): void {
     const { settings, weather: w } = this, u = airUniforms, d = view.sky.uniforms;
+    if (this.setByHand) { this.setByHand = false; view.bounce.anew(); }
     const fog = w.fog * settings.num('weather.fogAmount');
     // The light moves in small steps: shadows stay still in between instead of crawling.
     const s = (this.sky = skyAt(Math.round(this.hour * 200) / 200, w.cloud, clamp(fog, 0, 1)));

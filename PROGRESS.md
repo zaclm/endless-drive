@@ -147,7 +147,10 @@ Tests on Dec 26, 2026, on Zac's laptop: all 93 unit tests and all browser tests 
 - The installed game does not update itself. Run a newer installer over it; settings stay.
 - Doors do not open. The driving mirrors show the street, but softly and up to seven frames late.
 - City light is worked out live and is an estimate. True ray-traced light, as in big studio games, is not possible in a browser at 60 fps; it belongs to the Godot stage.
-- People have calm faces: they do not blink, and their lips do not move while they talk. Talks are text, there are no voices.
+- People blink, look around and move their lips, but the lips follow a rhythm and not the words. Talks are text, there are no voices.
+- Close up, faces still look modelled rather than filmed: goatees are a hard dark patch, shirt collars have pointed tips, black hair looks a little solid, and some hairlines show small gaps. A free human base model would be the next step and needs a download and Zac's word.
+- Twice per game day, when the moon takes over from the sun and back, one picture takes about 25 ms instead of 10, because all shadows are drawn again at once. It was there before the new light.
+- Moving the clock in the menu works out all light at once, one picture of about 45 ms.
 - The fifty stay on their pavements. They do not cross the street, ride or enter a shop; who has to go somewhere else leaves out of sight.
 - A tree or lamp post can stand between the camera and the person you talk to. Turn the view a little.
 - The rooms behind windows are 16 pictures; the same ones come back.

@@ -117,6 +117,9 @@ export class BounceLight {
   }
   /** Something changed that a finished round does not know yet. */
   again(): void { this.left = ROUNDS; }
+  /** The next picture works everything out at once. Costs some 35 ms, so only for what the player does in the menu. */
+  anew(): void { this.fresh = true; }
+  private fresh = false;
 
   /** Call after the city from above and the lamps are painted. `city` counts how often that picture was painted. */
   render(renderer: THREE.WebGLRenderer, x: number, z: number, sunward: THREE.Vector3, sun: THREE.DirectionalLight, city: number): void {
@@ -124,12 +127,17 @@ export class BounceLight {
     back.w = this.strength * GAIN;
     if (this.strength <= 0) { this.left = ROUNDS; return; }
     const night = airUniforms.uNight.value, away = Math.max(Math.abs(x - show.x), Math.abs(z - show.y));
+    // The clock was moved, or the car was put down somewhere else: nothing on show is true any more.
+    // When the moon takes over from the sun by itself, the change comes softly instead.
+    const jump = this.fresh || away > (SIDE * GAP) / 3;
+    if (this.fresh) { this.fresh = false; this.again(); }
     if (this.sun.distanceToSquared(sunward) > 1e-4 || city !== this.city || Math.abs(night - this.night) > 0.03 || away > GAP * 14) {
       this.sun.copy(sunward); this.city = city; this.night = night;
       this.again();
     }
-    // After a jump to another place nothing on show is true any more, so everything is worked out at once.
-    let turns = away > (SIDE * GAP) / 3 ? WAYS * ROUNDS : 1;
+    // After a jump everything is worked out at once, from the beginning.
+    if (jump) this.turn = 0;
+    let turns = jump ? WAYS * ROUNDS : 1;
     const clear = renderer.autoClear;
     renderer.autoClear = false;
     for (; turns > 0 && this.left > 0; turns--) {
